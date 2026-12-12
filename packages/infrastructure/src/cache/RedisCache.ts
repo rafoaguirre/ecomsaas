@@ -16,21 +16,31 @@ export class RedisCache implements Cache {
     url?: string;
     host?: string;
     port?: number;
+    username?: string;
+    password?: string;
     db?: number;
+    tls?: boolean;
+    ca?: string;
     prefix?: string;
   }) {
     this.prefix = options.prefix ? `${options.prefix}:` : '';
 
     if (options.url) {
       this.client = new Redis(options.url, {
+        username: options.username,
+        password: options.password,
         db: options.db,
+        ...(options.tls ? { tls: options.ca ? { ca: options.ca } : {} } : {}),
         lazyConnect: true,
       });
     } else {
       this.client = new Redis({
         host: options.host ?? 'localhost',
         port: options.port ?? 6379,
+        username: options.username,
+        password: options.password,
         db: options.db ?? 0,
+        ...(options.tls ? { tls: options.ca ? { ca: options.ca } : {} } : {}),
         lazyConnect: true,
       });
     }

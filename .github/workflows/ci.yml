@@ -18,6 +18,37 @@ env:
   TURBO_TELEMETRY_DISABLED: 1
 
 jobs:
+  runtime-images:
+    name: Container startup (${{ matrix.name }})
+    needs: [secret-scan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - name: api-cloud-run
+            service: api
+            dockerfile: infra/docker/api.Dockerfile
+          - name: api-portainer
+            service: api
+            dockerfile: backends/api/Dockerfile
+          - name: worker
+            service: worker
+            dockerfile: backends/worker/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          load: true
+          tags: ecomsaas-ci:${{ matrix.name }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+      - name: Exercise the image default command
+        run: bash scripts/ops/smoke-image.sh '${{ matrix.service }}' 'ecomsaas-ci:${{ matrix.name }}'
+
   secret-scan:
     name: Secret Scan
     runs-on: ubuntu-latest
@@ -43,28 +74,20 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        # Reads version from packageManager field in package.json
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
         with:
-          node-version-file: '.nvmrc'
-          cache: pnpm
+          fetch-depth: 0
 
-      - name: Cache Turborepo
-        uses: actions/cache@v4
+      - name: Detect changed files
+        id: changed-files
+        uses: dorny/paths-filter@v3
         with:
-          path: .turbo
-          key: turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
-          restore-keys: |
-            turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
-            turbo-${{ runner.os }}-
-
-      - name: Install Foundry
-        uses: foundry-rs/foundry-toolchain@v1
+          predicate-quantifier: every
+          filters: |
+            code:
+              - '**/*'
+              - '!README.md'
+              - '!docs/**'
+              - '!**/*.md'
 
       - name: Detect dependency changes
         id: deps-changed
@@ -75,27 +98,72 @@ jobs:
               - 'pnpm-lock.yaml'
               - '**/package.json'
 
+      - name: Skip heavy checks for docs-only changes
+        if: steps.changed-files.outputs.code != 'true'
+        run: echo 'Docs-only changes detected; skipping install, build, lint, type-check, and test steps.'
+
+      - name: Setup pnpm
+        if: steps.changed-files.outputs.code == 'true'
+        uses: pnpm/action-setup@v4
+        # Reads version from packageManager field in package.json
+
+      - name: Setup Node.js
+        if: steps.changed-files.outputs.code == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: pnpm
+
+      - name: Cache Turborepo
+        if: steps.changed-files.outputs.code == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .turbo
+          key: turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            turbo-${{ runner.os }}-
+
+      - name: Install Foundry
+        if: steps.changed-files.outputs.code == 'true'
+        uses: foundry-rs/foundry-toolchain@v1
+
       - name: Install dependencies
+        if: steps.changed-files.outputs.code == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Audit dependencies
-        if: steps.deps-changed.outputs.deps == 'true'
+        if: steps.changed-files.outputs.code == 'true' && steps.deps-changed.outputs.deps == 'true'
         run: pnpm run audit
 
       - name: Build
+        if: steps.changed-files.outputs.code == 'true'
         run: pnpm build
 
       - name: Lint
+        if: steps.changed-files.outputs.code == 'true'
         run: pnpm lint
 
       - name: Type check
+        if: steps.changed-files.outputs.code == 'true'
         run: pnpm type-check
 
       - name: Unit tests
+        if: steps.changed-files.outputs.code == 'true'
         run: pnpm test
 
+      - name: Deployment regression checks
+        if: steps.changed-files.outputs.code == 'true'
+        run: node --test scripts/ops/tests/*.test.mjs infra/tests/*.test.mjs
+
+      - name: PostgreSQL migration regression checks
+        if: steps.changed-files.outputs.code == 'true'
+        run: node --test test/db/*.test.mjs
+
       - name: API e2e tests
+        if: steps.changed-files.outputs.code == 'true'
         run: pnpm --filter @ecomsaas/api test:e2e
 
       - name: Format check
+        if: steps.changed-files.outputs.code == 'true'
         run: pnpm format:check

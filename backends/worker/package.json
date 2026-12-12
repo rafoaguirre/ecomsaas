@@ -6,15 +6,22 @@
   "scripts": {
     "build": "tsup",
     "dev": "tsx watch src/main.ts",
+    "dev:consumer": "WORKER_MODE=consumer tsx watch src/main.ts",
+    "dev:scheduler": "WORKER_MODE=scheduler tsx watch src/main.ts",
     "start": "node dist/main.js",
+    "start:consumer": "WORKER_MODE=consumer node dist/main.js",
+    "start:scheduler": "WORKER_MODE=scheduler node dist/main.js",
     "lint": "eslint src/",
     "type-check": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
+    "@ecomsaas/application": "workspace:^",
+    "@ecomsaas/domain": "workspace:^",
     "@ecomsaas/infrastructure": "workspace:^",
     "bullmq": "^5.73.5",
-    "croner": "^9.1.0"
+    "croner": "^9.1.0",
+    "stripe": "^22.0.1"
   },
   "devDependencies": {
     "@swc/core": "^1.11.22",
@@ -24,6 +31,6 @@
     "tsup": "^8.5.0",
     "tsx": "^4.19.3",
     "typescript": "^5.8.3",
-    "vitest": "^4.1.4"
+    "vitest": "^4.1.12"
   }
 }

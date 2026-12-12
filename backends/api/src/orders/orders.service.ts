@@ -40,6 +40,9 @@ export class OrdersService {
       storeId,
       userId: user.id,
       ...input,
+      // This endpoint never contacts a payment provider. The cleanup job may
+      // expire the reservation if the customer abandons this direct order.
+      metadata: { ...input.metadata, paymentSetup: 'not_started' },
     });
 
     if (result.isErr()) {

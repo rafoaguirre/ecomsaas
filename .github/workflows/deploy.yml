@@ -1,0 +1,191 @@
+name: Deploy API (gcp demo)
+
+# This workflow path/name is the one trusted by the GCP Workload Identity
+# Federation provider in infra/terraform/gcp/access. If you rename or move
+# this file, update `github_allowed_workflow_refs` in the access workspace
+# or all OIDC token exchanges to GCP will start failing.
+
+on:
+  workflow_run:
+    workflows: ['CI']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'Publish the bootstrap image or roll out to an existing Cloud Run service'
+        type: choice
+        required: true
+        default: publish-only
+        options:
+          - publish-only
+          - deploy
+      reason:
+        description: 'Optional reason for manual deploy'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+
+concurrency:
+  group: deploy-api-main
+  cancel-in-progress: false
+
+env:
+  GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+  ARTIFACT_REGISTRY_REPO: ${{ vars.ARTIFACT_REGISTRY_REPO || 'ecomsaas-images' }}
+  CLOUD_RUN_API_SERVICE: ${{ vars.CLOUD_RUN_API_SERVICE || 'ecomsaas-api' }}
+  IMAGE_NAME: api
+  DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  build-and-deploy:
+    name: Build, push and deploy API
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       vars.GCP_DEMO_AUTO_DEPLOY == 'true' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+       (inputs.operation == 'publish-only' || inputs.operation == 'deploy'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
+
+      - name: Require successful CI for the exact deployment commit
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const sha = process.env.DEPLOY_SHA;
+            const { owner, repo } = context.repo;
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              owner, repo, workflow_id: 'ci.yml', head_sha: sha,
+              branch: 'main', event: 'push', status: 'completed', per_page: 100,
+            });
+            if (!data.workflow_runs.some(run => run.head_sha === sha && run.conclusion === 'success')) {
+              throw new Error(`Deployment requires successful CI (including secret scanning) for ${sha}`);
+            }
+            const { data: main } = await github.rest.repos.getBranch({ owner, repo, branch: 'main' });
+            if (main.commit.sha !== sha) {
+              throw new Error(`Refusing to deploy superseded commit ${sha}; main is ${main.commit.sha}`);
+            }
+
+      - name: Compute image tags from branch name
+        id: tags
+        shell: bash
+        env:
+          BRANCH_NAME: main
+        run: |
+          set -euo pipefail
+
+          # Sanitize branch name into a Docker-compliant tag:
+          # lowercase, only [a-z0-9._-], collapse runs, trim leading/trailing
+          # separators, hard cap at 50 characters for readability. Docker tags
+          # allow up to 128 chars, but keeping them short helps gcloud and AR.
+          RAW="$BRANCH_NAME"
+          SAN="$(printf '%s' "$RAW" | tr '[:upper:]' '[:lower:]')"
+          SAN="$(printf '%s' "$SAN" | sed -E 's#[^a-z0-9._-]+#-#g')"
+          SAN="$(printf '%s' "$SAN" | sed -E 's#[-.]+#-#g; s#^[-.]+##; s#[-.]+$##')"
+          SAN="$(printf '%s' "$SAN" | cut -c1-50)"
+          SAN="$(printf '%s' "$SAN" | sed -E 's#[-.]+$##')"
+          if [ -z "$SAN" ]; then SAN="branch"; fi
+
+          IMMUTABLE="${SAN}-${DEPLOY_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          echo "branch_tag=$SAN" >> "$GITHUB_OUTPUT"
+          echo "immutable_tag=$IMMUTABLE" >> "$GITHUB_OUTPUT"
+          echo "Computed branch_tag=$SAN immutable_tag=$IMMUTABLE"
+
+      - name: Authenticate to GCP via Workload Identity Federation
+        id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA_EMAIL }}
+          token_format: access_token
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      - name: Configure docker for Artifact Registry
+        run: |
+          gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Compose image tag list
+        id: image
+        shell: bash
+        env:
+          REGISTRY_HOST: ${{ env.GCP_REGION }}-docker.pkg.dev
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          REPO: ${{ env.ARTIFACT_REGISTRY_REPO }}
+          IMAGE: ${{ env.IMAGE_NAME }}
+          BRANCH_TAG: ${{ steps.tags.outputs.branch_tag }}
+          IMMUTABLE_TAG: ${{ steps.tags.outputs.immutable_tag }}
+          PUBLISH_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'publish-only' }}
+        run: |
+          set -euo pipefail
+          BASE="${REGISTRY_HOST}/${PROJECT_ID}/${REPO}/${IMAGE}"
+          TAGS=("${BASE}:${IMMUTABLE_TAG}")
+          if [[ "$PUBLISH_ONLY" != true ]]; then
+            TAGS+=("${BASE}:${BRANCH_TAG}" "${BASE}:latest")
+          fi
+          # Comma-separated list consumed by docker/build-push-action.
+          IFS=','
+          echo "tags=${TAGS[*]}" >> "$GITHUB_OUTPUT"
+          echo "deploy_image=${BASE}:${IMMUTABLE_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Build image for runtime verification
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/api.Dockerfile
+          load: true
+          tags: ${{ steps.image.outputs.tags }}
+          provenance: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Verify default container startup and HTTP
+        env:
+          IMAGE: ${{ steps.image.outputs.deploy_image }}
+        run: bash scripts/ops/smoke-image.sh api "$IMAGE"
+
+      - name: Publish verified image
+        id: publish
+        env:
+          IMAGE_TAGS: ${{ steps.image.outputs.tags }}
+          IMAGE: ${{ steps.image.outputs.deploy_image }}
+        run: |
+          set -euo pipefail
+          IFS=',' read -r -a tags <<< "$IMAGE_TAGS"
+          for tag in "${tags[@]}"; do
+            docker push "$tag"
+          done
+          resolved="$(gcloud artifacts docker images describe "$IMAGE" --format='value(image_summary.fully_qualified_digest)')"
+          digest="${resolved##*@}"
+          [[ "$resolved" == "${IMAGE%:*}@$digest" && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "image=$resolved" >> "$GITHUB_OUTPUT"
+          printf 'Verified image `%s`\n\nTerraform bootstrap input `api_image_digest = "%s"`\n' "$resolved" "$digest" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Deploy new revision to Cloud Run
+        if: github.event_name == 'workflow_run' || inputs.operation == 'deploy'
+        # The GCP identity policy also restricts impersonation to main.
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          IMAGE: ${{ steps.publish.outputs.image }}
+          DEPLOYMENT_ENV: demo
+        run: bash scripts/ops/deploy-api-image.sh

@@ -80,6 +80,7 @@ export class UserAccountModel extends AggregateRoot<UserAccount> implements User
         emailNotifications: true,
         smsNotifications: false,
         marketingEmails: false,
+        operationalAlerts: true,
       },
       metadata: input.metadata ?? {},
       createdAt: now,

@@ -17,6 +17,10 @@ storybook-static/
 
 # Environment variables
 .env
+.env.prod
+.env.production
+portainer.env
+gha-creds-*.json
 .env*.local
 .env.development.local
 .env.test.local
@@ -53,6 +57,8 @@ Thumbs.db
 *.pid
 *.seed
 *.pid.lock
+build_output.txt
+typecheck_output.txt
 
 # Temporary test files (not committed)
 **/test.ts

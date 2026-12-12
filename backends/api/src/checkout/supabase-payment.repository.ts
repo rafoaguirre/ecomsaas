@@ -2,7 +2,11 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { PaymentRepository } from '@ecomsaas/application/ports';
 import { err, ok, type Result } from '@ecomsaas/domain';
 import type { Payment, PaymentStatus, CurrencyCode, PaymentMethod } from '@ecomsaas/domain';
-import type { SupabaseClient } from '@ecomsaas/infrastructure/database';
+import {
+  isDuplicateProviderEventError,
+  serializePaymentForInsert,
+  type SupabaseClient,
+} from '@ecomsaas/infrastructure/database';
 import { SUPABASE_CLIENT } from '../database';
 
 type PaymentRow = {
@@ -26,21 +30,15 @@ export class SupabasePaymentRepository implements PaymentRepository {
   constructor(@Inject(SUPABASE_CLIENT) private readonly supabase: SupabaseClient) {}
 
   async record(payment: Payment): Promise<Result<Payment, Error>> {
-    const { error } = await this.supabase.from('payments').insert({
-      id: payment.id,
-      order_id: payment.orderId,
-      store_id: payment.storeId,
-      provider: payment.provider,
-      provider_payment_id: payment.providerPaymentId ?? null,
-      provider_event_id: payment.providerEventId ?? null,
-      method: payment.method,
-      status: payment.status,
-      amount: payment.amount.amount.toString(),
-      currency: payment.amount.currency,
-      metadata: payment.metadata,
-    });
+    const { error } = await this.supabase
+      .from('payments')
+      .insert(serializePaymentForInsert(payment));
 
     if (error) {
+      if (isDuplicateProviderEventError(payment, error)) {
+        return ok(payment);
+      }
+
       return err(new Error(`Failed to record payment: ${error.message}`));
     }
 

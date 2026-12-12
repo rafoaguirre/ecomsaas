@@ -1,5 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConfirmOrder } from '@ecomsaas/application/use-cases';
+import { SupabasePaymentReconciliationStore } from '@ecomsaas/infrastructure/automation';
+import { createIdGenerator } from '@ecomsaas/infrastructure/id-generator';
+import type { SupabaseClient } from '@ecomsaas/infrastructure/database';
+import { SUPABASE_CLIENT } from '../database';
 import { OrdersModule } from '../orders';
 import { StoresModule } from '../stores';
 import { ProductsModule } from '../products';
@@ -35,8 +39,13 @@ import { PAYMENT_GATEWAY, WEBHOOK_EVENT_LOG, PAYMENT_REPOSITORY } from './checko
     },
     {
       provide: ConfirmOrder,
-      useFactory: (orderRepo: SupabaseOrderRepository) => new ConfirmOrder(orderRepo),
-      inject: [ORDER_REPOSITORY],
+      useFactory: (orderRepo: SupabaseOrderRepository, supabase: SupabaseClient) =>
+        new ConfirmOrder(
+          orderRepo,
+          new SupabasePaymentReconciliationStore(supabase),
+          createIdGenerator()
+        ),
+      inject: [ORDER_REPOSITORY, SUPABASE_CLIENT],
     },
   ],
 })

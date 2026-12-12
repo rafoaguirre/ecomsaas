@@ -1,4 +1,11 @@
-import { Queue as BullQueue, Worker, type ConnectionOptions, type JobsOptions } from 'bullmq';
+import {
+  Queue as BullQueue,
+  Worker,
+  DelayedError,
+  type ConnectionOptions,
+  type JobsOptions,
+} from 'bullmq';
+import type { JobDispatcher, JobDispatchReceipt } from '@ecomsaas/application/ports';
 import type { Queue, Job, JobOptions, JobProcessor } from './Queue';
 import { QueueError } from './Queue';
 
@@ -9,7 +16,7 @@ import { QueueError } from './Queue';
  * sharing the same Redis connection. Handlers are dispatched by job name
  * via an internal registry, preventing jobs from being silently dropped.
  */
-export class BullMQQueue implements Queue {
+export class BullMQQueue implements Queue, JobDispatcher {
   private readonly queue: BullQueue;
   private readonly handlers = new Map<string, JobProcessor<unknown>>();
   private worker: Worker | null = null;
@@ -67,7 +74,7 @@ export class BullMQQueue implements Queue {
 
     this.worker = new Worker(
       this.queueName,
-      async (bullJob) => {
+      async (bullJob, token) => {
         const handler = this.handlers.get(bullJob.name);
         if (!handler) {
           throw new QueueError(
@@ -83,7 +90,28 @@ export class BullMQQueue implements Queue {
           timestamp: bullJob.timestamp,
         };
 
-        await handler(job);
+        try {
+          await handler(job);
+        } catch (error) {
+          // Application subpath bundles can contain separate class instances;
+          // recognize the typed retry signal without depending on instanceof.
+          if (
+            error instanceof Error &&
+            error.name === 'NotificationDeliveryBusyError' &&
+            'retryAfterSeconds' in error &&
+            typeof error.retryAfterSeconds === 'number' &&
+            Number.isFinite(error.retryAfterSeconds)
+          ) {
+            await bullJob.moveToDelayed(
+              Date.now() + Math.max(1, error.retryAfterSeconds) * 1000,
+              token
+            );
+            // BullMQ must not complete the job or exhaust attempts while a
+            // previous worker's durable lease is still active.
+            throw new DelayedError();
+          }
+          throw error;
+        }
       },
       { connection: this.connection }
     );
@@ -106,5 +134,10 @@ export class BullMQQueue implements Queue {
   /** Get the underlying BullMQ Queue instance (for Bull Board). */
   getBullQueue(): BullQueue {
     return this.queue;
+  }
+
+  async dispatch<TPayload>(jobName: string, payload: TPayload): Promise<JobDispatchReceipt> {
+    const jobId = await this.add(jobName, payload);
+    return { jobId };
   }
 }

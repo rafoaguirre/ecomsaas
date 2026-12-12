@@ -1,3 +1,7 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { parseEnv } from 'node:util';
+
 /**
  * Secrets manager interface for dependency injection.
  */
@@ -166,7 +170,26 @@ export class InfisicalSecretsManager implements SecretsManager {
       return this.cache.get(key);
     }
 
-    const value = await this.client.getSecret(key);
+    let value: string | undefined;
+    try {
+      value = await this.client.getSecret(key);
+    } catch (error) {
+      // The SDK reports an absent secret as HTTP 404, while the port's get
+      // contract represents absence as undefined. Other failures must surface.
+      if (
+        (typeof error === 'object' &&
+          error !== null &&
+          'statusCode' in error &&
+          error.statusCode === 404) ||
+        // SDK v5 retains HTTP status only in its structured error message.
+        (error instanceof Error &&
+          error.name === 'InfisicalSDKRequestError' &&
+          /\[StatusCode=404\]/.test(error.message))
+      ) {
+        return undefined;
+      }
+      throw error;
+    }
     if (value !== undefined) {
       this.cache.set(key, value);
     }
@@ -266,6 +289,12 @@ export interface ApplySecretsToEnvOptions {
   overwriteExisting?: boolean;
 }
 
+export interface LoadLocalEnvFilesOptions {
+  cwd?: string;
+  env?: Record<string, string | undefined>;
+  files?: readonly string[];
+}
+
 /**
  * Attach resolved secrets to a target env object (defaults to process.env).
  */
@@ -284,8 +313,52 @@ export function applySecretsToEnv(
   }
 }
 
+/**
+ * Load local `.env` files into the target environment before bootstrap code
+ * resolves secrets. Package-local files are loaded in order so `.env.local`
+ * can override `.env`, while shell-provided variables still win.
+ */
+export function loadLocalEnvFiles(options: LoadLocalEnvFilesOptions = {}): string[] {
+  const cwd = options.cwd ?? process.cwd();
+  const env = options.env ?? process.env;
+  const files = options.files ?? ['.env', '.env.local'];
+  const protectedKeys = new Set(
+    Object.entries(env)
+      .filter(([, value]) => value !== undefined)
+      .map(([key]) => key)
+  );
+  const loadedFiles: string[] = [];
+
+  for (const file of files) {
+    const absolutePath = resolve(cwd, file);
+    if (!existsSync(absolutePath)) {
+      continue;
+    }
+
+    const parsed = parseEnv(readFileSync(absolutePath, 'utf8'));
+    for (const [key, value] of Object.entries(parsed)) {
+      if (protectedKeys.has(key)) {
+        continue;
+      }
+
+      env[key] = value;
+    }
+
+    loadedFiles.push(absolutePath);
+  }
+
+  return loadedFiles;
+}
+
 export interface PreloadSecretsOptions extends ApplySecretsToEnvOptions {
   attachToEnv?: boolean;
+}
+
+export interface BootstrapEnvWithSecretsOptions extends ApplySecretsToEnvOptions {
+  requiredKeys?: readonly string[];
+  optionalKeys?: readonly string[];
+  attachToEnv?: boolean;
+  manager?: SecretsManager;
 }
 
 /**
@@ -334,6 +407,98 @@ export interface SecretsManagerOptions {
    * Optional custom Infisical client implementation (useful for tests).
    */
   infisicalClient?: InfisicalClient;
+}
+
+const VALID_ENV_PROVIDERS = ['env', 'infisical'] as const;
+
+/**
+ * Resolve secrets manager configuration from runtime environment variables.
+ *
+ * Intended for process bootstrap before the main application reads from
+ * `process.env`.
+ */
+export function resolveSecretsManagerOptionsFromEnv(
+  env: Record<string, string | undefined> = process.env
+): SecretsManagerOptions {
+  const rawProvider = env['SECRETS_PROVIDER'] ?? 'env';
+
+  if (!VALID_ENV_PROVIDERS.includes(rawProvider as (typeof VALID_ENV_PROVIDERS)[number])) {
+    throw new Error(
+      `Invalid SECRETS_PROVIDER "${rawProvider}". Expected one of: ${VALID_ENV_PROVIDERS.join(', ')}`
+    );
+  }
+
+  if (rawProvider === 'env') {
+    return { type: 'env', env };
+  }
+
+  const clientId = env['INFISICAL_CLIENT_ID'];
+  const clientSecret = env['INFISICAL_CLIENT_SECRET'];
+  const projectId = env['INFISICAL_PROJECT_ID'];
+
+  if (!clientId || !clientSecret || !projectId) {
+    throw new Error(
+      'SECRETS_PROVIDER=infisical requires INFISICAL_CLIENT_ID, INFISICAL_CLIENT_SECRET, and INFISICAL_PROJECT_ID environment variables.'
+    );
+  }
+
+  return {
+    type: 'infisical',
+    env,
+    infisical: {
+      clientId,
+      clientSecret,
+      projectId,
+      environment: env['INFISICAL_ENVIRONMENT'] ?? 'dev',
+      secretPath: env['INFISICAL_SECRET_PATH'] ?? '/',
+      siteUrl: env['INFISICAL_SITE_URL'],
+    },
+  };
+}
+
+/**
+ * Populate an environment object from the configured secrets provider.
+ *
+ * Required keys must exist in the provider. Optional keys are loaded when
+ * available, which allows non-secret config values to live in the same source.
+ */
+export async function bootstrapEnvWithSecrets(
+  options: BootstrapEnvWithSecretsOptions = {}
+): Promise<Record<string, string>> {
+  const env = options.env ?? process.env;
+  const manager = options.manager ?? createSecretsManager(resolveSecretsManagerOptionsFromEnv(env));
+  const requiredKeys = [...(options.requiredKeys ?? [])];
+  const optionalKeys = [...(options.optionalKeys ?? [])];
+
+  const resolved = requiredKeys.length
+    ? await preloadSecrets(manager, requiredKeys, { attachToEnv: false })
+    : {};
+
+  for (const key of optionalKeys) {
+    if (resolved[key] !== undefined) {
+      continue;
+    }
+
+    const existing = env[key];
+    if (existing !== undefined && !options.overwriteExisting) {
+      resolved[key] = existing;
+      continue;
+    }
+
+    const value = await manager.get(key);
+    if (value !== undefined) {
+      resolved[key] = value;
+    }
+  }
+
+  if (options.attachToEnv ?? true) {
+    applySecretsToEnv(resolved, {
+      env,
+      overwriteExisting: options.overwriteExisting,
+    });
+  }
+
+  return resolved;
 }
 
 /**

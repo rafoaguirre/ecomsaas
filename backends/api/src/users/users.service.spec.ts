@@ -30,6 +30,7 @@ describe('UsersService', () => {
       emailNotifications: true,
       smsNotifications: false,
       marketingEmails: false,
+      operationalAlerts: true,
     },
     metadata: {},
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -91,7 +92,12 @@ describe('UsersService', () => {
   it('updates user preferences', async () => {
     const updated = UserAccountModel.fromData({
       ...baseUser,
-      preferences: { emailNotifications: false, smsNotifications: true, marketingEmails: false },
+      preferences: {
+        emailNotifications: false,
+        smsNotifications: true,
+        marketingEmails: false,
+        operationalAlerts: true,
+      },
     });
     vi.mocked(updateUser.execute).mockResolvedValue(ok(updated));
 
@@ -102,5 +108,6 @@ describe('UsersService', () => {
 
     expect(result.preferences.emailNotifications).toBe(false);
     expect(result.preferences.smsNotifications).toBe(true);
+    expect(result.preferences.operationalAlerts).toBe(true);
   });
 });

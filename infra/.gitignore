@@ -1,0 +1,10 @@
+# Local provider/module caches and state.
+.terraform/
+*.tfstate
+*.tfstate.backup
+crash.log
+
+# .terraform.lock.hcl IS intentionally committed (HashiCorp default) so provider
+# versions stay reproducible across machines and Terraform Cloud runs.
+# infra-lint CI runs `terraform init -backend=false` per layer, which validates
+# the lock file. Do not add `*.lock.hcl` here.

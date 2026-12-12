@@ -1,10 +1,137 @@
 # Implementation Plan
 
-> **Status:** In progress — core commerce work through Phase 7.3 is complete, and Phase 7.4 is focused on finishing worker-side business logic  
-> **Start Date:** January 22, 2026  
-> **Estimated Duration:** 30-33 weeks (part-time, extended after the May 2026 roadmap reprioritization)
+> **Status:** Active portfolio development. Core commerce, scheduled automation, recovery migrations, and backend deployment tooling are implemented. Live environment proof, resumable checkout, operational visibility, and product polish remain open.
+>
+> **Original Start Date:** January 22, 2026
+>
+> **Roadmap Rebaseline:** December 4, 2026. Milestones M1–M4 below replace the historical 30–33 week estimate. Dates will be estimated from available capacity and milestone results.
 
-This document outlines the phased implementation plan for the EcomSaaS platform, breaking down the work into manageable milestones with clear deliverables.
+The active delivery order is M1–M4. The numbered phases remain an implementation inventory and longer-term backlog, with their original calendar week labels removed. A checked code deliverable records implementation, not proof of live deployment or production readiness. Deferred items remain explicit even in phases whose core slice is complete.
+
+## Deployment branch verification (December 2026)
+
+The deployment branch includes fixes for Terraform secret identities, GitHub
+OIDC trust and CI promotion, domain/TLS routing, runtime dependency packaging,
+Portainer Redis wiring, payment-recovery transactions, and notification lease
+recovery. Regression coverage includes application failure paths, PostgreSQL
+recovery/RPC-permission checks, Terraform wiring, and image-publication ordering.
+Actual API and worker images have been started and exercised, including HTTP
+startup, Redis-backed consumption, restart, and duplicate-delivery paths using
+synthetic external-service credentials. Terraform validation and PostgreSQL
+upgrade/rollback compatibility regressions also passed. Apply the pending
+migrations through `20261212000004` before the updated backend images, with producers paused
+and consumers drained as described in the [upgrade runbook](../infra/terraform/README.md#backend-upgrade-and-rollback).
+Live GCP IAM, domain ownership, certificate activation, provider integrations,
+and capacity remain environment validation work. Local image checks do not
+establish those results. PR checks must pass for the proposed merge commit.
+
+## Active delivery milestones
+
+Keep one product slice active at a time, with a small release/observability track
+alongside it. Use the low-cost GCP demo as the routine cloud release path when an
+account is available; local Docker/Portainer can support development on an
+existing host. Keep the paid scale deployment as a separately validated reference.
+Do not provision every stack to satisfy a release milestone. Profile costs and
+external-service limits are defined in the [deployment guide](../infra/terraform/README.md#deployment-profiles-and-costs).
+
+### M0 — Stabilize the deployment branch
+
+**Status** Implementation and local verification complete. Live release proof belongs to M1.
+
+- [x] Keep mismatched captures in review and block fulfillment until the provider receipt matches.
+- [x] Restore only recorded inventory deductions once, paginate low-stock alerts and continue after a store fails.
+- [x] Reject unknown IAM profiles, require a dashboard password in every environment and check the backend schema before serving hosted traffic.
+- [x] Verify all migrations on a clean database, including customer and vendor signup.
+- [x] Gate automatic demo rollout, support publishing a first image and document the [native Cloud Run deployment](../infra/terraform/README.md#first-demo-deployment).
+
+### M1 — Release proof and documentation baseline
+
+**Status:** Local code, migration, and container checks completed; live release proof remains open.
+
+**Outcome:** One selected environment has a reproducible release and recovery procedure.
+
+- [x] Validate build, types, lint, unit/API tests, deployment regressions, actual container startup, and historical database upgrade contracts for the reviewed deployment changes.
+- [x] Reconcile the project overview, architecture, decisions, and implementation inventory with current code and replace the stale calendar with M1–M4.
+- [ ] Pass GitHub PR checks for the release candidate and record the exact schema version, immutable API/worker images where applicable, and queue/runtime configuration.
+- [ ] Rehearse backup/restore and a supported rollback in a disposable environment. Retain the additive recovery schema; earlier unversioned JSON notification clients require patched v2 images.
+- [ ] Apply and smoke one chosen low-cost environment, including profile-specific scheduled execution, payment/webhook processing in test mode, notification delivery, and external-service configuration.
+- [ ] Wire production order placement and status transitions to email publication, test retry and deduplication, and verify delivery from a real order event. Current image smokes inject jobs directly.
+- [ ] Run one browser journey from customer checkout through vendor fulfillment and order tracking, and record the known limitations.
+- [ ] Verify the selected environment's identity, secrets, health, and DNS/TLS configuration where used; record cost assumptions and external frontend hosting.
+- [ ] Publish a reproducible demo script and release evidence alongside the runbook.
+
+**Release ordering** Keep `GCP_DEMO_AUTO_DEPLOY` unset during bootstrap and schema upgrades.
+After successful CI on current main, use `publish-only` to prepare the initial image.
+Apply the schema before starting the service. Use `deploy` for later releases or
+explicitly opt in to automatic deployment after a verified first rollout.
+
+**Exit criteria:** The selected environment serves the recorded release, completes
+the browser and automation smoke scenarios, and has a rehearsed recovery target.
+An untested scale deployment is described as a reference, without capacity claims.
+
+### M2 — Durable, resumable checkout
+
+**Status:** Planned. The current happy path creates an order and PaymentIntent per store.
+
+**Problem:** `clients/storefront/src/app/checkout/page.tsx` creates sessions
+sequentially and retains session/payment progress only in React state. A later-store
+failure or reload can lose access to earlier results. A retry starts new placements.
+`StripePaymentGateway` currently creates intents without an explicit stable
+idempotency key. Backend recovery reduces damage but does not provide a resumable
+customer checkout.
+
+- [ ] Define a persisted, user-scoped checkout attempt with per-store orders, provider intent IDs, immutable purchase inputs, and explicit pending/paid/failed outcomes.
+- [ ] Make duplicate submissions and retries return the same logical attempt and per-store results. Define how cart edits create a new attempt and how expired attempts are resolved.
+- [ ] Use stable provider idempotency keys per logical payment operation and reuse existing intents when resuming; retain durable application state beyond provider key retention.
+- [ ] Restore checkout after refresh, partial store creation, partial payment, and redirect-based payment. Confirm paid state from the backend/webhook flow before presenting completion.
+- [ ] Move checkout/payment orchestration into framework-independent application use cases with focused ports, leaving NestJS responsible for HTTP, authentication, and composition.
+- [ ] Reuse the shared checkout response contract and explicitly validate provider-specific data at the frontend boundary.
+- [ ] Batch distinct product reads and replace full aggregate saves for provider attachment with a narrow conditional persistence operation, preserving inventory and concurrency guarantees.
+- [ ] Add browser and database/API regressions for duplicate/concurrent requests, later-store failure, refresh after partial payment, ambiguous provider timeout, delayed/replayed webhooks, and cross-user attempt access.
+
+**Exit criteria:** A customer can safely retry or resume the same purchase without
+additional logical orders or payments, and previously paid stores remain paid.
+Inventory and order/payment state stay correct through the documented failure cases.
+
+### M3 — Operational visibility and measured performance
+
+**Status:** Planned. Structured logs and health checks exist; end-to-end tracing and operational dashboards remain incomplete.
+
+- [ ] Carry request, checkout-attempt, order, and job correlation IDs across API, provider/webhook, queue, and worker paths without logging credentials or payment secrets.
+- [ ] Implement the smallest useful subset of Phase 11.1 telemetry and inspect a checkout trace end-to-end. Choose/configure the telemetry backend within the environment's budget.
+- [ ] Surface unresolved payment setup, reconciliation failures, expired notification leases, email delivery failures, and queue retries/backlog to an operator with a remediation runbook.
+- [ ] Add a small dashboard for checkout errors/latency, webhook processing, and job/notification health; trigger at least one useful alert deliberately.
+- [ ] Establish reproducible checkout and order-list load baselines with stated dataset, concurrency, p95 latency, error rate, and database/provider-call counts. Set acceptance budgets from the intended demo workload before claiming scale.
+- [ ] Verify tenant isolation, sensitive endpoint rate limits, secret handling, and relevant frontend security headers for the active flows.
+
+**Exit criteria:** An operator can trace and diagnose a failed checkout or job,
+critical failures are visible, and measured performance has documented budgets and
+follow-up work. Start correlation and failure visibility alongside M2; broaden
+instrumentation only when it answers an operational question.
+
+### M4 — Polished commerce demo and bounded read-only copilot
+
+**Status:** Planned. Commerce polish precedes the first assistant slice.
+
+- [ ] Finish one product-image upload/display journey using the existing storage adapter and verify it in the selected environment.
+- [ ] Make dashboard revenue currency-aware and define its status/date semantics; use a clear query/service boundary for shared business metrics.
+- [ ] Demonstrate customer order progress, vendor fulfillment, and useful loading/error/empty states on supported screen sizes.
+- [ ] Ship a vendor-scoped, read-only assistant for a small set of store/catalog/order questions, using existing application/API boundaries and auditable tool execution.
+- [ ] Decide whether a separate MCP service is justified by a concrete client/protocol requirement before creating another deployable backend.
+- [ ] Add repeatable grounding, tenant-isolation, prompt-injection, and tool-failure evaluations plus one browser demo of the read-only assistant.
+
+**Exit criteria:** The commerce demo is reproducible and currency-correct, and the
+assistant answers the bounded questions from authorized data with repeatable evaluations.
+AI writes, a full storefront builder/publishing system, broad analytics, realtime
+expansion, and blockchain remain later backlog until their user value and scope are agreed.
+
+### Planning and estimation rules
+
+- Re-estimate at each milestone boundary using remaining acceptance criteria and actual part-time availability. Do not carry forward the January week numbers or invent completion dates.
+- Bring small observability and security tasks into each active slice. Avoid running the full AI, builder, analytics, and platform epics concurrently.
+- Keep Supabase authentication, the modular API, shared application/domain packages, and optional worker. Add services or providers only when an active requirement warrants their operational cost.
+- Apply DRY/SOLID/KISS through focused changes in the touched workflow. Existing ESLint boundary rules protect the inner packages; no architecture rewrite or universal abstraction project is required.
+- Every completed milestone includes reproducible evidence, updated docs, and explicit deferred limitations using the epic definition and done criteria below.
 
 ## Implementation Principles
 
@@ -14,7 +141,7 @@ This document outlines the phased implementation plan for the EcomSaaS platform,
 4. **Clean Architecture:** Maintain layer separation throughout
 5. **Vertical Slices:** Complete features end-to-end before moving on
 
-## Phase 0: Foundation (Week 1-4)
+## Phase 0: Foundation
 
 ### 0.1 Shared Type System ✅
 
@@ -39,7 +166,7 @@ This document outlines the phased implementation plan for the EcomSaaS platform,
 
 **Goal:** Implement core business entities with business logic
 
-**Status:** Complete — core DDD infrastructure, StoreModel, ProductModel, MoneyVO, and OrderModel implemented. Test suite has expanded to 280 tests across 6 files.
+**Status:** Complete — core DDD infrastructure, StoreModel, ProductModel, MoneyVO, and OrderModel implemented. Domain tests cover invariants, value objects, and aggregate transitions.
 
 **Deliverables:**
 
@@ -50,7 +177,7 @@ This document outlines the phased implementation plan for the EcomSaaS platform,
 - [x] Implement `ProductModel` — rich domain model wrapping Product entity interface
 - [x] Implement `MoneyVO` — value object with bigint arithmetic, crypto currencies, formatting
 - [x] Implement `OrderModel` — rich domain model with state machine, MoneyVO calculations, guard/transition methods
-- [x] Add unit tests (Vitest) — 280 tests across 6 test files
+- [x] Add unit tests (Vitest) for domain models and value objects
 
 **Dependencies:** Phase 0.1
 
@@ -76,8 +203,8 @@ This document outlines the phased implementation plan for the EcomSaaS platform,
 **Deliverables:**
 
 - [x] Scaffold `backends/api/` with NestJS (default project with health check)
-- [x] Scaffold `clients/storefront/` with Next.js 15 (App Router, Tailwind, default page)
-- [x] Scaffold `clients/vendor/` with Next.js 15 (App Router, Tailwind, default page)
+- [x] Scaffold `clients/storefront/` with Next.js (App Router, Tailwind, default page)
+- [x] Scaffold `clients/vendor/` with Next.js (App Router, Tailwind, default page)
 - [x] Wire all apps into Turborepo pipeline (build, lint, type-check, test)
 - [x] Verify `pnpm build` succeeds for entire monorepo
 - [x] Add `.gitignore` entries for app build outputs
@@ -96,83 +223,48 @@ clients/vendor/        # Next.js — vendor dashboard frontend shell
 
 ### 0.5 CI/CD & Infrastructure Foundation
 
-**Goal:** Establish the deployment pipeline early so every subsequent feature can be validated in a real environment. Dockerize all apps, set up Terraform for a dev environment, and extend GitHub Actions for branch deployments.
+**Status:** Backend images, reference infrastructure, and CI/deployment code are implemented. Live release proof is M1. Frontend container packaging and per-PR previews remain deferred.
 
-**Deliverables:**
+**Implemented:**
 
-- [ ] Create `Dockerfile` for `backends/api/` (multi-stage, production-optimized)
-- [ ] Create `Dockerfile` for `clients/storefront/` (multi-stage, standalone Next.js output)
-- [ ] Create `Dockerfile` for `clients/vendor/` (multi-stage, standalone Next.js output)
-- [ ] Create `docker-compose.yml` for local full-stack development (API + frontends + Redis + MinIO)
-- [ ] Create `.dockerignore` files for each app
-- [ ] Create `infra/terraform/` with basic dev environment:
-  - [ ] Container registry (GCP Artifact Registry or AWS ECR)
-  - [ ] Compute (Cloud Run or ECS for dev)
-  - [ ] Networking basics (VPC, DNS)
-  - [ ] Terraform state backend (GCS bucket or S3)
-  - [ ] Environment-specific tfvars (`environments/dev/`)
-- [ ] Extend GitHub Actions CI pipeline:
-  - [ ] Build Docker images on PR
-  - [ ] Push images to container registry on merge to main
-  - [ ] Branch deployment: deploy preview environment per PR
-  - [ ] Auto-cleanup preview on PR close
-  - [ ] Comment PR with preview URLs
+- [x] Multi-stage API image in `infra/docker/api.Dockerfile` and Portainer API image in `backends/api/Dockerfile`.
+- [x] Standalone worker image in `backends/worker/Dockerfile`.
+- [x] Root `.dockerignore` excluding local credentials, dependencies, and generated outputs from build contexts.
+- [x] Redis and worker development Compose in `docker-compose.yml`; API/Redis/worker hosting in `docker-compose.ecomsaas.local.yml`. Frontends run separately.
+- [x] Demo and scale Terraform compositions in `infra/terraform/gcp/` and `gcp-scale/`, each with `access`, `data`, and `deployments` layers and shared modules.
+- [x] Artifact Registry, Cloud Run, IAM/WIF, DNS, Scheduler, secrets bootstrap, and optional scale networking/worker/Redis configuration.
+- [x] Terraform Cloud state/workspace configuration and documented environment inputs.
+- [x] CI secret scanning, build/lint/types/tests/formatting, PostgreSQL and deployment regressions, and actual startup checks for all three backend Dockerfiles.
+- [x] Six-layer Terraform formatting/initialization/validation workflow.
+- [x] Manual API image publication and opt-in demo promotion after successful CI on current main. Terraform handles scale image rollouts.
+- [x] Database upgrade, supported rollback, image retention, and cost guidance in `infra/terraform/README.md`.
 
-**Implemented Early (Security Exception):**
+**Remaining / Deferred:**
 
-- [x] CI secret scanning with Gitleaks (`.github/workflows/ci.yml`, `.gitleaks.toml`)
+- [ ] Complete one deployed environment and recovery rehearsal with evidence (M1).
+- [ ] Frontend hosting configuration and a deployed browser journey for the selected environment (M1); backend profiles do not host the two Next.js apps.
+- [ ] Standalone Next.js images/full-stack Compose, if needed by the selected hosting approach.
+- [ ] Per-PR previews, cleanup, and preview URL comments, after the routine release path is proven and costs/credential isolation are defined.
 
-**Structure:**
+**Current layout:**
 
-```
+```text
 infra/
-├── terraform/
-│   ├── main.tf
-│   ├── variables.tf
-│   ├── outputs.tf
-│   ├── modules/
-│   │   ├── registry/      # Container registry
-│   │   ├── compute/       # Cloud Run / ECS
-│   │   └── networking/    # VPC, DNS, LB
-│   └── environments/
-│       └── dev/
-│           ├── main.tf
-│           └── terraform.tfvars
-
-docker-compose.yml          # Local development stack
-backends/api/Dockerfile
-clients/storefront/Dockerfile
-clients/vendor/Dockerfile
+├── docker/api.Dockerfile
+├── scripts/                # project/bootstrap helpers
+└── terraform/
+    ├── gcp/{access,data,deployments}/
+    ├── gcp-scale/{access,data,deployments}/
+    └── modules/
+backends/worker/Dockerfile
+backends/api/Dockerfile      # Portainer API image
+docker-compose.yml          # Redis + worker development stack
+docker-compose.ecomsaas.local.yml
 ```
 
-**Docker Compose (local dev):**
-
-```yaml
-services:
-  api:
-    build: ./backends/api
-    ports: ['3000:3000']
-    env_file: .env.local
-
-  storefront:
-    build: ./clients/storefront
-    ports: ['3001:3000']
-    env_file: .env.local
-
-  vendor:
-    build: ./clients/vendor
-    ports: ['3002:3000']
-    env_file: .env.local
-
-  redis:
-    image: redis:7-alpine
-    ports: ['6379:6379']
-
-  minio:
-    image: minio/minio:latest
-    ports: ['9000:9000', '9001:9001']
-    command: server /data --console-address ':9001'
-```
+See [infrastructure guidance](../infra/README.md) for the actual commands, inputs,
+and validation limits. CI implementation is separate from a successful remote run
+for a particular release candidate.
 
 **Dependencies:** Phase 0.4 (scaffolded apps)
 
@@ -194,9 +286,9 @@ services:
 
 ### 0.7 Shared Infrastructure Utilities — Foundation
 
-**Goal:** Establish infrastructure abstraction layer with stable interfaces and reference implementations. Production adapters (Redis, BullMQ, Supabase, S3/MinIO, OpenTelemetry) will be implemented on-demand in later phases when first real consumer lands.
+**Goal:** Provide shared adapters and runtime utilities consumed by API and worker through application ports.
 
-**Status:** Complete — foundation layer delivered with contracts + in-memory reference implementations for testing and early integration.
+**Status:** Foundation and the Redis, BullMQ, Supabase client, S3-compatible storage, email, and secrets adapters are implemented. Tracing remains console/noop pending M3 instrumentation.
 
 **Deliverables:**
 
@@ -209,18 +301,15 @@ services:
 - [x] `packages/infrastructure/database/` — Database interface with stub reference implementation
 - [x] `packages/infrastructure/storage/` — Object storage interface with in-memory reference implementation
 - [x] `packages/infrastructure/tracing/` — Tracer interface with console/noop reference implementations
-- [x] Comprehensive tests (121 tests) and documentation (README + JSDoc)
+- [x] Adapter tests and documentation (README + JSDoc)
 
-**Production Adapter Follow-ups (deferred to later phases):**
+**Current adapter evidence and remaining work:**
 
-The following adapters will be implemented when first needed by application code:
-
-- **Redis Cache Adapter** — Replace in-memory cache when Phase 1+ needs distributed caching
-- **BullMQ Queue Adapter** — Replace in-memory queue when Phase 1+ needs persistent job queues
-- **Supabase Database Adapter** — Add migration/connection utilities when Phase 1+ needs database helpers
-- **S3/MinIO Storage Adapter** — Replace in-memory storage when Phase 1+ needs file uploads
-- **OpenTelemetry Tracer Adapter** — Replace console tracer when observability requirements are defined
-- **Startup Secrets Preload** — Fetch required secrets once on app bootstrap and inject typed runtime config
+- Redis cache and BullMQ queues are implemented in `packages/infrastructure/src/cache/` and `queue/`.
+- Supabase repositories use `createSupabaseClient`; the generic SQL `Database` interface remains a stub/reference implementation. Migrations are SQL files applied with the Supabase CLI.
+- S3-compatible object storage is implemented; frontend image-upload integration remains M4 work.
+- API/worker secrets preload and local environment loading are implemented.
+- The tracing package exports console/noop implementations; provider-backed tracing and request/job correlation remain M3 work.
 
 **Dependencies:** None (independent of other sub-phases)
 
@@ -265,17 +354,14 @@ and implemented by infrastructure adapter(s), preserving clean boundaries and SR
 
 **Phase 0 Completion Criteria:**
 
-- All packages and apps build successfully in Turborepo
-- Docker images build and run for all 3 apps
-- Docker Compose brings up the full local stack
-- Terraform provisions a dev environment
-- GitHub Actions builds images, runs tests, and deploys branch previews
-- All tests passing
-- Shared packages importable by `backends/` and `clients/` apps
+- Shared packages and applications build and are importable across the workspaces.
+- Backend images build and run, and reference infrastructure passes static/offline validation.
+- Routine live deployment and recovery are evidenced in M1.
+- Frontend images and branch previews remain optional deferred deliverables, with separate frontend hosting documented for the chosen environment.
 
 ---
 
-## Phase 1: API Foundation (Week 5-6)
+## Phase 1: API Foundation
 
 > **Note:** The NestJS shell was scaffolded in Phase 0.4. This phase adds database, auth, business logic, and the first real endpoint.
 
@@ -301,7 +387,7 @@ and implemented by infrastructure adapter(s), preserving clean boundaries and SR
 
 **Notes:**
 
-- Schema scope is intentionally narrowed to the 3 tables needed for the first vertical slice (Phase 1.3: `GET /stores/:slug`). Products and orders tables will be added in their respective slices.
+- The initial migration established profiles, vendors, and stores. Later migrations add products, orders, payments, notification delivery, and recovery RPCs; apply the pending migration history in order.
 - The `createSupabaseClient` factory is separate from the SQL `Database` interface. Repositories use the Supabase JS client (PostgREST) directly — see DECISIONS.md.
 
 **Dependencies:** Phase 0.4 (scaffolded API), Phase 0.7 (infrastructure secrets)
@@ -310,7 +396,7 @@ and implemented by infrastructure adapter(s), preserving clean boundaries and SR
 
 **Goal:** Integrate Supabase Auth with NestJS
 
-**Status:** Complete — auth guards, role strategy, and request-scoped JWT propagation implemented.
+**Status:** Supabase JWT guards, roles, and explicit API ownership checks are implemented. API repositories use a service-role client that bypasses RLS; request-scoped JWT propagation is not implemented and is a separate architectural option, not the current authorization mechanism.
 
 **Deliverables:**
 
@@ -320,13 +406,13 @@ and implemented by infrastructure adapter(s), preserving clean boundaries and SR
 - [x] Role-based guards foundation (`Roles` decorator + `RolesGuard`)
 - [x] Auth module scaffolding (`AuthModule`, `/auth/me`)
 - [x] Tests for auth guards
-- [x] Request-scoped JWT propagation into Supabase client context for `auth.uid()` RLS policies
+- [ ] Evaluate request-scoped JWT propagation if user-scoped API database access is adopted; retain explicit ownership/tenant-isolation coverage for the current service-role strategy
 - [x] Complete role strategy integration across feature modules/endpoints
 
 **Future Improvement Options (after workflow baseline is stable):**
 
-- Keep remote token validation with Supabase `auth.getUser(token)` (current baseline; simplest).
-- Add local JWT verification with Supabase JWKS (`jose`) to reduce auth latency.
+- Keep remote token validation with Supabase `auth.getUser(token)` as a fallback option when secret/JWKS handling changes.
+- Add Supabase JWKS-based local verification if the project moves away from the shared JWT secret approach.
 - Move JWT verification to an API gateway / edge layer for centralized auth checks.
 
 ### 1.3 First API Endpoint (Vertical Slice)
@@ -349,7 +435,7 @@ and implemented by infrastructure adapter(s), preserving clean boundaries and SR
 
 **Goal:** Establish comprehensive testing strategy
 
-**Status:** Complete — Vitest unit tests + supertest e2e tests established across all modules (89 unit, 46 e2e).
+**Status:** Vitest unit tests and supertest API e2e tests are implemented. Browser-level frontend journeys remain M1/M2 work; API e2e tests do not prove browser or live-provider behavior.
 
 **Deliverables:**
 
@@ -369,7 +455,7 @@ and implemented by infrastructure adapter(s), preserving clean boundaries and SR
 
 ---
 
-## Phase 2: Core Backend Implementation (Week 7-8)
+## Phase 2: Core Backend Implementation
 
 ### 2.1 Store Management API
 
@@ -436,7 +522,7 @@ and implemented by infrastructure adapter(s), preserving clean boundaries and SR
 - [x] Sorting options (name, price, createdAt; asc/desc)
 - [x] Pagination with exact total count (`{ count: 'exact' }`)
 - [x] PostgreSQL `ilike` for text search via Supabase PostgREST
-- [x] Tests (92 unit, 54 e2e)
+- [x] Unit and API e2e coverage for search/filtering
 
 **Completion Criteria:**
 
@@ -447,7 +533,7 @@ and implemented by infrastructure adapter(s), preserving clean boundaries and SR
 
 ---
 
-## Phase 3: Frontend Implementation (Week 9-10) ✅
+## Phase 3: Frontend Implementation ✅
 
 **Status:** Complete — Supabase SSR auth, API clients, login/register pages, protected routes, and shared UI wiring delivered across both apps.
 
@@ -459,29 +545,17 @@ and implemented by infrastructure adapter(s), preserving clean boundaries and SR
 
 **Deliverables:**
 
-- [x] HTTP client implementation (custom `api` client in each app — lightweight fetch wrapper; shared-package adapter deferred)
+- [x] Shared `@ecomsaas/api-client` factory consumed by both apps through small auth-header wrappers
 - [x] Auth token injection (Bearer token from Supabase session)
 - [x] Error handling (`ApiError` class with status/message)
 - [ ] Retry logic _(deferred — TanStack Query handles retries at query level)_
 - [x] TanStack Query setup for data fetching (`QueryProvider` in layout)
 - [x] Example API call from frontend (home pages fetch session/user)
 
-**Example (actual):**
-
-```typescript
-// clients/vendor/src/lib/api-client.ts
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
-
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const supabase = createBrowserClient();
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (session?.access_token) headers['Authorization'] = `Bearer ${session.access_token}`;
-  // ... fetch with error handling
-}
-```
+**Current wiring:** Both `clients/vendor/src/lib/api-client.ts` and
+`clients/storefront/src/lib/api-client.ts` call `createApiClient` from
+`@ecomsaas/api-client`, supplying the configured API URL and a Supabase session
+header provider. The wrappers contain application-specific authentication wiring.
 
 ### 3.2 Authentication UI
 
@@ -505,7 +579,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 ---
 
-## Phase 4: Vendor App Development (Week 11-12) ✅
+## Phase 4: Vendor App Development ✅
 
 **Status:** Complete — vendor onboarding, dashboard, product CRUD, and store settings. Deferred items: Stripe Connect, image upload, charts with real data.
 
@@ -532,11 +606,11 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 **Deliverables:**
 
-- [x] Store statistics (orders, revenue, products) — placeholder data
-- [ ] Recent orders list _(deferred to order system phase)_
+- [x] Live product/order counts and revenue query — basic cards implemented; currency-aware revenue semantics remain M4 work
+- [ ] Recent orders widget on dashboard _(order listing/detail pages exist separately)_
 - [x] Quick actions (add product, etc.)
 - [x] Store status indicator
-- [ ] Charts (revenue over time) _(deferred — needs real order data)_
+- [ ] Charts and date-range comparisons _(later Phase 10.1 scope)_
 
 ### 4.3 Product Management UI
 
@@ -565,19 +639,19 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 - [x] Store information editor (name, slug, description, type)
 - [ ] Branding settings (logo, colors) _(deferred — needs asset upload)_
 - [x] Domain/slug management (display, not editable yet)
-- [ ] Notification preferences _(deferred)_
+- [ ] Notification preference settings UI _(backend operational-alert preferences exist in Phase 10.4)_
 - [ ] Integration settings (Stripe, etc.) _(deferred)_
 
 **Completion Criteria:**
 
-- ✅ Vendor can fully manage store
+- ✅ Vendor can manage the implemented store/product/order fields; deferred settings remain listed above
 - ✅ All forms validated
 - ✅ Good UX (loading states, toast feedback, errors)
 - ⬜ Mobile responsive (basic layout works, polish deferred)
 
 ---
 
-## Phase 5: Marketplace Development (Week 13-14) ✅
+## Phase 5: Marketplace Development ✅
 
 **Status:** Complete — marketplace storefront with store pages, product detail, and multi-vendor shopping cart.
 
@@ -594,7 +668,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 - [x] Search bar
 - [x] Category navigation
 - [x] Responsive design
-- [ ] SEO optimization (deferred to Phase 10)
+- [ ] SEO optimization (deferred to Phase 9.3)
 
 ### 5.2 Individual Store View ✅
 
@@ -609,13 +683,13 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 - [x] Store information section
 - [x] Search within store
 - [ ] Subdomain routing (deferred)
-- [ ] SSG/ISR for performance (deferred to Phase 10)
+- [ ] SSG/ISR for performance (evaluate in Phase 9.3 after M3 measurement)
 
 ### 5.3 Product Detail Pages ✅
 
 **Goal:** Rich product presentation
 
-**Status:** Complete — product info, pricing, add-to-cart, variant selection.
+**Status:** Core product info, pricing, and add-to-cart are implemented. Variant selection and image-gallery polish remain deferred.
 
 **Deliverables:**
 
@@ -624,7 +698,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 - [x] Add to cart button
 - [x] Vendor information
 - [x] Basic meta tags
-- [ ] Image gallery (deferred — uses placeholder)
+- [ ] Image gallery (single main image is implemented, with a placeholder when absent)
 - [ ] Related products (deferred)
 
 ### 5.4 Shopping Cart ✅
@@ -643,44 +717,28 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 - [x] Cart preview (sidebar)
 - [x] Empty cart state
 
-**Multi-Vendor Cart Structure:**
-
-```typescript
-{
-  items: [
-    {
-      storeId: 'store-1',
-      storeName: 'Acme Store',
-      products: [
-        { productId: 'p1', quantity: 2, price: 10.0 },
-        { productId: 'p2', quantity: 1, price: 25.0 },
-      ],
-    },
-    {
-      storeId: 'store-2',
-      storeName: 'Beta Shop',
-      products: [{ productId: 'p3', quantity: 1, price: 15.0 }],
-    },
-  ];
-}
-```
+**Current cart structure:** `clients/storefront/src/lib/cart-store.ts` persists a
+flat `CartItem[]` with product/store IDs, display metadata, quantity, and price
+`{ amount: string, currency: string }`. `groupedByStore()` derives store groups;
+`subtotalsByCurrency()` derives currency-specific totals. Persisted cart items do
+not persist the checkout sessions or per-store payment progress, which is M2 work.
 
 **Completion Criteria:**
 
 - Marketplace fully browsable
-- Store pages render correctly on subdomains
+- Store pages render at `/stores/[slug]`; subdomain routing remains Phase 9.3 backlog
 - Cart works across multiple vendors
-- Good performance (Lighthouse score > 90)
+- Performance is measured in M3; no Lighthouse or capacity target is claimed as achieved without recorded results
 
 ---
 
-## Phase 6: Order & Payment System (Week 15-16)
+## Phase 6: Order & Payment System
 
 ### 6.1 Checkout Flow ✅
 
 **Goal:** Complete checkout implementation
 
-**Status:** Complete — 3-step checkout (Review → Shipping → Payment), multi-vendor order splitting, Stripe PaymentElement.
+**Status:** Core happy path implemented — Review → Shipping → Payment, one order/PaymentIntent per store, and Stripe PaymentElement. Durable attempt identity, retry/reload recovery, partial-payment resume, and browser regressions remain M2 work.
 
 **Deliverables:**
 
@@ -690,21 +748,22 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 - [x] Order summary
 - [x] Multi-vendor order splitting
 - [x] Loading and error states
-- [x] Order confirmation page (handles Stripe redirect)
+- [x] Basic order confirmation page for Stripe redirects; authoritative redirect/resume behavior remains M2 work
 
 ### 6.2 Stripe Payment Integration ✅
 
 **Goal:** Payment processing with Stripe
 
-**Status:** Complete — PaymentIntent per vendor, webhook handling with idempotency, signature verification. Stripe Connect (platform fees) deferred.
+**Status:** Complete — Stripe PaymentIntent checkout, webhook handling with idempotency, and signature verification are in place. Stripe Connect (platform fees and vendor payouts) remains deferred.
 
 **Deliverables:**
 
-- [x] Payment Intent creation (split per vendor)
+- [x] Payment Intent creation
 - [x] Payment confirmation (Stripe Elements)
 - [x] Webhook handling (payment_intent.succeeded, payment_intent.payment_failed)
 - [x] Idempotent ConfirmOrder use case
-- [x] Tests with Stripe test mode
+- [x] Automated gateway/webhook tests with provider doubles
+- [ ] Record the deployed Stripe test-mode browser/webhook journey (M1/M2)
 - [ ] Stripe Connect setup for vendors (deferred)
 - [ ] Platform fee calculation (deferred)
 - [ ] Refund capability (deferred)
@@ -725,7 +784,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 - [x] Order state machine (domain VALID_TRANSITIONS + DB trigger enforcement)
 - [x] Atomic order save RPC with sequence-based reference IDs
 - [x] Security hardening: RLS, vendor update trigger, RPC lockdown
-- [ ] Email notifications (deferred to Phase 7 — background jobs)
+- [ ] Connect order transitions to the Phase 7.3 email handlers and prove delivery in M1.
 
 ### 6.4 Order Management UI ✅
 
@@ -754,21 +813,19 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 **Completion Criteria:**
 
-- End-to-end order flow working
-- Payments processing correctly
-- Vendors receive payouts
-- Customers receive confirmations
-- All edge cases handled
+- Core order placement, lifecycle, payment/webhook, and notification paths have automated coverage.
+- M1 proves a deployed customer/vendor journey and M2 proves the documented checkout failure/resume cases.
+- Stripe Connect, vendor payouts, platform fees, and refunds remain deferred; current checkout does not implement marketplace settlement.
 
 ---
 
-## Phase 7: Background Jobs, Scalability & Code Quality (Week 17-18)
+## Phase 7: Background Jobs, Scalability & Code Quality
 
 ### 7.0 Package Audit & Vulnerability Remediation ✅
 
-**Goal:** Resolve all critical/high dependency vulnerabilities, update packages to latest stable.
+**Goal:** Record the dependency remediation baseline and repeat an audit for each release candidate.
 
-**Status:** Complete — 47 → 0 vulnerabilities. All packages updated within semver ranges.
+**Status:** Historical remediation completed with 47 → 0 findings at that audit. This is a point-in-time result; rerun the configured dependency audit for a current release and document any remaining findings.
 
 **Deliverables:**
 
@@ -805,7 +862,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 **Goal:** Address Clean Architecture drift, SOLID/DRY violations, and scalability impediments identified during Phase 6 review.
 
-**Status:** Complete — all 7 findings resolved. OwnershipVerifier extraction, payment architecture hardening (provider-neutral model, durable webhook idempotency, atomic stock reservation, amount verification), security hardening (ConfigService, body limits, graceful shutdown), payment provider abstraction (web3 prep), shared `@ecomsaas/api-client` package, onboarding API routing, customer name enrichment, storefront `<img>` → `<Image>` migration.
+**Status:** Initial review actions implemented — ownership verification, provider ports, durable webhook tracking, atomic stock/order placement, configuration/body-limit/shutdown hardening, shared API client, onboarding API routing, and image component migration. Remaining checkout workflow placement and response-contract duplication are tracked in M2; this milestone does not certify all future architecture or scalability behavior.
 
 **Deliverables:**
 
@@ -816,8 +873,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 **Medium Priority:**
 
-- [x] Redesign Queue port interface from SQS-shaped to BullMQ-shaped (`JobQueue.enqueue(jobName, payload, opts)` + processor registration)
-- [x] Add atomic stock reservation in PlaceOrder (`reserve_stock_batch` RPC with positive-quantity validation guard)
+- [x] Redesign Queue port interface from SQS-shaped to BullMQ-shaped (application `JobDispatcher` producer port plus infrastructure `Queue.add/process` consumer/runtime contracts)
+- [x] Atomic placement via `OrderPlacementStore` and `place_order_atomic`, combining stock reservation, reference allocation, and order persistence in one transaction
 
 **Low Priority:**
 
@@ -835,11 +892,11 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 **Deliverables:**
 
-- [x] Design new `JobQueue` port interface (enqueue, processor registration, typed job names, lifecycle hooks)
+- [x] Separate application job dispatch from infrastructure queue processing/lifecycle contracts
 - [x] Implement BullMQ adapter for `JobQueue` port (retry/backoff, delayed jobs, single-worker dispatch map)
 - [x] Implement Redis cache adapter for existing `Cache` interface (ioredis, key namespacing, safe `clear`)
 - [x] `docker-compose.yml` with Redis service
-- [x] Mount Bull Board at `/admin/queues` behind HTTP Basic Auth (disabled in production without credentials)
+- [x] Mount Bull Board at `/admin/queues` behind HTTP Basic Auth (disabled without a password in every environment)
 - [x] Redis connection config via secrets/env (REDIS_URL or REDIS_HOST/PORT, graceful in-memory fallback)
 - [x] Health check endpoints for Redis connectivity
 - [x] Fix `follow-redirects` vulnerability via pnpm override (>=1.16.0)
@@ -850,16 +907,16 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 **Goal:** Add email sending capability. Define port, implement adapter, create templates, wire to order events.
 
-**Status:** Complete ✅
+**Status:** Consumers and adapters implemented. Production event publication and delivery proof remain open.
 
 **Deliverables:**
 
 - [x] `EmailSender` interface in `packages/application/src/ports/`
 - [x] Production adapter (Resend) + dev adapter (ConsoleEmailSender)
 - [x] HTML email templates: order confirmation, status update, base layout
-- [x] Enqueue email jobs from API use cases (order placed, status changed)
-- [x] Best-effort per-process deduplication in job handlers (skip if already sent within the same API instance)
-- [ ] Durable cross-instance idempotency store (for example Redis-backed deduplication)
+- [ ] Enqueue email jobs from API use cases (order placed, status changed)
+- [x] Shared API/worker email handlers with versioned notification lease claims and token-fenced completion
+- [x] Durable cross-instance idempotency store for order emails and operational notifications
 
 **Dependencies:** Phase 7.2
 
@@ -867,43 +924,60 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 **Goal:** Create the worker application and scheduled job infrastructure, then implement the reconciliation, alerting, and cleanup job logic.
 
-**Status:** In Progress — standalone Node.js worker, BullMQ consumers, cron registration, and graceful shutdown are implemented. The three scheduled processors are still stubs and need real business logic before this phase can be considered complete.
+**Status:** Completed for the core worker slice — standalone Node.js worker, BullMQ consumers, explicit runtime modes, cron registration, graceful shutdown, and the three scheduled processors now run through application use cases with worker-side adapters.
 
 **Deliverables:**
 
 - [x] Create `backends/worker/` — lightweight Node.js process (no NestJS, standalone)
-- [x] Connect to same Redis and share `@ecomsaas/infrastructure` (application-layer sharing deferred to Phase 8+)
+- [x] Connect to same Redis and share `@ecomsaas/infrastructure` plus shared `@ecomsaas/application` use cases
 - [x] Register cron schedules for payment reconciliation (hourly), low-stock alerts (daily), and stale order cleanup (daily)
 - [x] Implement BullMQ worker wiring with structured logging, retry/backoff, and graceful shutdown
 - [x] Add the worker to Turborepo and the current Redis-focused Docker Compose stack
-- [ ] Implement payment reconciliation processor logic
-- [ ] Implement low-stock alert processor logic
-- [ ] Implement stale order cleanup processor logic
+- [x] Implement payment reconciliation processor logic
+- [x] Implement low-stock alert processor logic
+- [x] Implement stale order cleanup processor logic
 
 **Architecture:**
 
 ```
 API (producer) → Redis/BullMQ → Worker (consumer)
-Worker (scheduler) → Redis/BullMQ → Worker (consumer)
+Worker (`scheduler` or `all`) → Redis/BullMQ → Worker (`consumer` or `all`)
 ```
 
 **Dependencies:** Phase 7.2, Phase 7.3
 
 **Completion Criteria:**
 
-- Zero audit vulnerabilities (7.0)
-- Clean Architecture drift resolved; all mutations through API (7.1)
+- Historical audit remediation recorded; current release audit findings reviewed (7.0)
+- Reviewed business mutation paths use API/application boundaries; remaining checkout orchestration cleanup is tracked in M2 (7.1)
 - Redis + BullMQ operational, Bull Board accessible (7.2)
 - Order emails sending end-to-end (7.3)
 - Worker running scheduled jobs with real business behavior rather than stub handlers (7.4)
 
+### 7.5 Demo Redis Removal Direction
+
+**Goal:** Keep the low-cost `gcp/` demo stack Redis-free after the low-idle redesign while preserving Redis in `gcp-scale/` as the scalable reference architecture.
+
+**Status:** Implemented in the `gcp/` Terraform composition; live deployment proof remains M1
+
+**Decisions:**
+
+- `gcp/` now removes the Redis dependency by routing cron-driven automation through authenticated internal API jobs invoked by Cloud Scheduler.
+- `gcp-scale/` should continue to use Redis-backed queueing and caching to represent the higher-scale architecture.
+- Demo behavior may rely on direct execution or other non-Redis paths where durability is not a demo requirement.
+- Documentation must distinguish the Redis-free demo deployment from the Redis-backed `gcp-scale` reference architecture.
+
 ---
 
-## Roadmap Reprioritization (May 2026)
+## Roadmap rebaseline and delivery evidence (December 2026)
 
-The active roadmap after Phase 7 prioritizes product depth, AI-assisted vendor workflows,
-analytics, operational correctness, and observability. Blockchain remains in the repository
-as an exploratory track, but it is no longer on the critical path for the next delivery window.
+Deployment recovery update, December 2026. Actual API container entrypoints, local env precedence, Portainer variable mapping, supported Scheduler retries, rendered worker startup, and environment-scoped secret loading have regression coverage. Scale and Portainer run automation and email consumers on distinct queues. Production order events still need an email producer. Database migration tests cover legacy notification clients, the versioned lease RPC, historical Stripe states, per-order failure isolation, and payment-aware inventory release. The backend upgrade procedure requires drained consumers and preserves the old notification RPC for rollback. Live GCP application, certificate activation, and capacity measurements remain environment validation tasks. See [deployment and cost guidance](../infra/terraform/README.md#deployment-profiles-and-costs).
+
+The final review fixes add a forward payment migration tested against a recorded earlier schema, cursor pagination through retained stale orders, and a stateful rollout test for traffic pinned after rollback. Bootstrap tests exercise organization versus project IAM grants and the Binary Authorization attestor role. Portainer and Terraform Cloud setup instructions now use their actual credential input paths.
+
+Rollback compatibility is explicitly limited to original boolean notification clients and versioned-v2 clients. A regression runs the frozen adapter extracted from the earlier unversioned JSON-client image against the repaired schema and proves that it requires a patched v2 image before rollback. Each release record must identify exact image digests and their matching queue/runtime configuration.
+
+M1–M4 above define the active roadmap, replacing the May phase-number/calendar sequence. Release proof and checkout correctness precede broad feature expansion, with a small observability track alongside them. Phases 8–11 below retain the detailed backlog; only the subsets explicitly selected by M1–M4 are scheduled next. Blockchain remains exploratory and outside the active milestones.
 
 ### Epic Definition Standard
 
@@ -932,7 +1006,7 @@ An epic is complete only when all of the following are true:
 
 ---
 
-## Phase 8: AI Vendor Copilot (Week 18-21)
+## Phase 8: AI Vendor Copilot
 
 **Goal:** Add a vendor-facing AI assistant that can safely read store context, draft content,
 and perform approved actions through explicit tool invocation.
@@ -947,7 +1021,7 @@ and perform approved actions through explicit tool invocation.
 
 **Deliverables:**
 
-- [ ] Create `backends/mcp/` for vendor-assistant orchestration
+- [ ] Choose orchestration placement for the bounded read-only M4 slice; create `backends/mcp/` only if a concrete client/protocol requirement warrants a separate service
 - [ ] Implement MCP protocol surface and internal API client wiring
 - [ ] Add authentication, vendor scoping, and rate limiting for assistant sessions
 - [ ] Persist chat sessions and message history
@@ -1006,7 +1080,7 @@ and perform approved actions through explicit tool invocation.
 
 ---
 
-## Phase 9: Storefront Builder, Publishing, and Discovery (Week 22-25)
+## Phase 9: Storefront Builder, Publishing, and Discovery
 
 **Goal:** Move the storefront experience beyond CRUD by adding customization, preview, publishing,
 and discoverability features.
@@ -1071,7 +1145,7 @@ and discoverability features.
 
 ---
 
-## Phase 10: Analytics, Realtime Operations, and Automation (Week 26-29)
+## Phase 10: Analytics, Realtime Operations, and Automation
 
 **Goal:** Turn the platform into an operational product with live data, actionable insights,
 and completed background automation.
@@ -1080,13 +1154,15 @@ and completed background automation.
 
 **Epic Definition:**
 
-- **Problem:** Current vendor dashboard is mostly placeholder data and does not help operators make decisions.
+- **Problem:** Current dashboard queries live counts and basic revenue but lacks currency-correct aggregation, date ranges, trends, and actionable operational context.
 - **Primary User:** Vendor
 - **Outcome:** Vendors can see store health, sales performance, and operational issues from one screen.
 
 **Deliverables:**
 
-- [ ] Real metrics for orders, revenue, average order value, top products, and low-stock risk
+- [x] Basic live product/order counts and revenue query
+- [ ] Currency-correct revenue aggregation and defined reporting semantics (M4)
+- [ ] Average order value, top products, and low-stock risk metrics (later analytics scope)
 - [ ] Date-range filters and previous-period comparison
 - [ ] Dashboard cards plus at least two chart views
 - [ ] Drill-down links from dashboard widgets into orders/products screens
@@ -1115,27 +1191,53 @@ and completed background automation.
 
 ### 10.4 Worker Completion and Notification Preferences
 
-**Goal:** Complete the currently stubbed operational automation and give users control over resulting notifications.
+**Goal:** Harden the operational automation that now exists and give users control over resulting notifications.
+
+**Status:** Backend implementation complete — persisted operational-alert preferences, durable notification leases, and replay-safe low-stock alert processing exist. Preference settings UI and live provider-delivery proof remain open.
 
 **Deliverables:**
 
-- [ ] Implement payment reconciliation processor logic
-- [ ] Implement low-stock alert processor logic
-- [ ] Implement stale order cleanup processor logic
-- [ ] Add notification preferences for vendor operational alerts
-- [ ] Add durable cross-instance email job idempotency store
+- [x] Implement payment reconciliation processor logic
+- [x] Implement low-stock alert processor logic
+- [x] Implement stale order cleanup processor logic
+- [x] Persist and apply notification preferences for vendor operational alerts
+- [ ] Expose operational-alert preference controls in vendor settings
+- [x] Add durable cross-instance email job idempotency store
 
-**Completion Criteria:**
+**Phase 10.1–10.4 eventual completion criteria (open product scope):**
 
-- Vendor dashboard uses real business metrics rather than placeholders
+- Vendor dashboard has currency-correct metrics and the selected reporting views
 - At least one AI-generated insight references computed metrics and links to an action
 - Realtime order updates work in both vendor and customer flows
 - All three worker scheduled processors run real business logic
 - Operational notifications can be enabled or disabled per vendor
 
+### 10.5 Low-Idle Worker Redesign
+
+**Status:** Current runtime/composition changes implemented. Live environment evidence is M1; further worker redesign is not an independent prerequisite for the next product slice.
+
+**Implemented:**
+
+- [x] Demo Cloud Scheduler calls authenticated internal API endpoints for reconciliation, low-stock alerts, and stale-order cleanup; those endpoints execute shared application use cases directly.
+- [x] The `gcp/` demo Terraform composition omits Redis and the always-on worker VM.
+- [x] Worker `consumer`, `scheduler`, and `all` modes separate consumer and in-process cron responsibilities.
+- [x] Cron definitions and registration live in `backends/worker/src/scheduler.ts`, called conditionally by `main.ts`.
+- [x] Scale delegates scheduled automation to its worker. Portainer schedules it on the worker itself. Both have a separate email consumer.
+- [x] The demo keeps queue delegation disabled; local/Portainer deployments can run in-process cron while scale uses Cloud Scheduler.
+- [x] A dedicated consumer is optional by environment and justified today by scheduled automation in scale/Portainer.
+
+**Follow-up:** Prove the selected environment's scheduler, consumer ownership,
+notification behavior, and recovery procedure in M1. Revisit queue topology only
+for measured latency, reliability, or cost requirements. Avoid reimplementing
+already separated scheduler/consumer modes.
+
+See [deployment profiles and costs](../infra/terraform/README.md#deployment-profiles-and-costs)
+for conditional free allowances, the existing-host cost model, and the paid scale
+idle floor. No profile guarantees zero total installation cost.
+
 ---
 
-## Phase 11: Observability, Security, and Production Readiness (Week 30-33)
+## Phase 11: Observability, Security, and Production Readiness
 
 **Goal:** Make critical flows observable, debuggable, and secure enough for serious preview or staging usage.
 
@@ -1219,7 +1321,7 @@ the AI, storefront, analytics, operational, and observability roadmap is complet
 Do not pull blockchain work back into the active roadmap until all of the following are true:
 
 - [ ] Phase 0.5 CI/CD and preview environment baseline is complete
-- [ ] Phase 7.4 worker processors are complete
+- [x] Phase 7.4 worker processors are complete
 - [ ] Phases 8-11 each have at least one demoable outcome shipped
 - [ ] Observability for payments, queueing, and AI-assisted mutations is in place
 - [ ] A concrete product reason exists for adding web3 complexity
@@ -1228,23 +1330,23 @@ Do not pull blockchain work back into the active roadmap until all of the follow
 
 ## Success Metrics
 
-### Phase Completion Criteria
+### Milestone acceptance and retained phase criteria
 
 Each phase should meet:
 
 - [ ] All deliverables completed
-- [ ] Tests passing (> 80% coverage)
+- [ ] Relevant tests pass and cover the milestone's specified failure cases; use coverage reports to find gaps without treating a percentage as proof of correctness
 - [ ] Documentation updated
 - [ ] Code reviewed
-- [ ] Deployed to staging
+- [ ] Deployed to the selected verification environment when the milestone requires runtime proof
 - [ ] Demo-able
 
 ### Overall Project Success
 
 - [ ] All user stories implemented
-- [ ] Platform stable (uptime > 99%)
-- [ ] Performance targets met
-- [ ] Security audit passed
+- [ ] Availability goals are defined for the selected environment and measured over a stated period
+- [ ] Workload-specific performance budgets are defined and measured (M3)
+- [ ] Security review scope/results are recorded; formal compliance or penetration-test claims require separate evidence
 - [ ] Critical AI-assisted and operational flows are observable and auditable
 - [ ] Documentation complete
 - [ ] Portfolio-ready (screenshots, video)
@@ -1253,15 +1355,15 @@ Each phase should meet:
 
 ### Technical Risks
 
-| Risk                         | Impact | Mitigation                                                 |
-| ---------------------------- | ------ | ---------------------------------------------------------- |
-| Supabase limitations         | High   | Plan migration path, abstract data access                  |
-| Stripe Connect complexity    | Medium | Start integration early, test thoroughly                   |
-| Subdomain routing issues     | Medium | Use established patterns, test early                       |
-| AI workflow correctness      | High   | Approval gates, audits, eval suite, scoped tools           |
-| Observability noise/overhead | Medium | Standardize telemetry early, limit to critical flows first |
-| Monorepo complexity          | Low    | Strong architecture, good tooling (Turbo)                  |
-| Performance at scale         | Medium | Implement caching early, load testing, profile hot paths   |
+| Risk                         | Impact | Mitigation                                                                           |
+| ---------------------------- | ------ | ------------------------------------------------------------------------------------ |
+| Supabase limitations         | High   | Preserve adapter boundaries; validate provider constraints for the selected workload |
+| Stripe Connect complexity    | Medium | Defer integration until vendor settlement is in scope; test that slice end-to-end    |
+| Subdomain routing issues     | Medium | Use established patterns, test early                                                 |
+| AI workflow correctness      | High   | Approval gates, audits, eval suite, scoped tools                                     |
+| Observability noise/overhead | Medium | Standardize telemetry early, limit to critical flows first                           |
+| Monorepo complexity          | Low    | Strong architecture, good tooling (Turbo)                                            |
+| Performance at scale         | Medium | Measure baselines, profile hot paths, then optimize demonstrated bottlenecks         |
 
 ### Timeline Risks
 
@@ -1277,24 +1379,14 @@ Each phase should meet:
 - This is a **portfolio project**, not production system (initially)
 - Security is progressive, not all at once
 - Timelines are estimates for part-time work
-- Phases can overlap if dependencies allow
+- Keep one product milestone active, with a small release/observability track alongside it
 - Regular demos/checkpoints recommended
 - Adjust plan based on learnings
 
 ## Next Steps
 
-1. ✅ Review and approve this implementation plan
-2. ✅ Complete Phase 0.1 (Shared Type System — domain + contracts)
-3. ✅ Setup project tracking (GitHub Projects/Issues)
-4. ✅ Establish branch strategy and commit conventions
-5. ✅ Complete Phase 0.2 (Rich Domain Models with business logic)
-6. ✅ Complete Phase 0.3 (Remaining domain models)
-7. ✅ Complete Phase 0.4 (NestJS + Next.js scaffolding)
-8. ✅ Complete Phase 0.6 (Application Layer — use cases and repository interfaces)
-9. ✅ Complete Phase 0.7 (Infrastructure foundation/scaffold)
-10. ✅ Complete Phase 0.8 (Shared Validation Layer — Zod schemas)
-11. ✅ Complete Phases 1-7.3 core product foundation
-12. Finish Phase 7.4 worker processor logic
-13. Complete the remaining Phase 0.5 CI/CD and preview-environment baseline
-14. Start Phase 8.1 Copilot Foundations and 11.1 New Relic Foundation in parallel
-15. Ship one demoable slice from each active track before expanding scope
+1. Complete M1 live release and recovery evidence, maintaining the reconciled documentation baseline.
+2. Implement M2 durable, resumable checkout as the next product slice, including focused application/persistence improvements and browser failure-path coverage.
+3. Begin M3 correlation and failure visibility alongside M2; measure performance before broad optimization or scale claims.
+4. Finish the M4 commerce demo and currency-correct metrics before introducing the bounded read-only copilot.
+5. Re-estimate at milestone boundaries. Pull additional Phase 8–11 work only after the active slice's exit criteria are met and its user value is explicit.

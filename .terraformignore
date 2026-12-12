@@ -1,0 +1,14 @@
+# Upload only Terraform source from this monorepo for remote Terraform Cloud runs.
+*
+.*
+
+!infra/
+!infra/terraform/
+!infra/terraform/**
+
+# Keep generated Terraform artifacts out of the upload even inside infra/terraform.
+infra/terraform/**/.terraform/
+infra/terraform/**/.terraform/**
+infra/terraform/**/*.tfstate
+infra/terraform/**/*.tfstate.*
+infra/terraform/**/crash.log

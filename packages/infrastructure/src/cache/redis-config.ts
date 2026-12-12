@@ -11,6 +11,8 @@ export interface RedisConnectionConfig {
   url?: string;
   /** True when the URL scheme is `rediss://` (TLS required). */
   tls?: boolean;
+  /** Optional CA certificate PEM used to verify Redis TLS endpoints. */
+  ca?: string;
 }
 
 /**

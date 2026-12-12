@@ -13,6 +13,13 @@ Use `docs/AGENT_GUIDE.md` as the primary instruction source for this repository.
    - `packages/domain/.github/copilot-instructions.md`
    - `packages/contracts/.github/copilot-instructions.md`
 
+## Current Delivery Context
+
+- Follow the December 2026 milestones in [the implementation plan](../docs/IMPLEMENTATION_PLAN.md). Prioritize release proof, durable resumable checkout, operational visibility and measured performance, then a polished commerce demo and bounded read-only copilot.
+- Keep Supabase authentication, the modular API and worker, and the existing deployment profiles. Scope architecture improvements to an active feature or a demonstrated operational need.
+- Actual image startup and PostgreSQL upgrade/rollback regressions exist. Live cloud deployment, browser journey, recovery rehearsal, and capacity evidence remain separate verification work.
+- Treat phase numbers as backlog organization. The historical week schedule and June alignment audit do not define current delivery dates or open findings.
+
 ## Copilot-Specific Expectations
 
 - Prefer minimal, scoped changes over large speculative scaffolding.
@@ -25,3 +32,6 @@ Use `docs/AGENT_GUIDE.md` as the primary instruction source for this repository.
   - `pnpm test`
   - `pnpm lint`
 - Keep docs in sync when implementation status changes.
+- Deployment changes also require the offline Terraform/delivery regression checks and PostgreSQL recovery tests under `infra/tests`, `scripts/ops/tests`, and `test/db`. Apply migrations through `20261212000004` before the matching backend images. Preserve the schema startup check and opt-in demo deployment. Keep production credential files excluded from Git and Docker contexts.
+- Container regression checks start the default image command. Preserve both notification RPC contracts across upgrades. Follow the documented consumer-drain and rollback procedure when changing schema or queue ownership.
+- Recovery upgrades require forward migrations for previously recorded versions and tests using those earlier definitions. Rollout checks must verify serving traffic and digest after deployment, including a service pinned by rollback.

@@ -33,6 +33,7 @@
   "devDependencies": {
     "@commitlint/cli": "^20.5.0",
     "@commitlint/config-conventional": "^20.5.0",
+    "@electric-sql/pglite": "0.6.1",
     "@typescript-eslint/eslint-plugin": "^8.58.1",
     "@typescript-eslint/parser": "^8.58.1",
     "dotenv": "^17.4.2",
@@ -43,15 +44,44 @@
     "lint-staged": "^16.4.0",
     "prettier": "^3.8.2",
     "ts-node": "^10.9.2",
-    "turbo": "^2.9.6",
+    "turbo": "^2.11.13",
     "typescript": "^5.9.3",
-    "vite": "7.3.2"
+    "vite": "7.3.7"
   },
   "pnpm": {
     "overrides": {
-      "vite": "7.3.2",
+      "vite": "7.3.7",
       "file-type": ">=21.3.2",
-      "follow-redirects": ">=1.16.0"
+      "follow-redirects": "1.16.2",
+      "postcss@<8.5.23": "^8.5.23",
+      "axios@>=1 <1.20.0": "1.20.0",
+      "fast-xml-builder@<1.1.7": "1.1.7",
+      "ws@>=8 <8.23.0": "8.23.0",
+      "uuid@>=9 <11.1.1": "11.1.1",
+      "qs@<6.16.1": "6.16.1",
+      "brace-expansion@<2": "1.1.21",
+      "brace-expansion@>=2 <3": "2.1.7",
+      "brace-expansion@>=5 <5.0.12": "5.0.12",
+      "form-data@>=4 <4.0.6": "4.0.6",
+      "multer@>=2 <2.5.0": "2.5.0",
+      "piscina@>=4 <4.9.4": "4.9.4",
+      "js-yaml@>=4 <4.3.2": "4.3.2",
+      "@xhmikosr/decompress@<10.2.2": "10.2.2",
+      "body-parser@>=2 <2.4.0": "2.4.0",
+      "fast-uri@>=3 <3.1.9": "3.1.9",
+      "browserslist@<4.28.7": "4.28.7",
+      "@humanfs/node@<0.16.8": "0.16.8",
+      "baseline-browser-mapping@<2.11.0": "2.11.0",
+      "proxy-addr@<2.0.8": "2.0.8",
+      "fast-copy@>=4 <4.1.0": "4.1.0",
+      "@infisical/sdk>zod": "4.6.7",
+      "minimatch@>=9 <11.0.8": "11.0.10",
+      "fast-xml-parser@>=5 <5.12.1": "5.12.1",
+      "glob@>=10 <14.0.6": "14.0.6",
+      "cross-spawn@>=7 <7.1.1": "7.1.1",
+      "terser@>=5 <5.51.3": "5.51.3",
+      "@babel/core@>=7 <7.29.6": "7.29.6",
+      "esbuild@>=0.27 <0.28.1": "0.28.1"
     }
   },
   "lint-staged": {

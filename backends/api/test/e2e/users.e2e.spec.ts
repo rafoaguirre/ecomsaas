@@ -125,7 +125,12 @@ describe('Users (e2e)', () => {
     it('updates user preferences', async () => {
       const user = buildUser({
         id: USER_ID,
-        preferences: { emailNotifications: false, smsNotifications: true, marketingEmails: false },
+        preferences: {
+          emailNotifications: false,
+          smsNotifications: true,
+          marketingEmails: false,
+          operationalAlerts: true,
+        },
       });
       testApp.supabaseClient.__queryBuilder.maybeSingle.mockImplementationOnce(() =>
         Promise.resolve({ data: toProfileRow(user), error: null })
@@ -143,6 +148,7 @@ describe('Users (e2e)', () => {
       expect(res.body.preferences).toMatchObject({
         emailNotifications: false,
         smsNotifications: true,
+        operationalAlerts: true,
       });
     });
   });

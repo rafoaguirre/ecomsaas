@@ -27,13 +27,15 @@ Implemented workspaces:
 - `clients/vendor`
 - `backends/worker` (standalone Node.js background worker)
 - `blockchain/contracts` (Foundry scaffold)
+- `infra/terraform` (GCP demo + scale reference deployments and shared modules)
+- `infra/docker`
+- `infra/scripts`
 
 Planned but not yet created:
 
 - `packages/utils`
 - `packages/config`
 - `backends/mcp`
-- Terraform modules under `infra/terraform`
 
 Do not add imports from planned packages unless the task explicitly creates them.
 
@@ -49,7 +51,7 @@ Do not add imports from planned packages unless the task explicitly creates them
 
 ## SOLID Application (Practical)
 
-Use SOLID as decision guidance, especially in shared packages (`domain`, `contracts`, future `application`):
+Use SOLID as decision guidance, especially in shared packages (`domain`, `contracts`, `application`):
 
 - **Single Responsibility (S):**
   - Keep classes/modules focused (one reason to change).
@@ -96,10 +98,16 @@ When reviewing PRs touching shared packages, validate:
     - `@ecomsaas/domain/*`
   - MUST NOT import from framework/runtime layers or app workspaces.
 
-### Enforcement Plan
+### Boundary Enforcement
 
-- Prefer adding an automated boundary check (ESLint `no-restricted-imports` and/or dependency-cruiser) so dependency rules are enforceable in CI.
-- Until automation is in place, every PR touching `domain` or `contracts` should include an explicit boundary-check review note.
+- Root `eslint.config.js` uses `no-restricted-imports` for production source in `domain`, `contracts`, `application`, and `infrastructure`. Workspace lint runs these checks in CI.
+- Preserve inward dependencies when adding packages, adapters, or import paths. Extend the rules when a new workspace introduces another boundary.
+- Review cross-package relative imports and behavioral coupling as well as package imports. The current lint patterns are guardrails, not a complete dependency-graph proof.
+- Nest modules and worker startup are composition roots and may construct concrete adapters. Keep reusable business workflows behind application ports.
+
+### Current Delivery Priorities
+
+Use [the active roadmap](IMPLEMENTATION_PLAN.md#active-delivery-milestones) for delivery order. Complete release proof, durable checkout, essential observability, and a polished commerce journey before expanding the read-only copilot. Keep Supabase Auth, the modular API, and the optional worker. Extract focused application use cases while improving real workflows, and avoid speculative packages or infrastructure tracks.
 
 ## Change Workflow (Definition of Done)
 

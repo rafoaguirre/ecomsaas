@@ -1,3 +1,5 @@
+import type { JobDispatcher, JobDispatchReceipt } from '@ecomsaas/application/ports';
+
 /**
  * Job added to a queue.
  */
@@ -59,11 +61,49 @@ export interface Queue {
   close(): Promise<void>;
 }
 
+// ---------------------------------------------------------------------------
+// Semantic aliases — consumer / runtime side
+// ---------------------------------------------------------------------------
+
+/**
+ * A job as seen by a consumer handler.
+ * Alias of {@link Job} — use this name in consumer code.
+ */
+export type ConsumedJob<T = unknown> = Job<T>;
+
+/**
+ * A consumer handler function.
+ * Alias of {@link JobProcessor} — use this name in consumer code.
+ */
+export type JobHandler<T = unknown> = JobProcessor<T>;
+
+/**
+ * Consumer-side interface: register handlers for named job types.
+ */
+export interface JobConsumerRegistry {
+  process<T = unknown>(name: string, handler: JobHandler<T>): void;
+}
+
+/**
+ * Runtime interface: consumer registry + lifecycle management.
+ */
+export interface QueueRuntime extends JobConsumerRegistry {
+  close(): Promise<void>;
+}
+
+/**
+ * Admin interface: queue inspection and maintenance.
+ */
+export interface QueueAdmin {
+  size(): Promise<number>;
+  clear(): Promise<void>;
+}
+
 /**
  * In-memory queue implementation for testing and single-instance apps.
  * Jobs are processed inline (synchronously after add) when a processor is registered.
  */
-export class InMemoryQueue implements Queue {
+export class InMemoryQueue implements Queue, JobDispatcher {
   private jobs: Job[] = [];
   private jobIdCounter = 0;
   private processors = new Map<string, JobProcessor>();
@@ -117,6 +157,11 @@ export class InMemoryQueue implements Queue {
 
   async close(): Promise<void> {
     await this.clear();
+  }
+
+  async dispatch<TPayload>(jobName: string, payload: TPayload): Promise<JobDispatchReceipt> {
+    const jobId = await this.add(jobName, payload);
+    return { jobId };
   }
 }
 

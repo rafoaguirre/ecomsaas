@@ -1,6 +1,27 @@
 import type { Logger } from '@ecomsaas/infrastructure/logger';
 import type { Queue } from '@ecomsaas/infrastructure/queue';
 
+import type {
+  ProcessLowStockAlertsInput,
+  ProcessLowStockAlertsResult,
+  ProcessPaymentReconciliationInput,
+  ProcessPaymentReconciliationResult,
+  ProcessStaleOrderCleanupInput,
+  ProcessStaleOrderCleanupResult,
+} from '@ecomsaas/application/use-cases';
+
+export interface PaymentReconciliationJobRunner {
+  execute(input: ProcessPaymentReconciliationInput): Promise<ProcessPaymentReconciliationResult>;
+}
+
+export interface LowStockAlertJobRunner {
+  execute(input: ProcessLowStockAlertsInput): Promise<ProcessLowStockAlertsResult>;
+}
+
+export interface StaleOrderCleanupJobRunner {
+  execute(input: ProcessStaleOrderCleanupInput): Promise<ProcessStaleOrderCleanupResult>;
+}
+
 /**
  * Worker dependency container.
  *
@@ -14,4 +35,7 @@ import type { Queue } from '@ecomsaas/infrastructure/queue';
 export interface WorkerDeps {
   readonly logger: Logger;
   readonly queue: Queue;
+  readonly paymentReconciliation?: PaymentReconciliationJobRunner;
+  readonly lowStockAlerts?: LowStockAlertJobRunner;
+  readonly staleOrderCleanup?: StaleOrderCleanupJobRunner;
 }

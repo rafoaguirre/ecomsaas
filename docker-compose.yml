@@ -5,7 +5,10 @@ services:
       - '6379:6379'
     volumes:
       - redis-data:/data
-    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    # noeviction is required by BullMQ: any other policy can silently evict
+    # in-flight job state and corrupt the queue. Pair with monitoring so the
+    # 256MiB cap is observed before it's hit.
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 10s

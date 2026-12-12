@@ -13,6 +13,7 @@ export default defineConfig({
     'storage/index': 'src/storage/index.ts',
     'tracing/index': 'src/tracing/index.ts',
     'email/index': 'src/email/index.ts',
+    'automation/index': 'src/automation/index.ts',
   },
   format: ['esm', 'cjs'],
   dts: true,

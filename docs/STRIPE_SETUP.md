@@ -118,11 +118,11 @@ Full list: [Stripe Testing Docs](https://docs.stripe.com/testing)
 
 ### Multi-vendor carts
 
-When a cart contains items from multiple stores, separate orders and PaymentIntents are created per store. The checkout UI handles paying for each sequentially.
+The storefront supports multi-vendor cart composition, but checkout currently executes one store at a time against `POST /stores/:storeId/checkout`. Platform-level split payouts are deferred until Stripe Connect is introduced.
 
 ## 7. Production Considerations (Future)
 
-- **Stripe Connect**: For marketplace commission splitting, vendors will onboard via Stripe Connect. Each payment will use `transfer_data` or `application_fee_amount` to split funds.
+- **Stripe Connect**: Marketplace commission splitting and vendor payout routing are deferred. When that work starts, vendors will onboard through Stripe Connect and payments will use `transfer_data` or `application_fee_amount`.
 - **Idempotency keys**: Add idempotency keys to `PaymentIntent` creation to prevent duplicate charges on retry.
-- **Webhook idempotency**: Track processed event IDs to avoid double-confirming orders.
+- **Webhook idempotency**: Processed event IDs are already persisted to avoid double-confirming orders.
 - **PCI compliance**: Stripe Elements handles card data — it never touches our servers.

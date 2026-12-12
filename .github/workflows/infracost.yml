@@ -1,0 +1,86 @@
+name: Infracost
+
+on:
+  pull_request:
+    paths:
+      - 'infra/terraform/**'
+      - '.github/workflows/infracost.yml'
+      - 'infra/scripts/infracost-breakdown.sh'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  infracost:
+    name: Infra Cost Diff
+    runs-on: ubuntu-latest
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+
+    env:
+      TF_ROOT: infra/terraform
+      INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
+
+    steps:
+      - name: Check cost integration configuration
+        id: cost-config
+        run: |
+          if [[ -n "$INFRACOST_API_KEY" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Cost estimate skipped because INFRACOST_API_KEY is unavailable."
+            echo "Cost estimate skipped. Configure the INFRACOST_API_KEY repository secret to enable PR estimates." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Checkout PR helper
+        if: steps.cost-config.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Preserve baseline helper across checkouts
+        if: steps.cost-config.outputs.enabled == 'true'
+        run: cp infra/scripts/infracost-breakdown.sh "$RUNNER_TEMP/infracost-breakdown.sh"
+
+      - name: Setup Infracost
+        if: steps.cost-config.outputs.enabled == 'true'
+        uses: infracost/actions/setup@v3
+        with:
+          api-key: ${{ env.INFRACOST_API_KEY }}
+
+      - name: Checkout base branch
+        if: steps.cost-config.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+
+      - name: Generate Infracost cost estimate baseline
+        if: steps.cost-config.outputs.enabled == 'true'
+        run: |
+          bash "$RUNNER_TEMP/infracost-breakdown.sh" "$TF_ROOT" "$RUNNER_TEMP/infracost-base.json"
+
+      - name: Checkout PR branch
+        if: steps.cost-config.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Generate Infracost diff
+        if: steps.cost-config.outputs.enabled == 'true'
+        run: |
+          infracost diff \
+            --path="$TF_ROOT" \
+            --format=json \
+            --compare-to="$RUNNER_TEMP/infracost-base.json" \
+            --out-file="$RUNNER_TEMP/infracost.json"
+
+      - name: Post Infracost comment
+        if: steps.cost-config.outputs.enabled == 'true'
+        run: |
+          infracost comment github \
+            --path="$RUNNER_TEMP/infracost.json" \
+            --repo=${{ github.repository }} \
+            --github-token=${{ secrets.GITHUB_TOKEN }} \
+            --pull-request=${{ github.event.pull_request.number }} \
+            --behavior=update

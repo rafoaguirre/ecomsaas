@@ -1,11 +1,17 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   applySecretsToEnv,
+  bootstrapEnvWithSecrets,
   createSecretsManager,
   EnvSecretsManager,
   InfisicalSecretsManager,
   InMemorySecretsManager,
+  loadLocalEnvFiles,
   preloadSecrets,
+  resolveSecretsManagerOptionsFromEnv,
   SecretNotFoundError,
 } from './SecretsManager';
 import type { SecretsManager } from './SecretsManager';
@@ -141,6 +147,32 @@ describe('createSecretsManager', () => {
 });
 
 describe('InfisicalSecretsManager', () => {
+  it('recognizes the pinned SDK v5 missing-secret error format', async () => {
+    const failure = new Error(
+      '[URL=/api/v3/secrets/raw/OPTIONAL] [Method=GET] [StatusCode=404] Secret not found'
+    );
+    failure.name = 'InfisicalSDKRequestError';
+    const manager = new InfisicalSecretsManager({ getSecret: vi.fn().mockRejectedValue(failure) });
+    expect(await manager.get('OPTIONAL')).toBeUndefined();
+  });
+
+  it('maps a missing remote secret to absence but still rejects required keys', async () => {
+    const manager = new InfisicalSecretsManager({
+      getSecret: vi.fn().mockRejectedValue({ statusCode: 404 }),
+    });
+
+    expect(await manager.get('OPTIONAL')).toBeUndefined();
+    await expect(manager.getRequired('REQUIRED')).rejects.toThrow(SecretNotFoundError);
+  });
+
+  it.each([401, 403, 500])('propagates provider errors with HTTP status %s', async (statusCode) => {
+    const failure = { statusCode };
+    const manager = new InfisicalSecretsManager({
+      getSecret: vi.fn().mockRejectedValue(failure),
+    });
+    await expect(manager.get('KEY')).rejects.toBe(failure);
+  });
+
   it('should fetch from client and cache values', async () => {
     let calls = 0;
     const manager = new InfisicalSecretsManager({
@@ -176,6 +208,140 @@ describe('preloadSecrets', () => {
   });
 });
 
+describe('resolveSecretsManagerOptionsFromEnv', () => {
+  it('should default to env provider', () => {
+    const options = resolveSecretsManagerOptionsFromEnv({});
+
+    expect(options).toEqual({
+      type: 'env',
+      env: {},
+    });
+  });
+
+  it('should resolve infisical provider options from env', () => {
+    const env = {
+      SECRETS_PROVIDER: 'infisical',
+      INFISICAL_CLIENT_ID: 'client-id',
+      INFISICAL_CLIENT_SECRET: 'client-secret',
+      INFISICAL_PROJECT_ID: 'project-id',
+      INFISICAL_ENVIRONMENT: 'prod',
+      INFISICAL_SECRET_PATH: '/backend',
+      INFISICAL_SITE_URL: 'https://app.infisical.test',
+    };
+
+    expect(resolveSecretsManagerOptionsFromEnv(env)).toEqual({
+      type: 'infisical',
+      env,
+      infisical: {
+        clientId: 'client-id',
+        clientSecret: 'client-secret',
+        projectId: 'project-id',
+        environment: 'prod',
+        secretPath: '/backend',
+        siteUrl: 'https://app.infisical.test',
+      },
+    });
+  });
+
+  it('should throw when infisical bootstrap vars are missing', () => {
+    expect(() =>
+      resolveSecretsManagerOptionsFromEnv({
+        SECRETS_PROVIDER: 'infisical',
+        INFISICAL_CLIENT_ID: 'client-id',
+      })
+    ).toThrow('SECRETS_PROVIDER=infisical requires INFISICAL_CLIENT_ID');
+  });
+});
+
+describe('bootstrapEnvWithSecrets', () => {
+  it('boots with absent optional Infisical keys without masking required-key failures', async () => {
+    const manager = new InfisicalSecretsManager({
+      getSecret: vi.fn().mockImplementation(async (key: string) => {
+        if (key === 'REQUIRED') return 'configured';
+        throw { statusCode: 404 };
+      }),
+    });
+    const env: Record<string, string | undefined> = {};
+    await expect(
+      bootstrapEnvWithSecrets({
+        manager,
+        env,
+        requiredKeys: ['REQUIRED'],
+        optionalKeys: ['OPTIONAL'],
+      })
+    ).resolves.toEqual({ REQUIRED: 'configured' });
+    expect(env).toEqual({ REQUIRED: 'configured' });
+    await expect(
+      bootstrapEnvWithSecrets({ manager, env, requiredKeys: ['MISSING'] })
+    ).rejects.toThrow(SecretNotFoundError);
+  });
+
+  it('does not fetch optional values already supplied by the environment', async () => {
+    const client = { getSecret: vi.fn().mockRejectedValue(new Error('provider unavailable')) };
+    const manager = new InfisicalSecretsManager(client);
+    await expect(
+      bootstrapEnvWithSecrets({ manager, env: { PORT: '3000' }, optionalKeys: ['PORT'] })
+    ).resolves.toEqual({ PORT: '3000' });
+    expect(client.getSecret).not.toHaveBeenCalled();
+  });
+
+  it('fetches an existing optional value when overwrite is explicitly requested', async () => {
+    const client = { getSecret: vi.fn().mockResolvedValue('4000') };
+    const manager = new InfisicalSecretsManager(client);
+    const env = { PORT: '3000' };
+    await bootstrapEnvWithSecrets({
+      manager,
+      env,
+      optionalKeys: ['PORT'],
+      overwriteExisting: true,
+    });
+    expect(env.PORT).toBe('4000');
+    expect(client.getSecret).toHaveBeenCalledWith('PORT');
+  });
+
+  it('should resolve required and optional keys and attach them to env', async () => {
+    const manager = new InMemorySecretsManager();
+    await manager.set('A', '1');
+    await manager.set('B', '2');
+
+    const env: Record<string, string | undefined> = {
+      SECRETS_PROVIDER: 'env',
+      A: 'existing',
+    };
+
+    const resolved = await bootstrapEnvWithSecrets({
+      manager,
+      env,
+      requiredKeys: ['A'],
+      optionalKeys: ['B', 'C'],
+      overwriteExisting: false,
+    });
+
+    expect(resolved).toEqual({ A: '1', B: '2' });
+    expect(env.A).toBe('existing');
+    expect(env.B).toBe('2');
+  });
+
+  it('should create the manager from env when none is provided', async () => {
+    const env: Record<string, string | undefined> = {
+      SECRETS_PROVIDER: 'env',
+      REQUIRED_KEY: 'value',
+      OPTIONAL_KEY: 'optional',
+    };
+
+    const resolved = await bootstrapEnvWithSecrets({
+      env,
+      requiredKeys: ['REQUIRED_KEY'],
+      optionalKeys: ['OPTIONAL_KEY'],
+    });
+
+    expect(resolved).toEqual({
+      REQUIRED_KEY: 'value',
+      OPTIONAL_KEY: 'optional',
+    });
+  });
+});
+
 describe('applySecretsToEnv', () => {
   it('should overwrite existing values when enabled', () => {
     const env: Record<string, string | undefined> = { A: 'old' };
@@ -183,5 +349,44 @@ describe('applySecretsToEnv', () => {
     applySecretsToEnv({ A: 'new' }, { env, overwriteExisting: true });
 
     expect(env.A).toBe('new');
+  });
+});
+
+describe('loadLocalEnvFiles', () => {
+  it('should load package env files and let .env.local override .env', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'local-env-'));
+
+    try {
+      writeFileSync(join(dir, '.env'), 'REDIS_URL=redis://base\nQUEUE_NAME=base-queue\n');
+      writeFileSync(join(dir, '.env.local'), 'QUEUE_NAME=local-queue\nLOG_LEVEL=debug\n');
+
+      const env: Record<string, string | undefined> = {};
+      const loaded = loadLocalEnvFiles({ cwd: dir, env });
+
+      expect(loaded).toHaveLength(2);
+      expect(env.REDIS_URL).toBe('redis://base');
+      expect(env.QUEUE_NAME).toBe('local-queue');
+      expect(env.LOG_LEVEL).toBe('debug');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('should preserve shell-provided variables over env file values', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'local-env-'));
+
+    try {
+      writeFileSync(join(dir, '.env'), 'REDIS_URL=redis://from-file\n');
+
+      const env: Record<string, string | undefined> = {
+        REDIS_URL: 'redis://from-shell',
+      };
+
+      loadLocalEnvFiles({ cwd: dir, env });
+
+      expect(env.REDIS_URL).toBe('redis://from-shell');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -31,10 +31,66 @@ function createMockQueue() {
   };
 }
 
-function createDeps(): { deps: WorkerDeps; logger: ReturnType<typeof createMockLogger> } {
+function createMockPaymentReconciliation() {
+  return {
+    execute: vi.fn().mockResolvedValue({
+      ordersEvaluated: 2,
+      ordersConfirmed: 1,
+      ordersFlagged: 1,
+      paymentStatusesUpdated: 0,
+      ordersSkipped: 0,
+    }),
+  };
+}
+
+function createMockLowStockAlerts() {
+  return {
+    execute: vi.fn().mockResolvedValue({
+      storesEvaluated: 1,
+      alertsSent: 1,
+      storesSkipped: 0,
+      productsFlagged: 2,
+    }),
+  };
+}
+
+function createMockStaleOrderCleanup() {
+  return {
+    execute: vi.fn().mockResolvedValue({
+      ordersEvaluated: 2,
+      ordersCancelled: 1,
+      ordersSkipped: 1,
+      unitsReleased: 3,
+    }),
+  };
+}
+
+function createDeps(overrides?: Partial<WorkerDeps>): {
+  deps: WorkerDeps;
+  logger: ReturnType<typeof createMockLogger>;
+  paymentReconciliation: ReturnType<typeof createMockPaymentReconciliation>;
+  lowStockAlerts: ReturnType<typeof createMockLowStockAlerts>;
+  staleOrderCleanup: ReturnType<typeof createMockStaleOrderCleanup>;
+} {
   const logger = createMockLogger();
   const queue = createMockQueue();
-  return { deps: { logger, queue } as unknown as WorkerDeps, logger };
+  const paymentReconciliation = createMockPaymentReconciliation();
+  const lowStockAlerts = createMockLowStockAlerts();
+  const staleOrderCleanup = createMockStaleOrderCleanup();
+  return {
+    deps: {
+      logger,
+      queue,
+      paymentReconciliation,
+      lowStockAlerts,
+      staleOrderCleanup,
+      ...overrides,
+    } as WorkerDeps,
+    logger,
+    paymentReconciliation,
+    lowStockAlerts,
+    staleOrderCleanup,
+  };
 }
 
 function makeJob<T>(name: string, data: T): Job<T> {
@@ -43,44 +99,66 @@ function makeJob<T>(name: string, data: T): Job<T> {
 
 describe('processors', () => {
   describe('processPaymentReconciliation', () => {
-    it('should log start and completion', async () => {
-      const { deps, logger } = createDeps();
+    it('should delegate to the payment reconciliation runner', async () => {
+      const { deps, logger, paymentReconciliation } = createDeps();
       const job = makeJob<PaymentReconciliationData>('cron.payment-reconciliation', {
         triggeredAt: '2026-04-15T00:00:00.000Z',
       });
 
       await processPaymentReconciliation(job, deps);
 
+      expect(paymentReconciliation.execute).toHaveBeenCalledWith({
+        triggeredAt: '2026-04-15T00:00:00.000Z',
+      });
       expect(logger.child).toHaveBeenCalledWith({ job: job.name, jobId: job.id });
       expect(logger.info).toHaveBeenCalledWith(
         'Starting payment reconciliation',
         expect.objectContaining({ triggeredAt: '2026-04-15T00:00:00.000Z' })
       );
-      expect(logger.info).toHaveBeenCalledWith('Payment reconciliation complete (stub)');
+      expect(logger.info).toHaveBeenCalledWith(
+        'Payment reconciliation complete',
+        expect.objectContaining({ ordersConfirmed: 1, ordersFlagged: 1 })
+      );
+    });
+
+    it('should reject when the payment reconciliation runner is not configured', async () => {
+      const { deps } = createDeps({ paymentReconciliation: undefined });
+      const job = makeJob<PaymentReconciliationData>('cron.payment-reconciliation', {
+        triggeredAt: '2026-04-15T00:00:00.000Z',
+      });
+
+      await expect(processPaymentReconciliation(job, deps)).rejects.toThrow(
+        'Payment reconciliation runner not configured'
+      );
     });
   });
 
   describe('processLowStockAlerts', () => {
-    it('should log with default threshold', async () => {
-      const { deps, logger } = createDeps();
+    it('should delegate to the low-stock alert runner with the default threshold', async () => {
+      const { deps, logger, lowStockAlerts } = createDeps();
       const job = makeJob<LowStockAlertData>('cron.low-stock-alerts', {
         triggeredAt: '2026-04-15T06:00:00.000Z',
       });
 
       await processLowStockAlerts(job, deps);
 
+      expect(lowStockAlerts.execute).toHaveBeenCalledWith({
+        triggeredAt: '2026-04-15T06:00:00.000Z',
+        threshold: 10,
+      });
+
       expect(logger.info).toHaveBeenCalledWith(
         'Scanning for low-stock products',
         expect.objectContaining({ threshold: 10 })
       );
       expect(logger.info).toHaveBeenCalledWith(
-        'Low-stock scan complete (stub)',
-        expect.objectContaining({ threshold: 10 })
+        'Low-stock alerts complete',
+        expect.objectContaining({ threshold: 10, alertsSent: 1 })
       );
     });
 
     it('should use custom threshold', async () => {
-      const { deps, logger } = createDeps();
+      const { deps, logger, lowStockAlerts } = createDeps();
       const job = makeJob<LowStockAlertData>('cron.low-stock-alerts', {
         triggeredAt: '2026-04-15T06:00:00.000Z',
         threshold: 5,
@@ -88,34 +166,55 @@ describe('processors', () => {
 
       await processLowStockAlerts(job, deps);
 
+      expect(lowStockAlerts.execute).toHaveBeenCalledWith({
+        triggeredAt: '2026-04-15T06:00:00.000Z',
+        threshold: 5,
+      });
+
       expect(logger.info).toHaveBeenCalledWith(
         'Scanning for low-stock products',
         expect.objectContaining({ threshold: 5 })
       );
     });
+
+    it('should reject when the low-stock alert runner is not configured', async () => {
+      const { deps } = createDeps({ lowStockAlerts: undefined });
+      const job = makeJob<LowStockAlertData>('cron.low-stock-alerts', {
+        triggeredAt: '2026-04-15T06:00:00.000Z',
+      });
+
+      await expect(processLowStockAlerts(job, deps)).rejects.toThrow(
+        'Low-stock alerts runner not configured'
+      );
+    });
   });
 
   describe('processStaleOrderCleanup', () => {
-    it('should log with default maxAgeHours', async () => {
-      const { deps, logger } = createDeps();
+    it('should delegate to the stale-order cleanup runner with the default maxAgeHours', async () => {
+      const { deps, logger, staleOrderCleanup } = createDeps();
       const job = makeJob<StaleOrderCleanupData>('cron.stale-order-cleanup', {
         triggeredAt: '2026-04-15T03:00:00.000Z',
       });
 
       await processStaleOrderCleanup(job, deps);
 
+      expect(staleOrderCleanup.execute).toHaveBeenCalledWith({
+        triggeredAt: '2026-04-15T03:00:00.000Z',
+        maxAgeHours: 72,
+      });
+
       expect(logger.info).toHaveBeenCalledWith(
         'Scanning for stale orders',
         expect.objectContaining({ maxAgeHours: 72 })
       );
       expect(logger.info).toHaveBeenCalledWith(
-        'Stale order cleanup complete (stub)',
-        expect.objectContaining({ maxAgeHours: 72 })
+        'Stale order cleanup complete',
+        expect.objectContaining({ maxAgeHours: 72, ordersCancelled: 1 })
       );
     });
 
     it('should use custom maxAgeHours', async () => {
-      const { deps, logger } = createDeps();
+      const { deps, logger, staleOrderCleanup } = createDeps();
       const job = makeJob<StaleOrderCleanupData>('cron.stale-order-cleanup', {
         triggeredAt: '2026-04-15T03:00:00.000Z',
         maxAgeHours: 24,
@@ -123,9 +222,25 @@ describe('processors', () => {
 
       await processStaleOrderCleanup(job, deps);
 
+      expect(staleOrderCleanup.execute).toHaveBeenCalledWith({
+        triggeredAt: '2026-04-15T03:00:00.000Z',
+        maxAgeHours: 24,
+      });
+
       expect(logger.info).toHaveBeenCalledWith(
         'Scanning for stale orders',
         expect.objectContaining({ maxAgeHours: 24 })
+      );
+    });
+
+    it('should reject when the stale-order cleanup runner is not configured', async () => {
+      const { deps } = createDeps({ staleOrderCleanup: undefined });
+      const job = makeJob<StaleOrderCleanupData>('cron.stale-order-cleanup', {
+        triggeredAt: '2026-04-15T03:00:00.000Z',
+      });
+
+      await expect(processStaleOrderCleanup(job, deps)).rejects.toThrow(
+        'Stale order cleanup runner not configured'
       );
     });
   });

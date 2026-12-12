@@ -22,22 +22,24 @@ export interface PaymentReconciliationData {
 
 /**
  * Compares internal order payment statuses against the payment gateway.
- * Flags mismatches for manual review.
- *
- * Phase 7.4 stub — logs execution. Real implementation connects to
- * Stripe/payment provider in a later phase.
+ * Flags failed remote states for manual review and confirms successful payments.
  */
 export async function processPaymentReconciliation(
   job: Job<PaymentReconciliationData>,
-  { logger }: WorkerDeps
+  { logger, paymentReconciliation }: WorkerDeps
 ): Promise<void> {
   const childLog = logger.child({ job: job.name, jobId: job.id });
   childLog.info('Starting payment reconciliation', { triggeredAt: job.data.triggeredAt });
 
-  // TODO: Phase 8+ — query orders with pending/processing payments,
-  // compare against Stripe payment intents, flag mismatches.
+  if (!paymentReconciliation) {
+    throw new Error('Payment reconciliation runner not configured');
+  }
 
-  childLog.info('Payment reconciliation complete (stub)');
+  const result = await paymentReconciliation.execute({
+    triggeredAt: job.data.triggeredAt,
+  });
+
+  childLog.info('Payment reconciliation complete', { ...result });
 }
 
 // ──────────────────────────────────────────────────
@@ -52,13 +54,11 @@ export interface LowStockAlertData {
 
 /**
  * Scans product inventory for items below the stock threshold.
- * Enqueues notification emails to vendors.
- *
- * Phase 7.4 stub — logs execution.
+ * Sends notification emails to vendors.
  */
 export async function processLowStockAlerts(
   job: Job<LowStockAlertData>,
-  { logger }: WorkerDeps
+  { logger, lowStockAlerts }: WorkerDeps
 ): Promise<void> {
   const threshold = job.data.threshold ?? 10;
   const childLog = logger.child({ job: job.name, jobId: job.id });
@@ -67,10 +67,19 @@ export async function processLowStockAlerts(
     triggeredAt: job.data.triggeredAt,
   });
 
-  // TODO: Phase 8+ — query products with stock < threshold,
-  // group by vendor, enqueue email.low-stock-alert jobs.
+  if (!lowStockAlerts) {
+    throw new Error('Low-stock alerts runner not configured');
+  }
 
-  childLog.info('Low-stock scan complete (stub)', { threshold });
+  const result = await lowStockAlerts.execute({
+    triggeredAt: job.data.triggeredAt,
+    threshold,
+  });
+
+  childLog.info('Low-stock alerts complete', {
+    threshold,
+    ...result,
+  });
 }
 
 // ──────────────────────────────────────────────────
@@ -84,21 +93,28 @@ export interface StaleOrderCleanupData {
 }
 
 /**
- * Cancels orders stuck in `pending` status beyond the configured threshold.
- * Releases reserved inventory.
- *
- * Phase 7.4 stub — logs execution.
+ * Cancels orders stuck in the placed state beyond the configured threshold.
+ * Restores reserved inventory within the same persistence boundary.
  */
 export async function processStaleOrderCleanup(
   job: Job<StaleOrderCleanupData>,
-  { logger }: WorkerDeps
+  { logger, staleOrderCleanup }: WorkerDeps
 ): Promise<void> {
   const maxAgeHours = job.data.maxAgeHours ?? 72;
   const childLog = logger.child({ job: job.name, jobId: job.id });
   childLog.info('Scanning for stale orders', { maxAgeHours, triggeredAt: job.data.triggeredAt });
 
-  // TODO: Phase 8+ — query orders with status=pending older than maxAgeHours,
-  // transition to cancelled via OrderModel, release inventory.
+  if (!staleOrderCleanup) {
+    throw new Error('Stale order cleanup runner not configured');
+  }
 
-  childLog.info('Stale order cleanup complete (stub)', { maxAgeHours });
+  const result = await staleOrderCleanup.execute({
+    triggeredAt: job.data.triggeredAt,
+    maxAgeHours,
+  });
+
+  childLog.info('Stale order cleanup complete', {
+    maxAgeHours,
+    ...result,
+  });
 }

@@ -14,11 +14,17 @@ import {
   err,
 } from '@ecomsaas/domain';
 import type { CreateProductInput } from '@ecomsaas/domain';
-import type { OrderRepository, ProductRepository, StoreRepository, IdGenerator } from '../../ports';
+import type {
+  OrderRepository,
+  OrderPlacementStore,
+  ProductRepository,
+  StoreRepository,
+  IdGenerator,
+} from '../../ports';
 
 describe('PlaceOrder Use Case', () => {
   let placeOrder: PlaceOrder;
-  let mockOrderRepository: OrderRepository;
+  let mockOrderRepository: OrderRepository & OrderPlacementStore;
   let mockProductRepository: ProductRepository;
   let mockStoreRepository: StoreRepository;
   let mockIdGenerator: IdGenerator;
@@ -54,6 +60,7 @@ describe('PlaceOrder Use Case', () => {
       findByStoreId: vi.fn(),
       findByUserId: vi.fn(),
       save: vi.fn(),
+      placeOrder: vi.fn(),
       delete: vi.fn(),
       generateReferenceId: vi.fn(),
     };
@@ -123,19 +130,24 @@ describe('PlaceOrder Use Case', () => {
 
       vi.mocked(mockStoreRepository.findById).mockResolvedValue(ok(mockStore));
       vi.mocked(mockProductRepository.findById).mockResolvedValue(ok(mockProduct));
-      vi.mocked(mockOrderRepository.generateReferenceId).mockResolvedValue('ORD-001');
-      vi.mocked(mockOrderRepository.save).mockResolvedValue(ok(mockOrder));
+      vi.mocked(mockOrderRepository.placeOrder).mockResolvedValue(ok(mockOrder));
 
       const result = await placeOrder.execute(mockOrderInput);
 
       expect(result.isOk()).toBe(true);
       expect(mockStoreRepository.findById).toHaveBeenCalledWith('store-123');
       expect(mockProductRepository.findById).toHaveBeenCalledWith('prod-123');
-      expect(mockProductRepository.reserveStock).toHaveBeenCalledWith([
-        { productId: 'prod-123', quantity: 2 },
-      ]);
-      expect(mockOrderRepository.generateReferenceId).toHaveBeenCalledWith('store-123');
-      expect(mockOrderRepository.save).toHaveBeenCalled();
+      expect(mockOrderRepository.placeOrder).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          storeId: 'store-123',
+          userId: 'user-789',
+          items: [expect.objectContaining({ productId: 'prod-123', quantity: 2 })],
+          payment: expect.objectContaining({ status: PaymentStatus.Pending }),
+        })
+      );
+      expect(mockProductRepository.reserveStock).not.toHaveBeenCalled();
+      expect(mockOrderRepository.generateReferenceId).not.toHaveBeenCalled();
+      expect(mockOrderRepository.save).not.toHaveBeenCalled();
     });
 
     it('should fail when store does not exist', async () => {
@@ -224,7 +236,7 @@ describe('PlaceOrder Use Case', () => {
 
       vi.mocked(mockStoreRepository.findById).mockResolvedValue(ok(mockStore));
       vi.mocked(mockProductRepository.findById).mockResolvedValue(ok(mockProduct));
-      vi.mocked(mockProductRepository.reserveStock).mockResolvedValue(
+      vi.mocked(mockOrderRepository.placeOrder).mockResolvedValue(
         err(new Error('Insufficient stock for product prod-123'))
       );
 
@@ -269,8 +281,9 @@ describe('PlaceOrder Use Case', () => {
       vi.mocked(mockProductRepository.findById)
         .mockResolvedValueOnce(ok(product1))
         .mockResolvedValueOnce(ok(product2));
-      vi.mocked(mockOrderRepository.generateReferenceId).mockResolvedValue('ORD-002');
-      vi.mocked(mockOrderRepository.save).mockImplementation(async (order) => ok(order));
+      vi.mocked(mockOrderRepository.placeOrder).mockImplementation(async (input) =>
+        ok(OrderModel.create({ ...input, referenceId: 'ORD-002' }))
+      );
 
       const result = await placeOrder.execute({
         ...mockOrderInput,

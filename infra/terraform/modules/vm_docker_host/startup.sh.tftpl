@@ -1,0 +1,52 @@
+#!/bin/bash
+set -euo pipefail
+
+umask 077
+cat > /etc/ecomsaas-worker.env <<'ENVEOF'
+${env_file_lines}
+ENVEOF
+
+# NAT, secret versions and IAM may finish after the private VM boots.
+fetch_secret() {
+  local env_key="$1" secret_id="$2" secret_value
+  for attempt in {1..60}; do
+    if secret_value="$(/usr/bin/toolbox gcloud secrets versions access latest --secret="$secret_id")" && [ -n "$secret_value" ]; then
+      printf '%s=%s\n' "$env_key" "$secret_value" >> /etc/ecomsaas-worker.env
+      return 0
+    fi
+    sleep 10
+  done
+  echo "Secret unavailable after retries: $secret_id" >&2
+  return 1
+}
+
+${secret_fetch_lines}
+
+install -d -m 0700 /home/ecomsaas-worker
+export HOME=/home/ecomsaas-worker
+/usr/bin/docker-credential-gcr configure-docker --registries=${region}-docker.pkg.dev
+
+cat > /etc/systemd/system/ecomsaas-worker.service <<'UNIT'
+[Unit]
+Description=EcomSaaS Worker
+Wants=gcr-online.target docker.service
+After=gcr-online.target docker.service
+
+[Service]
+Environment=HOME=/home/ecomsaas-worker
+Restart=always
+RestartSec=10
+ExecStartPre=/usr/bin/docker pull ${container_image}
+ExecStart=/usr/bin/docker run --rm --name ecomsaas-worker \
+  --log-driver=journald \
+  --env-file /etc/ecomsaas-worker.env \
+  ${container_image}
+ExecStop=/usr/bin/docker stop ecomsaas-worker
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable ecomsaas-worker.service
+systemctl start ecomsaas-worker.service

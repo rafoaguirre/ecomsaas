@@ -9,6 +9,7 @@ import { EmailModule } from './email';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
 import { DatabaseModule } from './database';
 import { HealthModule } from './health/health.module';
+import { InternalJobsModule } from './internal-jobs/internal-jobs.module';
 import { OnboardingModule } from './onboarding';
 import { RedisModule } from './redis';
 import { StoresModule } from './stores';
@@ -33,6 +34,7 @@ import { VendorsModule } from './vendors';
     RedisModule,
     EmailModule,
     HealthModule,
+    InternalJobsModule,
     OnboardingModule,
     StoresModule,
     ProductsModule,

@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
 import { PlaceOrder, ConfirmOrder } from '@ecomsaas/application/use-cases';
 import type {
   OrderRepository,
@@ -30,17 +30,16 @@ export class CheckoutService {
   ) {}
 
   /**
-   * Create order(s) from cart and return Stripe PaymentIntent client secret.
-   *
-   * Multi-vendor carts are split into one order per store, but we create
-   * a single PaymentIntent for the combined total for simplicity.
-   * Platform-level splitting (Stripe Connect) can be added later.
+   * Create one order and Stripe PaymentIntent for a single store.
    */
   async createCheckoutSession(
     body: CreateOrderRequest,
     storeId: string,
     user: AuthUser
   ): Promise<CheckoutSessionResponse> {
+    if (body.payment.method !== PaymentMethod.Stripe) {
+      throw new BadRequestException('Stripe checkout requires the STRIPE payment method');
+    }
     // 1. Place the order via the use case
     const orderResult = await this.placeOrder.execute({
       storeId,
@@ -54,7 +53,8 @@ export class CheckoutService {
           : undefined,
       },
       notes: body.notes,
-      metadata: body.metadata,
+      // Override caller metadata before any intent creation can be attempted.
+      metadata: { ...body.metadata, paymentSetup: 'started' },
     });
 
     if (orderResult.isErr()) {
@@ -63,7 +63,7 @@ export class CheckoutService {
 
     const order = orderResult.value;
 
-    // 2. Create Stripe PaymentIntent — compensate by cancelling order on failure
+    // 2. Create the provider intent outside the placement transaction.
     let paymentResult;
     try {
       paymentResult = await this.paymentGateway.createPaymentIntent({
@@ -72,11 +72,10 @@ export class CheckoutService {
         currency: order.total.currency,
       });
     } catch (paymentError) {
-      // Compensate: cancel the order since payment setup failed
-      const cancelled = order.cancel();
-      await this.orderRepository.save(cancelled);
+      // A timeout can occur after Stripe created an intent. Keep the placed
+      // order and its reservation available for investigation/reconciliation.
       this.logger.error(
-        `Payment creation failed for order ${order.id}, order cancelled`,
+        `Payment setup unresolved for order ${order.id}; reservation retained for review`,
         paymentError
       );
       throw paymentError;
@@ -88,7 +87,7 @@ export class CheckoutService {
       providerPaymentId: paymentResult.paymentIntentId,
     });
 
-    const saveResult = await this.orderRepository.save(updatedOrder);
+    const saveResult = await this.orderRepository.save(updatedOrder, order.status);
     if (saveResult.isErr()) {
       // Compensate: cancel the PaymentIntent since order update failed
       try {
@@ -156,44 +155,23 @@ export class CheckoutService {
 
         const result = await this.confirmOrder.execute({
           orderId: event.orderId,
+          provider: event.provider,
+          providerEventId: event.providerEventId,
           paymentIntentId: event.providerPaymentId,
           amount: event.amount,
           currency: event.currency,
         });
 
         if (result.isErr()) {
-          // Optimistic concurrency conflict means another webhook delivery
-          // already confirmed this order — treat as idempotent success.
-          if (result.error.message.includes('concurrency conflict')) {
-            this.logger.log(`Concurrent confirm for order ${event.orderId}, treating as success`);
-            break;
-          }
           // Throw so provider retries the webhook for transient failures
           throw new Error(`Failed to confirm order ${event.orderId}: ${result.error.message}`);
         }
 
-        // Record confirmed payment in payments table
-        const confirmedOrder = result.value;
-        const confirmedPayment: Payment = {
-          id: idGen.generate(),
-          orderId: event.orderId,
-          storeId: confirmedOrder.storeId,
-          provider: event.provider,
-          providerPaymentId: event.providerPaymentId,
-          providerEventId: event.providerEventId,
-          method: confirmedOrder.payment.method,
-          status: PaymentStatus.Paid,
-          amount: {
-            amount: BigInt(event.amount),
-            currency: event.currency.toUpperCase() as CurrencyCode,
-          },
-          metadata: {},
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        };
-        await this.paymentRepository.record(confirmedPayment);
-
-        this.logger.log(`Order ${event.orderId} confirmed via webhook`);
+        if (result.value.payment.status === PaymentStatus.ReviewRequired) {
+          this.logger.warn(`Payment review required for order ${event.orderId}`);
+        } else {
+          this.logger.log(`Order ${event.orderId} confirmed via webhook`);
+        }
         break;
       }
 
@@ -219,7 +197,8 @@ export class CheckoutService {
             updatedAt: new Date(),
           };
 
-          await this.paymentRepository.record(failedPayment);
+          const recordResult = await this.paymentRepository.record(failedPayment);
+          if (recordResult.isErr()) throw recordResult.error;
           this.logger.warn(`Payment failed for order ${event.orderId}: ${event.reason}`);
         }
         break;

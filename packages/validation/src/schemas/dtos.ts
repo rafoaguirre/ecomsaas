@@ -143,6 +143,7 @@ export const UpdateUserRequestSchema = z.object({
       emailNotifications: z.boolean().optional(),
       smsNotifications: z.boolean().optional(),
       marketingEmails: z.boolean().optional(),
+      operationalAlerts: z.boolean().optional(),
     })
     .optional(),
   metadata: MetadataSchema.optional(),

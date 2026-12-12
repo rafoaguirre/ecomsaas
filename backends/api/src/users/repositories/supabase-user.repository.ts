@@ -117,6 +117,7 @@ export class SupabaseUserRepository implements UserRepository {
         emailNotifications: (preferences.emailNotifications as boolean) ?? true,
         smsNotifications: (preferences.smsNotifications as boolean) ?? false,
         marketingEmails: (preferences.marketingEmails as boolean) ?? false,
+        operationalAlerts: (preferences.operationalAlerts as boolean) ?? true,
       },
       metadata: asRecord(row.metadata),
       createdAt: new Date(row.created_at),

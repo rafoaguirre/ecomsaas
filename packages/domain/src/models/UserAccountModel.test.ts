@@ -29,6 +29,7 @@ describe('UserAccountModel', () => {
         emailNotifications: true,
         smsNotifications: false,
         marketingEmails: false,
+        operationalAlerts: true,
       });
     });
 
@@ -67,6 +68,7 @@ describe('UserAccountModel', () => {
           emailNotifications: false,
           smsNotifications: true,
           marketingEmails: true,
+          operationalAlerts: false,
         },
         metadata: { key: 'value' },
         createdAt: now,
@@ -109,6 +111,7 @@ describe('UserAccountModel', () => {
         emailNotifications: true,
         smsNotifications: true,
         marketingEmails: false,
+        operationalAlerts: true,
       });
     });
   });

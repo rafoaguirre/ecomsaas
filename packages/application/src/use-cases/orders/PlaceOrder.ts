@@ -1,5 +1,4 @@
 import {
-  OrderModel,
   NotFoundError,
   ValidationError,
   MoneyVO,
@@ -9,13 +8,19 @@ import {
 } from '@ecomsaas/domain';
 import type {
   CreateOrderInput,
+  OrderModel,
   Result,
   OrderItem,
   PaymentMethod,
   CurrencyCode,
   FulfillmentInfo,
 } from '@ecomsaas/domain';
-import type { OrderRepository, ProductRepository, StoreRepository, IdGenerator } from '../../ports';
+import type {
+  OrderPlacementStore,
+  ProductRepository,
+  StoreRepository,
+  IdGenerator,
+} from '../../ports';
 
 /**
  * Input for placing an order.
@@ -68,7 +73,7 @@ export interface PlaceOrderInput {
  */
 export class PlaceOrder {
   constructor(
-    private readonly orderRepository: OrderRepository,
+    private readonly orderStore: OrderPlacementStore,
     private readonly productRepository: ProductRepository,
     private readonly storeRepository: StoreRepository,
     private readonly idGenerator: IdGenerator
@@ -174,23 +179,11 @@ export class PlaceOrder {
       MoneyVO.zero(currency)
     );
 
-    // 4. Atomically reserve stock
-    const reserveResult = await this.productRepository.reserveStock(
-      input.items.map((item) => ({ productId: item.productId, quantity: item.quantity }))
-    );
-    if (reserveResult.isErr()) {
-      return err(reserveResult.error);
-    }
-
-    // 5. Generate reference ID
-    const referenceId = await this.orderRepository.generateReferenceId(input.storeId);
-
-    // 6. Create order
-    const orderData: CreateOrderInput = {
+    // 4. Prepare the aggregate before the transactional placement operation.
+    const orderData: Omit<CreateOrderInput, 'referenceId'> = {
       id: this.idGenerator.generate(),
       storeId: input.storeId,
       userId: input.userId,
-      referenceId,
       items: orderItems,
       payment: {
         method: input.paymentMethod,
@@ -212,9 +205,6 @@ export class PlaceOrder {
       metadata: input.metadata,
     };
 
-    const order = OrderModel.create(orderData);
-
-    // 7. Persist the order
-    return this.orderRepository.save(order);
+    return this.orderStore.placeOrder(orderData);
   }
 }

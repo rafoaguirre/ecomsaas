@@ -88,6 +88,7 @@ export enum PaymentStatus {
   Processing = 'PROCESSING',
   Paid = 'PAID',
   PartiallyPaid = 'PARTIALLY_PAID',
+  ReviewRequired = 'REVIEW_REQUIRED',
   Failed = 'FAILED',
   Refunded = 'REFUNDED',
   PartiallyRefunded = 'PARTIALLY_REFUNDED',

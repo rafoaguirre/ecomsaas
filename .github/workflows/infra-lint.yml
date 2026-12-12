@@ -1,0 +1,59 @@
+name: Terraform Lint
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'infra/terraform/**'
+      - '.github/workflows/infra-lint.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'infra/terraform/**'
+      - '.github/workflows/infra-lint.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: fmt + validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    strategy:
+      fail-fast: false
+      matrix:
+        layer:
+          - infra/terraform/gcp/access
+          - infra/terraform/gcp/data
+          - infra/terraform/gcp/deployments
+          - infra/terraform/gcp-scale/access
+          - infra/terraform/gcp-scale/data
+          - infra/terraform/gcp-scale/deployments
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.5.7
+          terraform_wrapper: false
+
+      - name: terraform fmt (recursive, check-only)
+        run: terraform fmt -check -recursive infra/terraform
+
+      - name: Render and execute worker startup regression
+        run: node --test infra/tests/*.test.mjs
+
+      - name: terraform init -backend=false (lockfile=readonly)
+        working-directory: ${{ matrix.layer }}
+        # Keep CI read-only. When changing providers, regenerate each layer's
+        # lock with both developer and runner platforms before committing it:
+        # terraform providers lock -platform=darwin_arm64 -platform=linux_amd64
+        # validate also checks the installed Linux package against these hashes.
+        run: terraform init -backend=false -input=false -lockfile=readonly
+
+      - name: terraform validate
+        working-directory: ${{ matrix.layer }}
+        run: terraform validate -no-color

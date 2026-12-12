@@ -204,6 +204,7 @@ export const UserAccountSchema = z.object({
     emailNotifications: z.boolean(),
     smsNotifications: z.boolean(),
     marketingEmails: z.boolean(),
+    operationalAlerts: z.boolean(),
   }),
   metadata: MetadataSchema,
   createdAt: TimestampSchema,
