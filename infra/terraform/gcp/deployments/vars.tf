@@ -14,15 +14,20 @@ variable "zone" {
   description = "Legacy demo zone input retained for compatibility with existing workspaces."
 }
 
+variable "api_image_digest" {
+  type        = string
+  default     = null
+  description = "Verified API image digest for initial Cloud Run creation. Overrides api_image_tag. CI owns subsequent image changes."
+  validation {
+    condition     = var.api_image_digest == null || can(regex("^sha256:[0-9a-f]{64}$", var.api_image_digest))
+    error_message = "Use the sha256:<64 lowercase hex digits> digest from the published API image."
+  }
+}
+
 variable "api_image_tag" {
-  type    = string
-  default = "latest"
-  # NOTE: this is only the bootstrap tag used the first time `terraform apply`
-  # creates the Cloud Run service. Day-to-day image rollouts are owned by the
-  # GitHub Actions deploy workflow (.github/workflows/deploy.yml), which calls
-  # `gcloud run deploy --image <immutable-sha-tag>` and bypasses Terraform.
-  # Treat any drift between this value and the live Cloud Run revision as
-  # expected, not as something Terraform should "correct".
+  type        = string
+  default     = "latest"
+  description = "Legacy bootstrap tag used when api_image_digest is omitted."
 }
 
 variable "worker_image_tag" {
@@ -55,16 +60,29 @@ variable "scheduler_jobs" {
 # Cloudflare ------------------------------------------------------------------
 variable "cloudflare_api_token" {
   type      = string
+  default   = null
   sensitive = true
 }
 
 variable "cloudflare_zone_id" {
-  type = string
+  type    = string
+  default = null
 }
 
 variable "public_base_domain" {
   type        = string
-  description = "Base public domain under which public apps are derived, e.g. ecomsaas.example.com. The API will use api.<base>."
+  default     = null
+  description = "Omit for the native Cloud Run URL. Set with Cloudflare credentials to manage api.<base>."
+  validation {
+    condition     = var.public_base_domain == null || can(regex("^[^[:space:]/.]+([.][^[:space:]/.]+)+$", var.public_base_domain))
+    error_message = "Provide a domain without a protocol, path, or trailing dot, or omit public_base_domain."
+  }
+}
+
+variable "remove_custom_domain" {
+  type        = bool
+  default     = false
+  description = "Set only while retiring an existing custom hostname. Omit public_base_domain and retain both Cloudflare inputs for that apply."
 }
 
 variable "infisical_project_id" {

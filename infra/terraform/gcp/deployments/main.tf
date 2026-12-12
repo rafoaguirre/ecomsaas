@@ -5,6 +5,10 @@ provider "google" {
 
 provider "cloudflare" {
   api_token = var.cloudflare_api_token
+
+  # Terraform initializes Cloudflare v4 even for an empty record set. Use an
+  # inert marker only when no DNS resources or credentials are configured.
+  api_user_service_key = var.public_base_domain == null && var.cloudflare_api_token == null ? "disabled" : null
 }
 
 data "terraform_remote_state" "access" {
@@ -30,9 +34,9 @@ data "terraform_remote_state" "data" {
 locals {
   registry_url      = data.terraform_remote_state.data.outputs.registry_url
   bootstrap         = data.terraform_remote_state.data.outputs.bootstrap_secret_names
-  api_public_domain = "api.${var.public_base_domain}"
+  api_public_domain = var.public_base_domain == null ? null : "api.${var.public_base_domain}"
 
-  api_image = "${local.registry_url}/api:${var.api_image_tag}"
+  api_image = var.api_image_digest != null ? "${local.registry_url}/api@${var.api_image_digest}" : "${local.registry_url}/api:${var.api_image_tag}"
 
   api_sa       = data.terraform_remote_state.access.outputs.api_runtime_service_account_email
   scheduler_sa = data.terraform_remote_state.access.outputs.scheduler_invoker_service_account_email
@@ -121,10 +125,24 @@ resource "google_cloud_run_v2_service_iam_member" "scheduler_invoker" {
 
 # Register the custom Host with Cloud Run; DNS alone does not configure routing.
 # Verify ownership of public_base_domain in Google before applying this mapping.
+moved {
+  from = google_cloud_run_domain_mapping.api
+  to   = google_cloud_run_domain_mapping.api[0]
+}
+
 resource "google_cloud_run_domain_mapping" "api" {
+  count = local.api_public_domain == null ? 0 : 1
+
   project  = var.project_id
   location = var.region
   name     = local.api_public_domain
+
+  lifecycle {
+    precondition {
+      condition     = var.cloudflare_zone_id != null && var.cloudflare_api_token != null
+      error_message = "Set cloudflare_zone_id and cloudflare_api_token when configuring public_base_domain."
+    }
+  }
 
   metadata {
     namespace = var.project_id
@@ -141,7 +159,7 @@ module "dns" {
   source = "../../modules/cloudflare_dns"
 
   zone_id = var.cloudflare_zone_id
-  records = [
+  records = local.api_public_domain == null ? [] : [
     {
       name    = local.api_public_domain
       type    = "CNAME"

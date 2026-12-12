@@ -48,7 +48,8 @@ locals {
   runtime_env = merge(
     var.shared_env,
     {
-      NODE_ENV                 = local.is_prod ? "production" : var.environment
+      # Keep production safeguards enabled on every public endpoint, including stage.
+      NODE_ENV                 = "production"
       ENVIRONMENT              = var.environment
       SECRETS_PROVIDER         = "infisical"
       INFISICAL_PROJECT_ID     = var.infisical_project_id

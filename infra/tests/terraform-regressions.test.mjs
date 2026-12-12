@@ -37,6 +37,74 @@ test('sensitive secret payloads cannot determine resource identity or membership
   }
 });
 
+test('Terraform can read the bootstrap image with repository-scoped access on both stacks', () => {
+  for (const stack of ['gcp', 'gcp-scale']) {
+    const data = source(stack + '/data/main.tf');
+    const binding = data.match(
+      /resource "google_artifact_registry_repository_iam_member" "terraform_deployments_reader" \{[^]*?\n\}/
+    )?.[0];
+    assert.ok(binding, stack);
+    assert.match(binding, /role\s*=\s*"roles\/artifactregistry\.reader"/);
+    assert.match(binding, /repository\s*=\s*module\.registry\.repository_id/);
+    assert.match(binding, /member\s*=\s*"serviceAccount:\$\{local\.deployments_sa_email\}"/);
+    assert.match(
+      data,
+      /deployments_sa_email\s*=\s*coalesce\(\s*var\.terraform_deployments_sa_email,/
+    );
+    assert.match(
+      source(stack + '/data/vars.tf'),
+      /variable "terraform_deployments_sa_email"\s*\{[^}]*default\s*=\s*null/
+    );
+  }
+  assert.match(source('gcp/data/main.tf'), /tfc-gcp-deployments-demo@/);
+  const scale = source('gcp-scale/data/main.tf');
+  assert.match(scale, /tfc-gcp-scale-deployments-\$\{local\.deployments_suffix\}@/);
+  assert.match(scale, /var\.environment == "stage" \? "stg" : var\.environment/);
+});
+
+test('hosted scale deployments retain production safeguards independently of environment', () => {
+  const scale = source('gcp-scale/deployments/main.tf');
+  assert.match(scale, /NODE_ENV\s*=\s*"production"/);
+  assert.match(scale, /ENVIRONMENT\s*=\s*var\.environment/);
+});
+
+test('demo bootstrap prefers the verified registry digest over the legacy tag', () => {
+  const demo = source('gcp/deployments/main.tf');
+  assert.match(
+    demo,
+    /api_image\s*=\s*var\.api_image_digest != null \? "[^"]+\/api@\$\{var\.api_image_digest\}" : "[^"]+\/api:\$\{var\.api_image_tag\}"/
+  );
+  assert.match(
+    source('gcp/deployments/vars.tf'),
+    /variable "api_image_digest"[^]*?default\s*=\s*null/
+  );
+});
+
+test('native demo URL needs no domain, and retiring managed DNS requires an explicit opt-in', () => {
+  const variables = source('gcp/deployments/vars.tf');
+  const demo = source('gcp/deployments/main.tf');
+  const outputs = source('gcp/deployments/output.tf');
+  for (const input of ['public_base_domain', 'cloudflare_api_token', 'cloudflare_zone_id']) {
+    assert.match(variables, new RegExp('variable "' + input + '"\\s*\\{[^}]*default\\s*=\\s*null'));
+  }
+  assert.match(demo, /count\s*=\s*local\.api_public_domain == null \? 0 : 1/);
+  assert.match(demo, /records\s*=\s*local\.api_public_domain == null \? \[\] : \[/);
+  assert.match(
+    demo,
+    /api_user_service_key\s*=\s*var\.public_base_domain == null && var\.cloudflare_api_token == null \? "disabled" : null/
+  );
+  assert.match(
+    demo,
+    /from\s*=\s*google_cloud_run_domain_mapping\.api\s+to\s*=\s*google_cloud_run_domain_mapping\.api\[0\]/
+  );
+  assert.match(variables, /variable "remove_custom_domain"[^}]*default\s*=\s*false/);
+  assert.match(outputs, /var\.public_base_domain != null \|\| var\.remove_custom_domain \|\|/);
+  assert.match(
+    outputs,
+    /!var\.remove_custom_domain \|\|\s*\(\s*var\.public_base_domain == null && var\.cloudflare_zone_id != null && var\.cloudflare_api_token != null/
+  );
+});
+
 test('demo custom Host is registered and uses DNS-only Google domain routing', () => {
   const demo = source('gcp/deployments/main.tf');
   assert.match(demo, /resource "google_cloud_run_domain_mapping" "api"/);

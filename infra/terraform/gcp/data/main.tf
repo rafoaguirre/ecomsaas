@@ -14,6 +14,11 @@ data "terraform_remote_state" "access" {
 }
 
 locals {
+  deployments_sa_email = coalesce(
+    var.terraform_deployments_sa_email,
+    "tfc-gcp-deployments-demo@${var.project_id}.iam.gserviceaccount.com"
+  )
+
   # Demo stack runs API only — no worker, so only the API SA needs Infisical
   # bootstrap credentials. Keep this list minimal (least-privilege).
   bootstrap_secret_accessors = [
@@ -68,6 +73,16 @@ resource "google_secret_manager_secret_iam_member" "bootstrap_access" {
   secret_id = each.value.secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = each.value.member
+}
+
+# The Terraform identity must read the image to create the initial Cloud Run
+# service, independently of the runtime and the GitHub image publisher.
+resource "google_artifact_registry_repository_iam_member" "terraform_deployments_reader" {
+  project    = var.project_id
+  location   = var.region
+  repository = module.registry.repository_id
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:${local.deployments_sa_email}"
 }
 
 resource "google_artifact_registry_repository_iam_member" "deployer_writer" {

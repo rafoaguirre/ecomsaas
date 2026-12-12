@@ -12,6 +12,14 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      operation:
+        description: 'Publish the bootstrap image or roll out to an existing Cloud Run service'
+        type: choice
+        required: true
+        default: publish-only
+        options:
+          - publish-only
+          - deploy
       reason:
         description: 'Optional reason for manual deploy'
         required: false
@@ -38,10 +46,12 @@ jobs:
     name: Build, push and deploy API
     if: >-
       (github.event_name == 'workflow_run' &&
+       vars.GCP_DEMO_AUTO_DEPLOY == 'true' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.head_repository.full_name == github.repository) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+       (inputs.operation == 'publish-only' || inputs.operation == 'deploy'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -89,8 +99,7 @@ jobs:
           SAN="$(printf '%s' "$SAN" | sed -E 's#[-.]+$##')"
           if [ -z "$SAN" ]; then SAN="branch"; fi
 
-          SHORT_SHA="${DEPLOY_SHA:0:7}"
-          IMMUTABLE="${SAN}-${SHORT_SHA}"
+          IMMUTABLE="${SAN}-${DEPLOY_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
           echo "branch_tag=$SAN" >> "$GITHUB_OUTPUT"
           echo "immutable_tag=$IMMUTABLE" >> "$GITHUB_OUTPUT"
@@ -126,12 +135,13 @@ jobs:
           IMAGE: ${{ env.IMAGE_NAME }}
           BRANCH_TAG: ${{ steps.tags.outputs.branch_tag }}
           IMMUTABLE_TAG: ${{ steps.tags.outputs.immutable_tag }}
+          PUBLISH_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'publish-only' }}
         run: |
           set -euo pipefail
           BASE="${REGISTRY_HOST}/${PROJECT_ID}/${REPO}/${IMAGE}"
-          TAGS=("${BASE}:${IMMUTABLE_TAG}" "${BASE}:${BRANCH_TAG}")
-          if [ "${GITHUB_REF}" = "refs/heads/main" ]; then
-            TAGS+=("${BASE}:latest")
+          TAGS=("${BASE}:${IMMUTABLE_TAG}")
+          if [[ "$PUBLISH_ONLY" != true ]]; then
+            TAGS+=("${BASE}:${BRANCH_TAG}" "${BASE}:latest")
           fi
           # Comma-separated list consumed by docker/build-push-action.
           IFS=','
@@ -155,19 +165,27 @@ jobs:
         run: bash scripts/ops/smoke-image.sh api "$IMAGE"
 
       - name: Publish verified image
+        id: publish
         env:
           IMAGE_TAGS: ${{ steps.image.outputs.tags }}
+          IMAGE: ${{ steps.image.outputs.deploy_image }}
         run: |
           set -euo pipefail
           IFS=',' read -r -a tags <<< "$IMAGE_TAGS"
           for tag in "${tags[@]}"; do
             docker push "$tag"
           done
+          resolved="$(gcloud artifacts docker images describe "$IMAGE" --format='value(image_summary.fully_qualified_digest)')"
+          digest="${resolved##*@}"
+          [[ "$resolved" == "${IMAGE%:*}@$digest" && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "image=$resolved" >> "$GITHUB_OUTPUT"
+          printf 'Verified image `%s`\n\nTerraform bootstrap input `api_image_digest = "%s"`\n' "$resolved" "$digest" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Deploy new revision to Cloud Run
+        if: github.event_name == 'workflow_run' || inputs.operation == 'deploy'
         # The GCP identity policy also restricts impersonation to main.
         env:
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-          IMAGE: ${{ steps.image.outputs.deploy_image }}
+          IMAGE: ${{ steps.publish.outputs.image }}
           DEPLOYMENT_ENV: demo
         run: bash scripts/ops/deploy-api-image.sh

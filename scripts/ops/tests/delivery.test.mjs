@@ -343,6 +343,17 @@ test('deployment requires successful same-SHA CI and checks out that revision be
   assert.match(workflow, /main.commit.sha !== sha/);
 });
 
+test('the first release publishes a pinned image without assuming Cloud Run already exists', () => {
+  const workflow = read('.github/workflows/deploy.yml');
+  assert.match(workflow, /workflow_run' &&\s+vars\.GCP_DEMO_AUTO_DEPLOY == 'true' &&/);
+  assert.match(workflow, /default: publish-only/);
+  assert.match(workflow, /api_image_digest = "%s"/);
+  const deploy = workflow.slice(workflow.indexOf('- name: Deploy new revision'));
+  assert.match(deploy, /if: github.event_name == 'workflow_run' \|\| inputs.operation == 'deploy'/);
+  assert.match(deploy, /IMAGE: \$\{\{ steps.publish.outputs.image \}\}/);
+  assert.match(deploy, /run: bash scripts\/ops\/deploy-api-image.sh/);
+});
+
 test('redeploying the serving digest preserves the distinct rollback image and follows latest configuration', () => {
   withRolloutFixture('same-digest', (result, state) => {
     assert.equal(result.status, 0, result.stderr);

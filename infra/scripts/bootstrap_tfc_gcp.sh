@@ -468,11 +468,14 @@ if [[ -z "$PROVIDER_ID" ]]; then
   PROVIDER_ID="$(derive_provider_id "${WORKSPACES[0]}")"
 fi
 
+# Validate synchronously. A process substitution would hide the failing
+# command's exit status and let reconciliation run with an empty role list.
+profile_roles="$(role_profile_roles "$ROLE_PROFILE")" || exit 1
 declare -a PROJECT_ROLES=()
 while IFS= read -r role; do
   [[ -n "$role" ]] || continue
   unique_append "$role" PROJECT_ROLES
-done < <(role_profile_roles "$ROLE_PROFILE")
+done <<< "$profile_roles"
 
 for role in "${EXTRA_ROLES[@]-}"; do
   [[ -n "$role" ]] || continue

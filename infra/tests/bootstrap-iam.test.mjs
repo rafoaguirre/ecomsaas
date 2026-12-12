@@ -20,6 +20,9 @@ fs.appendFileSync(process.env.GCLOUD_CALLS, JSON.stringify(args) + '\\n');
 if (args[0] === 'projects' && args[1] === 'describe') console.log('123456789');
 if (args[0] === 'projects' && args[1] === 'get-ancestors') console.log(process.env.FIXTURE_ORGANIZATION);
 if (args.includes('providers') && args.includes('describe')) process.exit(1);
+if (args[0] === 'projects' && args[1] === 'get-iam-policy') {
+  console.log('roles/run.admin\\tserviceAccount:tfc-run@fixture-project.iam.gserviceaccount.com');
+}
 if (args.includes('add-iam-policy-binding')) {
   const role = args.find(arg => arg.startsWith('--role='));
   if (!role || role === '--role=') process.exit(8);
@@ -148,4 +151,14 @@ test('scale policy management retains its default and resource addresses', () =>
   assert.match(deployment, /module "org_policies"\s*\{[^}]*enabled\s*=\s*var.manage_org_policies/);
   assert.doesNotMatch(deployment.match(/module "org_policies"\s*\{[^}]*\}/)[0], /count\s*=/);
   assert.match(module, /for_each\s*=\s*var.enabled \? var.boolean_constraints : \{\}/);
+});
+
+test('a misspelled role profile aborts before IAM reconciliation', () => {
+  for (const flags of [[], ['--dry-run']]) {
+    const result = bootstrap('demo-deploymnts', ['--reconcile-project-roles', ...flags]);
+    assert.doesNotMatch(result.stdout, /remove-iam-policy-binding/);
+    assert.match(result.stderr, /Unknown role profile/);
+    assert.equal(result.status, 1);
+    assert.deepEqual(result.commands, []);
+  }
 });
