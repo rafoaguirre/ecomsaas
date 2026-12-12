@@ -5,7 +5,7 @@ export const PRODUCT_AVAILABILITY = [
   { value: 'COMING_SOON', label: 'Coming Soon' },
 ] as const;
 
-export const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD'] as const;
+export { CHECKOUT_CURRENCIES as CURRENCIES } from '@ecomsaas/domain';
 
 export function parseTags(raw: string | null): string[] {
   if (!raw) return [];
@@ -16,5 +16,8 @@ export function parseTags(raw: string | null): string[] {
 }
 
 export function parsePriceToCents(value: string): number {
-  return Math.round(parseFloat(value) * 100);
+  if (!/^\d+(?:\.\d{1,2})?$/.test(value)) return NaN;
+  const [units, fraction = ''] = value.split('.');
+  const cents = Number(units + fraction.padEnd(2, '0'));
+  return Number.isSafeInteger(cents) ? cents : NaN;
 }

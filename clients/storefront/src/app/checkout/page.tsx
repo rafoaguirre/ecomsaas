@@ -7,29 +7,23 @@ import { toast } from 'sonner';
 import { ShadcnButton, ShadcnSeparator } from '@ecomsaas/ui/shadcn';
 import { useCartStore } from '@/lib/cart-store';
 import { formatPrice } from '@/lib/formatting';
-import { api } from '@/lib/api-client';
+
 import { ShippingForm, type ShippingInfo } from '@/components/shipping-form';
 import { StripeProvider } from '@/components/stripe-provider';
 import { PaymentForm } from '@/components/payment-form';
 
+import { prepareCheckout, verifyPurchase } from '@/lib/checkout';
+
 type Step = 'review' | 'shipping' | 'payment' | 'success';
-
-interface CheckoutSessionResponse {
-  clientSecret: string;
-  paymentIntentId: string;
-  orderId: string;
-  amount: string;
-  currency: string;
-}
-
+type CheckoutSessionResponse = Awaited<ReturnType<typeof prepareCheckout>>['sessions'][number];
 export default function CheckoutPage() {
   const items = useCartStore((s) => s.items);
   const groupedByStore = useCartStore((s) => s.groupedByStore);
   const updateQuantity = useCartStore((s) => s.updateQuantity);
   const removeItem = useCartStore((s) => s.removeItem);
   const subtotalsByCurrency = useCartStore((s) => s.subtotalsByCurrency);
-  const clearCart = useCartStore((s) => s.clearCart);
 
+  const [deferred, setDeferred] = useState(false);
   const [step, setStep] = useState<Step>('review');
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
   const [checkoutSessions, setCheckoutSessions] = useState<CheckoutSessionResponse[]>([]);
@@ -69,9 +63,7 @@ export default function CheckoutPage() {
           </svg>
         </div>
         <h1 className="font-display mt-4 text-2xl font-bold text-foreground">Order Confirmed!</h1>
-        <p className="mt-2 text-muted">
-          Your payment was successful. You&apos;ll receive a confirmation shortly.
-        </p>
+        <p className="mt-2 text-muted">Your payment has been verified.</p>
         {completedOrderIds.length > 0 && (
           <div className="mt-4 space-y-1">
             {completedOrderIds.map((id) => (
@@ -81,11 +73,22 @@ export default function CheckoutPage() {
             ))}
           </div>
         )}
-        <Link href="/">
-          <ShadcnButton variant="primary" className="mt-6">
-            Continue Shopping
-          </ShadcnButton>
-        </Link>
+        {items.length ? (
+          <>
+            <p className="mt-4 text-muted">
+              Unpaid items remain in your cart. {deferred && 'Wait a minute before continuing.'}
+            </p>
+            <ShadcnButton variant="primary" className="mt-6" onClick={() => setStep('review')}>
+              Review remaining items
+            </ShadcnButton>
+          </>
+        ) : (
+          <Link href="/">
+            <ShadcnButton variant="primary" className="mt-6">
+              Continue Shopping
+            </ShadcnButton>
+          </Link>
+        )}
       </section>
     );
   }
@@ -93,36 +96,12 @@ export default function CheckoutPage() {
   const handleShippingSubmit = async (shipping: ShippingInfo) => {
     setIsCreatingOrder(true);
     try {
-      // Create a checkout session per store group
-      const sessions: CheckoutSessionResponse[] = [];
-
-      for (const group of groups) {
-        const session = await api.post<CheckoutSessionResponse>(
-          `/api/v1/stores/${group.storeId}/checkout`,
-          {
-            items: group.items.map((item) => ({
-              productId: item.productId,
-              quantity: item.quantity,
-            })),
-            payment: { method: 'STRIPE' },
-            fulfillment: {
-              type: 'SHIPPING',
-              address: {
-                street: shipping.street,
-                city: shipping.city,
-                province: shipping.state,
-                postalCode: shipping.postalCode,
-                country: shipping.country,
-              },
-            },
-          }
-        );
-        sessions.push(session);
-      }
-
+      const { sessions, paid, deferred } = await prepareCheckout(groups, shipping);
+      setDeferred(deferred);
+      setCompletedOrderIds(paid);
       setCheckoutSessions(sessions);
       setCurrentSessionIndex(0);
-      setStep('payment');
+      setStep(sessions.length ? 'payment' : 'success');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to create checkout session';
       toast.error(message);
@@ -131,22 +110,21 @@ export default function CheckoutPage() {
     }
   };
 
-  const handlePaymentSuccess = () => {
-    const currentSession = checkoutSessions[currentSessionIndex];
-    if (!currentSession) return;
-    const newCompleted = [...completedOrderIds, currentSession.orderId];
-    setCompletedOrderIds(newCompleted);
-
-    if (currentSessionIndex < checkoutSessions.length - 1) {
-      // Move to next store's payment
-      setCurrentSessionIndex(currentSessionIndex + 1);
-    } else {
-      // All payments done
-      clearCart();
-      setStep('success');
+  const handlePaymentSuccess = async () => {
+    const session = checkoutSessions[currentSessionIndex];
+    if (!session) return;
+    const confirmed = await verifyPurchase(session.paymentIntentId).catch(() => false);
+    if (!confirmed) {
+      window.location.assign(
+        '/checkout/confirmation?payment_intent=' + encodeURIComponent(session.paymentIntentId)
+      );
+      return;
     }
+    setCompletedOrderIds((ids) => [...ids, session.orderId]);
+    if (currentSessionIndex + 1 < checkoutSessions.length)
+      setCurrentSessionIndex(currentSessionIndex + 1);
+    else setStep('success');
   };
-
   const handlePaymentError = (message: string) => {
     toast.error(message);
   };
@@ -314,17 +292,23 @@ export default function CheckoutPage() {
       {/* Step: Payment */}
       {step === 'payment' && currentSession && (
         <div className="space-y-6">
+          {deferred && (
+            <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+              Some stores need more time. You can pay for the stores shown here now and return to
+              the remaining items in a minute.
+            </p>
+          )}
           {checkoutSessions.length > 1 && (
             <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-700">
               Payment {currentSessionIndex + 1} of {checkoutSessions.length} —{' '}
-              {groups[currentSessionIndex]?.storeName ?? 'Store'}
+              {currentSession.storeName}
             </div>
           )}
 
           <div className="rounded-lg border border-border bg-white p-4 sm:p-6">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="font-display text-lg font-semibold text-foreground">
-                Payment Details
+                Payment for {currentSession.storeName}
               </h3>
               <span className="text-sm font-medium text-muted">
                 {formatPrice({

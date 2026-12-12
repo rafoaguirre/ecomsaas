@@ -7,7 +7,12 @@ export default async function SettingsPage() {
   const storeId = await requireStoreId();
   const supabase = await createClient();
 
-  const { data: store } = await supabase.from('stores').select('*').eq('id', storeId).single();
+  const { data: store, error } = await supabase
+    .from('stores')
+    .select('*')
+    .eq('id', storeId)
+    .maybeSingle();
+  if (error) throw new Error('Store settings unavailable');
 
   if (!store) notFound();
 

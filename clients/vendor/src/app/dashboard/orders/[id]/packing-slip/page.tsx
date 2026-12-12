@@ -1,7 +1,5 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
-import { createClient } from '@/lib/supabase/server';
-import { requireStoreId } from '@/lib/auth';
+import { packingSlip } from '@/lib/order-query';
 import { formatDate, formatAddress } from '../../order-utils';
 import { PrintButton } from './print-button';
 
@@ -11,23 +9,7 @@ interface PageProps {
 
 export default async function PackingSlipPage({ params }: PageProps) {
   const { id } = await params;
-  const storeId = await requireStoreId();
-  const supabase = await createClient();
-
-  const { data: order } = await supabase
-    .from('orders')
-    .select('*, order_items(*), stores!inner(name, email, address)')
-    .eq('id', id)
-    .eq('store_id', storeId)
-    .single();
-
-  if (!order) notFound();
-
-  const customer = { display_name: null, email: null } as {
-    display_name: string | null;
-    email: string | null;
-  };
-
+  const { order, fulfillment } = await packingSlip(id);
   const storeRaw = order.stores as unknown as
     | { name: string; email: string | null; address: Record<string, string> }
     | { name: string; email: string | null; address: Record<string, string> }[];
@@ -42,23 +24,9 @@ export default async function PackingSlipPage({ params }: PageProps) {
     quantity: number;
   }>;
 
-  const fulfillment = (order.fulfillment ?? {}) as {
-    type?: string;
-    trackingNumber?: string;
-    carrier?: string;
-    notes?: string;
-    address?: {
-      street?: string;
-      city?: string;
-      state?: string;
-      zip?: string;
-      country?: string;
-    };
-  };
-
   const storeAddress = formatAddress(store.address);
 
-  const shipAddress = formatAddress(fulfillment.address);
+  const shipAddress = formatAddress(fulfillment.address ? { ...fulfillment.address } : undefined);
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 print:max-w-none print:px-0 print:py-0">
@@ -105,7 +73,7 @@ export default async function PackingSlipPage({ params }: PageProps) {
           <div>
             <p className="font-semibold text-gray-500">Ship To</p>
             <p className="mt-1 font-medium text-gray-900">
-              {customer.display_name || customer.email || 'N/A'}
+              {fulfillment.recipientName || 'Not recorded'}
             </p>
             {shipAddress && <p className="text-gray-700">{shipAddress}</p>}
           </div>

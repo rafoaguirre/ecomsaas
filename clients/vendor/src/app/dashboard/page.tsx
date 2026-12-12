@@ -1,6 +1,5 @@
-import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
-import { getAuthUser } from '@/lib/auth';
+import { requireVendorContext } from '@/lib/auth';
 import {
   ShadcnBadge,
   ShadcnCard,
@@ -11,54 +10,42 @@ import {
 } from '@ecomsaas/ui/shadcn';
 
 export default async function DashboardPage() {
-  const user = await getAuthUser();
+  const { user, vendorProfile, store } = await requireVendorContext();
   const supabase = await createClient();
 
   const businessName = (user.user_metadata?.business_name as string) ?? 'Your Store';
 
-  // Fetch vendor profile + store
-  const { data: vendorProfile } = await supabase
-    .from('vendor_profiles')
-    .select('id, verification_status, onboarding_completed')
-    .eq('user_id', user.id)
-    .single();
-
-  if (!vendorProfile) redirect('/onboarding');
-
-  const { data: store } = await supabase
-    .from('stores')
-    .select('id, name, slug, store_type, is_active, created_at')
-    .eq('vendor_profile_id', vendorProfile.id)
-    .limit(1)
-    .single();
-
-  if (!store) redirect('/onboarding');
-
   // Count products
-  const { count: productCount } = await supabase
+  const { count: productCount, error: productError } = await supabase
     .from('products')
     .select('id', { count: 'exact', head: true })
-    .eq('store_id', store.id);
+    .eq('store_id', store.id)
+    .eq('is_active', true);
 
   // Count orders
-  const { count: orderCount } = await supabase
+  const { count: orderCount, error: orderError } = await supabase
     .from('orders')
     .select('id', { count: 'exact', head: true })
     .eq('store_id', store.id);
 
-  // Sum revenue from completed/confirmed orders
-  const { data: revenueData } = await supabase
-    .from('orders')
-    .select('total_amount')
-    .eq('store_id', store.id)
-    .in('status', ['CONFIRMED', 'PROCESSING', 'PACKED', 'IN_TRANSIT', 'DELIVERED', 'COMPLETED']);
-
-  const totalRevenue = (revenueData ?? []).reduce((sum, row) => sum + Number(row.total_amount), 0);
-
+  if (productError || orderError) throw new Error('Dashboard counts unavailable');
+  const { data: totals, error } = await supabase.rpc('vendor_paid_totals', {
+    p_store_id: store.id,
+  });
+  if (error) throw new Error('Revenue totals unavailable');
   const formattedRevenue =
-    totalRevenue > 0
-      ? (totalRevenue / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
-      : '$0';
+    (totals as { currency: string; amount: string }[])
+      .map(({ currency, amount }) => {
+        const units = BigInt(amount);
+        return (
+          currency +
+          ' ' +
+          (units / BigInt(100)).toLocaleString('en-US') +
+          '.' +
+          String(units % BigInt(100)).padStart(2, '0')
+        );
+      })
+      .join(' · ') || '—';
 
   const stats = [
     {
@@ -104,7 +91,7 @@ export default async function DashboardPage() {
     {
       label: 'Revenue',
       value: formattedRevenue,
-      description: 'Confirmed orders',
+      description: 'Verified payments excluding refunded orders',
       icon: (
         <svg
           className="h-5 w-5 text-brand-500"

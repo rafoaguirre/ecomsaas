@@ -12,7 +12,7 @@ export default async function OrderHistoryPage() {
 
   if (!user) redirect('/login');
 
-  const { data: orders } = await supabase
+  const { data: orders, error } = await supabase
     .from('orders')
     .select(
       'id, reference_id, status, total_amount, total_currency, created_at, store_id, stores(name)'
@@ -21,6 +21,7 @@ export default async function OrderHistoryPage() {
     .order('created_at', { ascending: false })
     .limit(100);
 
+  if (error) throw new Error('Order history unavailable');
   const items = (
     (orders ?? []) as unknown as Array<{
       id: string;

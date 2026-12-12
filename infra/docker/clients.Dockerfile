@@ -10,12 +10,16 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY clients/storefront/package.json clients/storefront/
 COPY clients/vendor/package.json clients/vendor/
 COPY packages/api-client/package.json packages/api-client/
+COPY packages/domain/package.json packages/domain/
+COPY packages/contracts/package.json packages/contracts/
 COPY packages/ui/package.json packages/ui/
 RUN pnpm install --frozen-lockfile
 COPY tsconfig.json ./
 COPY packages/api-client/ packages/api-client/
+COPY packages/domain/ packages/domain/
+COPY packages/contracts/ packages/contracts/
 COPY packages/ui/ packages/ui/
-RUN pnpm --filter @ecomsaas/api-client --filter @ecomsaas/ui build
+RUN pnpm --filter @ecomsaas/domain build && pnpm --filter @ecomsaas/contracts build && pnpm --filter @ecomsaas/api-client --filter @ecomsaas/ui build
 
 ARG CLIENT
 COPY clients/${CLIENT}/ clients/${CLIENT}/

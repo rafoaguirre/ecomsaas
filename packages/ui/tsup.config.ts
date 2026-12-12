@@ -7,6 +7,7 @@ export default defineConfig({
     'core/index': 'src/core/index.ts',
     'web/index': 'src/web/index.ts',
     'native/index': 'src/native/index.ts',
+    'shadcn/auth': 'src/shadcn/auth.ts',
     'shadcn/index': 'src/shadcn/index.ts',
     'lib/order-utils': 'src/lib/order-utils.ts',
   },

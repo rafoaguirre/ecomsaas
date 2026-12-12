@@ -4,30 +4,34 @@ import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ShadcnButton } from '@ecomsaas/ui/shadcn';
-import { useCartStore } from '@/lib/cart-store';
+import { PaymentOutcomeError, verifyPurchase } from '@/lib/checkout';
 
 function ConfirmationContent() {
   const searchParams = useSearchParams();
-  const clearCart = useCartStore((s) => s.clearCart);
+
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
 
+  const [message, setMessage] = useState(
+    'Check your orders before retrying. Unverified items remain in your cart.'
+  );
   const paymentIntentId = searchParams.get('payment_intent');
-  const redirectStatus = searchParams.get('redirect_status');
-
   useEffect(() => {
-    if (redirectStatus === 'succeeded') {
-      clearCart();
-      setStatus('success');
-    } else if (redirectStatus === 'failed' || redirectStatus === 'requires_payment_method') {
-      setStatus('error');
-    } else {
-      // No redirect params — user navigated here directly
-      setStatus(paymentIntentId ? 'success' : 'error');
-      if (paymentIntentId) {
-        clearCart();
-      }
-    }
-  }, [redirectStatus, paymentIntentId, clearCart]);
+    const controller = new AbortController();
+    if (paymentIntentId)
+      void verifyPurchase(paymentIntentId, controller.signal)
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted && error instanceof PaymentOutcomeError)
+            setMessage(error.message);
+          return false;
+        })
+        .then((ok) => {
+          if (!controller.signal.aborted) setStatus(ok ? 'success' : 'error');
+        });
+    else setStatus('error');
+    return () => {
+      controller.abort();
+    };
+  }, [paymentIntentId]);
 
   if (status === 'loading') {
     return (
@@ -51,11 +55,13 @@ function ConfirmationContent() {
             <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </div>
-        <h1 className="font-display mt-4 text-2xl font-bold text-foreground">Payment Failed</h1>
-        <p className="mt-2 text-muted">Something went wrong with your payment. Please try again.</p>
-        <Link href="/checkout">
+        <h1 className="font-display mt-4 text-2xl font-bold text-foreground">
+          Payment not yet confirmed
+        </h1>
+        <p className="mt-2 text-muted">{message}</p>
+        <Link href="/orders">
           <ShadcnButton variant="primary" className="mt-6">
-            Try Again
+            Check orders
           </ShadcnButton>
         </Link>
       </section>
@@ -77,7 +83,7 @@ function ConfirmationContent() {
       </div>
       <h1 className="font-display mt-4 text-2xl font-bold text-foreground">Order Confirmed!</h1>
       <p className="mt-2 text-muted">
-        Your payment was successful. You&apos;ll receive a confirmation shortly.
+        Payment verified for this order. Return to checkout for any remaining stores.
       </p>
       {paymentIntentId && (
         <p className="mt-2 text-xs text-muted">
@@ -89,8 +95,8 @@ function ConfirmationContent() {
         <Link href="/orders">
           <ShadcnButton variant="primary">View My Orders</ShadcnButton>
         </Link>
-        <Link href="/">
-          <ShadcnButton variant="secondary">Continue Shopping</ShadcnButton>
+        <Link href="/checkout">
+          <ShadcnButton variant="secondary">Review remaining items</ShadcnButton>
         </Link>
       </div>
     </section>

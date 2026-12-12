@@ -15,12 +15,13 @@ export default async function ProductsPage() {
   const storeId = await requireStoreId();
   const supabase = await createClient();
 
-  const { data: products } = await supabase
+  const { data: products, error } = await supabase
     .from('products')
     .select('*')
     .eq('store_id', storeId)
     .order('created_at', { ascending: false });
 
+  if (error) throw new Error('Product list unavailable');
   const items = products ?? [];
 
   return (

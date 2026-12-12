@@ -22,7 +22,9 @@ export default async function OrdersPage({ searchParams }: PageProps) {
 
   let query = supabase
     .from('orders')
-    .select('id, reference_id, status, total_amount, total_currency, created_at, user_id')
+    .select(
+      'id, reference_id, status, total_amount, total_currency, created_at, recipient:fulfillment->>recipientName'
+    )
     .eq('store_id', storeId)
     .order('created_at', { ascending: false })
     .limit(100);
@@ -31,22 +33,10 @@ export default async function OrdersPage({ searchParams }: PageProps) {
     query = query.eq('status', params.status);
   }
 
-  const { data: orders } = await query;
+  const { data: orders, error } = await query;
 
-  const items = (
-    (orders ?? []) as unknown as Array<{
-      id: string;
-      reference_id: string;
-      status: string;
-      total_amount: number;
-      total_currency: string;
-      created_at: string;
-      user_id: string;
-    }>
-  ).map((o) => ({
-    ...o,
-    profile: { display_name: null, email: null },
-  }));
+  if (error) throw new Error('Order history unavailable');
+  const items = orders ?? [];
 
   return (
     <div className="space-y-6">
@@ -100,7 +90,7 @@ export default async function OrdersPage({ searchParams }: PageProps) {
                 <thead>
                   <tr className="border-b border-gray-200 text-left text-gray-500">
                     <th className="px-6 py-3 font-medium">Order</th>
-                    <th className="px-6 py-3 font-medium">Customer</th>
+                    <th className="px-6 py-3 font-medium">Recipient</th>
                     <th className="px-6 py-3 font-medium">Status</th>
                     <th className="px-6 py-3 font-medium">Total</th>
                     <th className="px-6 py-3 font-medium">Date</th>
@@ -114,7 +104,7 @@ export default async function OrdersPage({ searchParams }: PageProps) {
                         <p className="font-medium text-gray-900">{order.reference_id}</p>
                       </td>
                       <td className="px-6 py-4 text-gray-700">
-                        {order.profile?.display_name || order.profile?.email || 'Unknown'}
+                        {order.recipient || 'Not recorded'}
                       </td>
                       <td className="px-6 py-4">
                         <ShadcnBadge

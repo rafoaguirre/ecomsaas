@@ -8,7 +8,8 @@
     "dev": "next dev --port 3001",
     "start": "next start --port 3001",
     "lint": "next lint",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@ecomsaas/api-client": "workspace:*",
@@ -23,7 +24,9 @@
     "react-dom": "^19.2.5",
     "server-only": "^0.0.1",
     "sonner": "^2.0.7",
-    "zustand": "^5.0.12"
+    "zustand": "^5.0.12",
+    "@ecomsaas/domain": "workspace:*",
+    "@ecomsaas/contracts": "workspace:*"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.5",
@@ -36,6 +39,7 @@
     "eslint-import-resolver-typescript": "^4.4.4",
     "postcss": "^8.5.34",
     "tailwindcss": "^4.2.2",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
   }
 }

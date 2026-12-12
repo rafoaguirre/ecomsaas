@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 import {
   ShadcnBadge,
   ShadcnButton,
@@ -9,8 +8,8 @@ import {
   ShadcnCardTitle,
   ShadcnSeparator,
 } from '@ecomsaas/ui/shadcn';
-import { createClient } from '@/lib/supabase/server';
-import { requireStoreId } from '@/lib/auth';
+import { vendorOrder } from '@/lib/order-query';
+import { vendorTransitions } from '@ecomsaas/domain';
 import { OrderStatusActions } from './order-status-actions';
 import { ORDER_STATUS_CONFIG, formatMoney, formatDateTime, formatAddress } from '../order-utils';
 
@@ -20,22 +19,7 @@ interface PageProps {
 
 export default async function OrderDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const storeId = await requireStoreId();
-  const supabase = await createClient();
-
-  const { data: order } = await supabase
-    .from('orders')
-    .select('*, order_items(*)')
-    .eq('id', id)
-    .eq('store_id', storeId)
-    .single();
-
-  if (!order) notFound();
-
-  const customer = { display_name: null, email: null } as {
-    display_name: string | null;
-    email: string | null;
-  };
+  const { order, fulfillment } = await vendorOrder(id);
   const items = (order.order_items ?? []) as Array<{
     id: string;
     product_name: string;
@@ -57,20 +41,6 @@ export default async function OrderDetailPage({ params }: PageProps) {
     transactionId?: string;
     provider?: string;
     providerPaymentId?: string;
-  };
-
-  const fulfillment = (order.fulfillment ?? {}) as {
-    type?: string;
-    trackingNumber?: string;
-    carrier?: string;
-    notes?: string;
-    address?: {
-      street?: string;
-      city?: string;
-      state?: string;
-      zip?: string;
-      country?: string;
-    };
   };
 
   const notes = (order.notes ?? []) as Array<{
@@ -236,7 +206,11 @@ export default async function OrderDetailPage({ params }: PageProps) {
               <ShadcnCardTitle className="text-base">Actions</ShadcnCardTitle>
             </ShadcnCardHeader>
             <ShadcnCardContent className="space-y-3">
-              <OrderStatusActions orderId={order.id} currentStatus={order.status} />
+              <OrderStatusActions
+                orderId={order.id}
+                currentStatus={order.status}
+                allowed={vendorTransitions(order.status, payment.method, payment.status)}
+              />
               <Link href={`/dashboard/orders/${order.id}/packing-slip`}>
                 <ShadcnButton variant="secondary" className="mt-3 w-full">
                   <svg
@@ -258,23 +232,11 @@ export default async function OrderDetailPage({ params }: PageProps) {
             </ShadcnCardContent>
           </ShadcnCard>
 
-          {/* Customer Info */}
           <ShadcnCard>
             <ShadcnCardHeader>
-              <ShadcnCardTitle className="text-base">Customer</ShadcnCardTitle>
+              <ShadcnCardTitle className="text-base">Shipping recipient</ShadcnCardTitle>
             </ShadcnCardHeader>
-            <ShadcnCardContent>
-              <dl className="space-y-2 text-sm">
-                <div>
-                  <dt className="text-gray-500">Name</dt>
-                  <dd className="text-gray-900">{customer.display_name || 'N/A'}</dd>
-                </div>
-                <div>
-                  <dt className="text-gray-500">Email</dt>
-                  <dd className="text-gray-900">{customer.email || 'N/A'}</dd>
-                </div>
-              </dl>
-            </ShadcnCardContent>
+            <ShadcnCardContent>{fulfillment.recipientName || 'Not recorded'}</ShadcnCardContent>
           </ShadcnCard>
 
           {/* Payment Info */}
@@ -334,7 +296,9 @@ export default async function OrderDetailPage({ params }: PageProps) {
                 {fulfillment.address && (
                   <div>
                     <dt className="text-gray-500">Address</dt>
-                    <dd className="text-gray-900">{formatAddress(fulfillment.address)}</dd>
+                    <dd className="text-gray-900">
+                      {formatAddress(fulfillment.address ? { ...fulfillment.address } : undefined)}
+                    </dd>
                   </div>
                 )}
                 {fulfillment.notes && (

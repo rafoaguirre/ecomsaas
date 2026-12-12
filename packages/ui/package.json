@@ -31,6 +31,11 @@
       "import": "./dist/native/index.js",
       "require": "./dist/native/index.cjs"
     },
+    "./auth": {
+      "types": "./dist/shadcn/auth.d.ts",
+      "import": "./dist/shadcn/auth.js",
+      "require": "./dist/shadcn/auth.cjs"
+    },
     "./shadcn": {
       "types": "./dist/shadcn/index.d.ts",
       "import": "./dist/shadcn/index.js",
