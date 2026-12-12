@@ -43,7 +43,7 @@ export class SupabaseStaleOrderCleanupStore implements StaleOrderCleanupStore {
     order: OrderModel,
     expectedOrder: OrderModel
   ): Promise<StaleOrderCancellationOutcome> {
-    const { error } = await this.supabase.rpc('cancel_stale_order_safely', {
+    const { data, error } = await this.supabase.rpc('cancel_stale_order_safely_v2', {
       p_order_id: order.id,
       p_expected_status: expectedOrder.status,
       p_expected_payment_status: expectedOrder.payment.status,
@@ -52,12 +52,15 @@ export class SupabaseStaleOrderCleanupStore implements StaleOrderCleanupStore {
 
     if (error) {
       if (error.code === '40001') {
-        return 'conflict';
+        return { status: 'conflict' };
       }
 
       throw new Error(`Failed to cancel stale order ${order.id}: ${error.message}`);
     }
 
-    return 'cancelled';
+    if (typeof data !== 'number' || !Number.isSafeInteger(data) || data < 0) {
+      throw new Error('Invalid released inventory count');
+    }
+    return { status: 'cancelled', unitsReleased: data };
   }
 }

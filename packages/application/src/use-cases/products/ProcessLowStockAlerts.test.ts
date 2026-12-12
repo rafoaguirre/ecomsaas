@@ -256,4 +256,60 @@ describe('ProcessLowStockAlerts', () => {
     expect(alertNotifier.sendLowStockAlert).not.toHaveBeenCalled();
     expect(deliveryStore.markDelivered).not.toHaveBeenCalled();
   });
+
+  const stores = ['alpha', 'beta'].map((storeId) => ({
+    storeId,
+    storeName: storeId,
+    storeSlug: storeId,
+    alertsEnabled: true,
+    recipientEmail: storeId + '@example.test',
+    products: [],
+  }));
+  const schedule = { triggeredAt: '2026-12-04T06:00:00Z', threshold: 5 };
+
+  it('continues after a rejected recipient and skips successful stores on retry', async () => {
+    vi.mocked(alertSource.findStoresNeedingAlerts).mockResolvedValue(stores);
+    vi.mocked(alertNotifier.sendLowStockAlert).mockImplementation(async ({ storeId }) => {
+      if (storeId === 'alpha') throw new Error('invalid recipient');
+    });
+    await expect(useCase.execute(schedule)).rejects.toThrow('Store alpha: invalid recipient');
+    expect(deliveryStore.markFailed).toHaveBeenCalledWith(
+      expect.objectContaining({ idempotencyKey: 'low-stock:alpha:2026-12-04:5' })
+    );
+    expect(deliveryStore.markDelivered).toHaveBeenCalledWith(
+      expect.objectContaining({ idempotencyKey: 'low-stock:beta:2026-12-04:5' })
+    );
+
+    vi.mocked(deliveryStore.claim)
+      .mockResolvedValueOnce({ status: 'claimed', leaseToken: 'retry' })
+      .mockResolvedValueOnce({ status: 'already_sent' });
+    await expect(useCase.execute(schedule)).rejects.toThrow('Store alpha: invalid recipient');
+    expect(
+      vi.mocked(alertNotifier.sendLowStockAlert).mock.calls.map(([input]) => input.storeId)
+    ).toEqual(['alpha', 'beta', 'alpha']);
+  });
+
+  it('delays retry of leased alerts after all independent stores have run', async () => {
+    vi.mocked(alertSource.findStoresNeedingAlerts).mockResolvedValue(stores);
+    vi.mocked(deliveryStore.claim).mockResolvedValueOnce({
+      status: 'busy',
+      retryAfterSeconds: 240,
+    });
+    await expect(useCase.execute(schedule)).rejects.toMatchObject({
+      name: 'NotificationDeliveryBusyError',
+      retryAfterSeconds: 240,
+    });
+    expect(alertNotifier.sendLowStockAlert).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ storeId: 'beta' })
+    );
+  });
+
+  it('continues after a failed delivery claim', async () => {
+    vi.mocked(alertSource.findStoresNeedingAlerts).mockResolvedValue(stores);
+    vi.mocked(deliveryStore.claim).mockRejectedValueOnce(new Error('claim failed'));
+    await expect(useCase.execute(schedule)).rejects.toThrow('Store alpha: claim failed');
+    expect(alertNotifier.sendLowStockAlert).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ storeId: 'beta' })
+    );
+  });
 });

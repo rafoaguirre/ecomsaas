@@ -3,6 +3,8 @@ import { Logger } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
+import { requireBackendSchema, type SupabaseClient } from '@ecomsaas/infrastructure/database';
+import { SUPABASE_CLIENT } from './database';
 import { bootstrapEnvWithSecrets, loadLocalEnvFiles } from '@ecomsaas/infrastructure/secrets';
 import { OPTIONAL_PRELOAD_KEYS, REQUIRED_SECRET_KEYS } from './config';
 
@@ -29,6 +31,12 @@ async function bootstrap() {
     // Preserve raw body for Stripe webhook signature verification
     rawBody: true,
   });
+
+  // Cloud Run considers a listening port ready. Refuse traffic and postpone
+  // Nest initialization hooks (including consumers) until the schema matches.
+  if (NODE_ENV === 'production' || process.env.K_SERVICE) {
+    await requireBackendSchema(app.get<SupabaseClient>(SUPABASE_CLIENT));
+  }
 
   // Body size limit — prevent large payload attacks
   app.useBodyParser('json', { limit: '1mb' });

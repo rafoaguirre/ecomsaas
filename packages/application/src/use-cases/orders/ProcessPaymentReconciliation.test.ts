@@ -74,7 +74,7 @@ describe('ProcessPaymentReconciliation', () => {
       expect.objectContaining({
         orderId: 'order-1',
         providerPaymentId: 'pi_123',
-        providerEventId: 'reconciliation:pi_123:PAID',
+        providerEventId: 'reconciliation:pi_123:PAID:2000:CAD',
         status: PaymentStatus.Paid,
       })
     );
@@ -159,13 +159,48 @@ describe('ProcessPaymentReconciliation', () => {
     expect(store.savePaymentOutcome).toHaveBeenCalledWith(
       expect.objectContaining({
         status: OrderStatus.Placed,
-        payment: expect.objectContaining({ status: PaymentStatus.Paid }),
+        payment: expect.objectContaining({ status: PaymentStatus.ReviewRequired }),
         notes: [
           expect.objectContaining({ note: expect.stringContaining('Manual review required') }),
         ],
       }),
       expect.anything(),
-      expect.objectContaining({ amount: { amount: 1500n, currency: 'USD' } })
+      expect.objectContaining({
+        status: PaymentStatus.ReviewRequired,
+        amount: { amount: 1500n, currency: 'USD' },
+      })
+    );
+  });
+
+  it('never substitutes the order total for an incomplete success receipt', async () => {
+    vi.mocked(gateway.lookupPaymentStatus).mockResolvedValue({
+      providerPaymentId: 'pi_123',
+      state: 'paid',
+      rawStatus: 'succeeded',
+      currency: 'cad',
+    });
+    await expect(useCase.execute({ triggeredAt })).rejects.toThrow('invalid payment receipt');
+    expect(store.savePaymentOutcome).not.toHaveBeenCalled();
+  });
+
+  it('keeps a review hold on stale provider state, then accepts a matching receipt', async () => {
+    const held = createOrder().updatePayment({ status: PaymentStatus.ReviewRequired });
+    vi.mocked(store.findOrdersNeedingReconciliation).mockResolvedValue([held]);
+    vi.mocked(gateway.lookupPaymentStatus).mockResolvedValueOnce({
+      providerPaymentId: 'pi_123',
+      state: 'cancelled',
+      rawStatus: 'canceled',
+    });
+    expect(await useCase.execute({ triggeredAt })).toMatchObject({ ordersSkipped: 1 });
+    expect(store.savePaymentOutcome).not.toHaveBeenCalled();
+    expect(await useCase.execute({ triggeredAt })).toMatchObject({ ordersConfirmed: 1 });
+    expect(store.savePaymentOutcome).toHaveBeenCalledWith(
+      expect.objectContaining({ status: OrderStatus.Confirmed }),
+      held,
+      expect.objectContaining({
+        status: PaymentStatus.Paid,
+        amount: { amount: 2000n, currency: 'CAD' },
+      })
     );
   });
 

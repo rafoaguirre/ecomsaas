@@ -47,6 +47,7 @@ describe('StripePaymentReconciliationGateway', () => {
           id: 'pi_123',
           status: 'succeeded',
           amount: 2000,
+          amount_received: 1500,
           currency: 'cad',
           last_payment_error: null,
         }),
@@ -59,7 +60,7 @@ describe('StripePaymentReconciliationGateway', () => {
       providerPaymentId: 'pi_123',
       state: 'paid',
       rawStatus: 'succeeded',
-      amount: 2000,
+      amount: 1500,
       currency: 'cad',
       failureReason: undefined,
     });

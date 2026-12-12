@@ -1,6 +1,6 @@
 import { BullMQQueue } from '@ecomsaas/infrastructure/queue';
 import { createLogger } from '@ecomsaas/infrastructure/logger';
-import { createSupabaseClient } from '@ecomsaas/infrastructure/database';
+import { createSupabaseClient, requireBackendSchema } from '@ecomsaas/infrastructure/database';
 import { SupabaseNotificationDeliveryStore } from '@ecomsaas/infrastructure/automation';
 import { createEmailSender, EmailJobHandlers } from '@ecomsaas/infrastructure/email';
 import { bootstrapEnvWithSecrets, loadLocalEnvFiles } from '@ecomsaas/infrastructure/secrets';
@@ -47,6 +47,13 @@ async function main(): Promise<void> {
     lowStockAlertsEnabled: Boolean(config.supabase),
   });
 
+  const supabase = config.supabase
+    ? createSupabaseClient({ url: config.supabase.url, key: config.supabase.serviceRoleKey })
+    : null;
+  if (supabase && config.nodeEnv === 'production') {
+    await requireBackendSchema(supabase);
+  }
+
   // 5. Create BullMQ queue (producer + consumer on same Redis)
   const queue = new BullMQQueue({
     name: config.queueName,
@@ -76,7 +83,7 @@ async function main(): Promise<void> {
   // 7. Register job processors only when the runtime should consume jobs.
   let emailQueue: BullMQQueue | undefined;
   if (config.consumer.enabled) {
-    if (config.supabase) {
+    if (supabase) {
       const emailQueueName = config.emailQueueName ?? 'ecomsaas';
       if (emailQueueName === config.queueName) {
         throw new Error('EMAIL_QUEUE_NAME must differ from the automation QUEUE_NAME');
@@ -91,10 +98,6 @@ async function main(): Promise<void> {
           username: config.redis.username,
           ...(config.redis.tls ? { tls: config.redis.ca ? { ca: config.redis.ca } : {} } : {}),
         },
-      });
-      const supabase = createSupabaseClient({
-        url: config.supabase.url,
-        key: config.supabase.serviceRoleKey,
       });
       const { sender } = createEmailSender(config.email);
       new EmailJobHandlers(sender, emailQueue, new SupabaseNotificationDeliveryStore(supabase), {

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { UpdateOrderStatus } from './UpdateOrderStatus';
 import { ConfirmOrder } from './ConfirmOrder';
 import {
   OrderModel,
@@ -9,11 +10,20 @@ import {
   ok,
   err,
 } from '@ecomsaas/domain';
-import type { OrderRepository } from '../../ports';
+import type { OrderRepository, PaymentReconciliationStore } from '../../ports';
 
 describe('ConfirmOrder Use Case', () => {
   let confirmOrder: ConfirmOrder;
   let mockOrderRepository: OrderRepository;
+  const savePaymentOutcome = vi.fn<PaymentReconciliationStore['savePaymentOutcome']>();
+  const event = {
+    provider: 'stripe',
+    providerEventId: 'evt_1',
+    orderId: 'order-123',
+    paymentIntentId: 'pi_test',
+    amount: 2000,
+    currency: 'usd',
+  };
 
   const makeOrder = (overrides?: Record<string, unknown>) =>
     OrderModel.create({
@@ -33,7 +43,9 @@ describe('ConfirmOrder Use Case', () => {
         },
       ],
       payment: {
-        method: PaymentMethod.Credit,
+        method: PaymentMethod.Stripe,
+        provider: 'stripe',
+        providerPaymentId: 'pi_test',
         status: PaymentStatus.Pending,
         amount: { amount: 2000n, currency: 'USD' },
       },
@@ -51,143 +63,126 @@ describe('ConfirmOrder Use Case', () => {
       generateReferenceId: vi.fn(),
     };
 
-    confirmOrder = new ConfirmOrder(mockOrderRepository);
+    savePaymentOutcome.mockReset().mockResolvedValue('saved');
+    confirmOrder = new ConfirmOrder(
+      mockOrderRepository,
+      { savePaymentOutcome },
+      { generate: vi.fn().mockReturnValue('generated-id'), generateBatch: vi.fn() }
+    );
   });
 
-  it('rejects late success after cancellation instead of acknowledging it as a replay', async () => {
+  it('rejects late success after cancellation', async () => {
     vi.mocked(mockOrderRepository.findById).mockResolvedValue(ok(makeOrder().cancel()));
-    const result = await confirmOrder.execute({
-      orderId: 'order-123',
-      paymentIntentId: 'pi_test',
-      amount: 2000,
-      currency: 'usd',
-    });
+    const result = await confirmOrder.execute(event);
     expect(result.isErr()).toBe(true);
     if (result.isErr()) expect(result.error.message).toContain('manual review required');
-    expect(mockOrderRepository.save).not.toHaveBeenCalled();
+    expect(savePaymentOutcome).not.toHaveBeenCalled();
   });
 
-  it('validates payment identity and amount on paid-order replay', async () => {
-    const paid = makeOrder()
-      .updatePayment({ status: PaymentStatus.Paid, providerPaymentId: 'pi_test' })
-      .confirm();
+  it('validates payment identity even on paid-order replay', async () => {
+    const paid = makeOrder().updatePayment({ status: PaymentStatus.Paid }).confirm();
     vi.mocked(mockOrderRepository.findById).mockResolvedValue(ok(paid));
-    expect(
-      (
-        await confirmOrder.execute({
-          orderId: paid.id,
-          paymentIntentId: 'pi_other',
-          amount: 2000,
-          currency: 'usd',
-        })
-      ).isErr()
-    ).toBe(true);
-    expect(
-      (
-        await confirmOrder.execute({
-          orderId: paid.id,
-          paymentIntentId: 'pi_test',
-          amount: 1,
-          currency: 'usd',
-        })
-      ).isErr()
-    ).toBe(true);
-    expect(mockOrderRepository.save).not.toHaveBeenCalled();
-  });
-
-  it('should confirm a placed order with matching amount', async () => {
-    const order = makeOrder();
-    vi.mocked(mockOrderRepository.findById).mockResolvedValue(ok(order));
-    vi.mocked(mockOrderRepository.save).mockImplementation(async (o) => ok(o));
-
-    const result = await confirmOrder.execute({
-      orderId: 'order-123',
-      paymentIntentId: 'pi_test',
-      amount: 2000,
-      currency: 'usd',
-    });
-
-    expect(result.isOk()).toBe(true);
-    if (result.isOk()) {
-      expect(result.value.status).toBe(OrderStatus.Confirmed);
-      expect(result.value.payment.status).toBe(PaymentStatus.Paid);
-      expect(result.value.payment.providerPaymentId).toBe('pi_test');
-    }
-    expect(mockOrderRepository.save).toHaveBeenCalledWith(
-      expect.objectContaining({ status: OrderStatus.Confirmed }),
-      OrderStatus.Placed
+    expect((await confirmOrder.execute({ ...event, paymentIntentId: 'pi_other' })).isErr()).toBe(
+      true
     );
+    expect((await confirmOrder.execute({ ...event, provider: 'other' })).isErr()).toBe(true);
+    expect(savePaymentOutcome).not.toHaveBeenCalled();
   });
 
-  it('should reject when amount does not match', async () => {
+  it('atomically commits confirmation with a matching webhook receipt', async () => {
     const order = makeOrder();
     vi.mocked(mockOrderRepository.findById).mockResolvedValue(ok(order));
+    const result = (await confirmOrder.execute(event)).unwrap();
+    expect(result.status).toBe(OrderStatus.Confirmed);
+    expect(result.payment.status).toBe(PaymentStatus.Paid);
+    expect(savePaymentOutcome).toHaveBeenCalledExactlyOnceWith(
+      result,
+      order,
+      expect.objectContaining({
+        orderId: order.id,
+        storeId: order.storeId,
+        provider: 'stripe',
+        providerEventId: 'evt_1',
+        providerPaymentId: 'pi_test',
+        status: PaymentStatus.Paid,
+        amount: { amount: 2000n, currency: 'USD' },
+      })
+    );
+    expect(mockOrderRepository.save).not.toHaveBeenCalled();
+  });
 
-    const result = await confirmOrder.execute({
-      orderId: 'order-123',
-      paymentIntentId: 'pi_test',
-      amount: 500, // wrong
-      currency: 'usd',
-    });
-
-    expect(result.isErr()).toBe(true);
-    if (result.isErr()) {
-      expect(result.error.message).toContain('Payment amount mismatch');
+  it.each([
+    [1500, 'usd'],
+    [2500, 'usd'],
+    [2000, 'eur'],
+  ] as const)(
+    'records %i %s for review and blocks vendor confirmation',
+    async (amount, currency) => {
+      const order = makeOrder();
+      vi.mocked(mockOrderRepository.findById).mockResolvedValue(ok(order));
+      const held = (await confirmOrder.execute({ ...event, amount, currency })).unwrap();
+      expect(held.status).toBe(OrderStatus.Placed);
+      expect(held.payment.status).toBe(PaymentStatus.ReviewRequired);
+      expect(savePaymentOutcome).toHaveBeenCalledWith(
+        held,
+        order,
+        expect.objectContaining({
+          status: PaymentStatus.ReviewRequired,
+          amount: { amount: BigInt(amount), currency: currency.toUpperCase() },
+        })
+      );
+      vi.mocked(mockOrderRepository.findById).mockResolvedValue(ok(held));
+      const transition = await new UpdateOrderStatus(mockOrderRepository).execute({
+        orderId: held.id,
+        status: OrderStatus.Confirmed,
+      });
+      expect(transition.isErr()).toBe(true);
+      expect(mockOrderRepository.save).not.toHaveBeenCalled();
     }
-    expect(mockOrderRepository.save).not.toHaveBeenCalled();
-  });
+  );
 
-  it('should reject when currency does not match', async () => {
-    const order = makeOrder();
-    vi.mocked(mockOrderRepository.findById).mockResolvedValue(ok(order));
-
-    const result = await confirmOrder.execute({
-      orderId: 'order-123',
-      paymentIntentId: 'pi_test',
-      amount: 2000,
-      currency: 'eur', // wrong
+  it('only links a missing intent to an unresolved checkout', async () => {
+    const unlinked = makeOrder({ metadata: { paymentSetup: 'started' } }).updatePayment({
+      provider: undefined,
+      providerPaymentId: undefined,
     });
+    vi.mocked(mockOrderRepository.findById)
+      .mockResolvedValueOnce(
+        ok(OrderModel.fromData({ ...unlinked.toData(), metadata: { paymentSetup: 'not_started' } }))
+      )
+      .mockResolvedValueOnce(ok(unlinked));
+    expect((await confirmOrder.execute(event)).isErr()).toBe(true);
+    const recovered = (await confirmOrder.execute(event)).unwrap();
+    expect(recovered.payment.providerPaymentId).toBe('pi_test');
+    expect(savePaymentOutcome).toHaveBeenCalledTimes(1);
+  });
 
-    expect(result.isErr()).toBe(true);
-    if (result.isErr()) {
-      expect(result.error.message).toContain('Payment amount mismatch');
-    }
+  it('uses the same receipt identity for an already confirmed order', async () => {
+    const paid = makeOrder().updatePayment({ status: PaymentStatus.Paid }).confirm();
+    vi.mocked(mockOrderRepository.findById).mockResolvedValue(ok(paid));
+    const replay = (await confirmOrder.execute(event)).unwrap();
+    expect(replay.status).toBe(OrderStatus.Confirmed);
+    expect(savePaymentOutcome).toHaveBeenCalledWith(
+      replay,
+      paid,
+      expect.objectContaining({ providerEventId: 'evt_1' })
+    );
     expect(mockOrderRepository.save).not.toHaveBeenCalled();
   });
 
-  it('should be idempotent for already-confirmed orders', async () => {
-    const order = makeOrder();
-    const confirmed = order
-      .updatePayment({ status: PaymentStatus.Paid, providerPaymentId: 'pi_test' })
-      .confirm();
-    vi.mocked(mockOrderRepository.findById).mockResolvedValue(ok(confirmed));
-
-    const result = await confirmOrder.execute({
-      orderId: 'order-123',
-      paymentIntentId: 'pi_test',
-      amount: 2000,
-      currency: 'usd',
-    });
-
-    expect(result.isOk()).toBe(true);
-    expect(mockOrderRepository.save).not.toHaveBeenCalled();
+  it('returns a conflict when the current order changed under the receipt', async () => {
+    vi.mocked(mockOrderRepository.findById).mockResolvedValue(ok(makeOrder()));
+    savePaymentOutcome.mockResolvedValueOnce('conflict');
+    expect((await confirmOrder.execute(event)).isErr()).toBe(true);
   });
 
-  it('should return error when order not found', async () => {
+  it('returns an error when order not found', async () => {
     vi.mocked(mockOrderRepository.findById).mockResolvedValue(
-      err(new NotFoundError('Order', 'order-123'))
+      err(new NotFoundError('Order', event.orderId))
     );
-
-    const result = await confirmOrder.execute({
-      orderId: 'order-123',
-      paymentIntentId: 'pi_test',
-      amount: 2000,
-      currency: 'usd',
-    });
-
+    const result = await confirmOrder.execute(event);
+    if (result.isErr()) expect(result.error).toBeInstanceOf(NotFoundError);
     expect(result.isErr()).toBe(true);
-    if (result.isErr()) {
-      expect(result.error).toBeInstanceOf(NotFoundError);
-    }
+    expect(savePaymentOutcome).not.toHaveBeenCalled();
   });
 });

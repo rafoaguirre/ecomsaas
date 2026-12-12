@@ -1,4 +1,4 @@
-import { InvariantError, err } from '@ecomsaas/domain';
+import { InvariantError, PaymentStatus, err } from '@ecomsaas/domain';
 import type { OrderModel, OrderStatus, Result } from '@ecomsaas/domain';
 import type { OrderRepository } from '../../ports';
 
@@ -19,6 +19,9 @@ export class UpdateOrderStatus {
     }
 
     let order = findResult.value;
+    if (order.payment.status === PaymentStatus.ReviewRequired) {
+      return err(new InvariantError('Payment review required before changing order status'));
+    }
     const previousStatus = order.status;
 
     try {

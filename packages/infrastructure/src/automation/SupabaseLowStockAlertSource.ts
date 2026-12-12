@@ -67,22 +67,9 @@ export class SupabaseLowStockAlertSource implements LowStockAlertSource {
   constructor(private readonly supabase: SupabaseClient) {}
 
   async findStoresNeedingAlerts(input: { threshold: number }): Promise<LowStockAlertStore[]> {
-    const { data, error } = await this.supabase
-      .from('products')
-      .select(
-        'id, name, slug, inventory, stores!inner(id, name, slug, email, is_active, vendor_profiles!inner(business_name, profiles!inner(email, full_name, preferences)))'
-      )
-      .eq('is_active', true)
-      .not('inventory', 'is', null)
-      .returns<ProductRow[]>();
-
-    if (error) {
-      throw new Error(`Failed to query low-stock products: ${error.message}`);
-    }
-
     const byStore = new Map<string, MutableLowStockAlertStore>();
 
-    for (const row of data ?? []) {
+    for await (const row of this.activeProducts()) {
       const store = getStore(row.stores);
       if (!store || !store.is_active) {
         continue;
@@ -127,6 +114,30 @@ export class SupabaseLowStockAlertSource implements LowStockAlertSource {
         products: [...store.products].sort((left, right) => left.quantity - right.quantity),
       }))
       .sort((left, right) => left.storeName.localeCompare(right.storeName));
+  }
+
+  private async *activeProducts(): AsyncGenerator<ProductRow> {
+    let afterId: string | undefined;
+    while (true) {
+      const query = this.supabase
+        .from('products')
+        .select(
+          'id, name, slug, inventory, stores!inner(id, name, slug, email, is_active, vendor_profiles!inner(business_name, profiles!inner(email, full_name, preferences)))'
+        )
+        .eq('is_active', true)
+        .not('inventory', 'is', null)
+        .order('id', { ascending: true })
+        .limit(500);
+      if (afterId) query.gt('id', afterId);
+      const { data, error } = await query.returns<ProductRow[]>();
+      if (error) throw new Error(`Failed to query low-stock products: ${error.message}`);
+      // A deployment can cap the response below the requested page size.
+      // Only an empty page means that every product has been considered.
+      const last = data?.at(-1);
+      if (!data || !last) return;
+      yield* data;
+      afterId = last.id;
+    }
   }
 }
 
@@ -192,7 +203,9 @@ function getLowStockInventory(
 
   const configuredThreshold = asNumber(record['lowStockThreshold']);
   const threshold =
-    configuredThreshold && configuredThreshold > 0 ? configuredThreshold : defaultThreshold;
+    configuredThreshold !== null && configuredThreshold >= 0
+      ? configuredThreshold
+      : defaultThreshold;
 
   if (quantity > threshold) {
     return null;

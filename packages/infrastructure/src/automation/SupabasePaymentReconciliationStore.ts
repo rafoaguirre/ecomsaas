@@ -49,7 +49,7 @@ export class SupabasePaymentReconciliationStore implements PaymentReconciliation
       p_order_id: order.id,
       p_expected_status: expectedOrder.status,
       p_expected_payment_status: expectedOrder.payment.status,
-      p_provider_payment_id: expectedOrder.payment.providerPaymentId,
+      p_provider_payment_id: expectedOrder.payment.providerPaymentId ?? null,
       p_next_status: order.status,
       p_payment: serializePaymentForInsert(payment),
       p_notes: (orderPayload.notes as unknown[]).slice(expectedOrder.notes.length),

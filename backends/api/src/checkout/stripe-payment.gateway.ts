@@ -79,14 +79,22 @@ export class StripePaymentGateway implements PaymentGateway {
     switch (event.type) {
       case 'payment_intent.succeeded': {
         const pi = event.data.object;
+        if (
+          pi.amount_received === undefined ||
+          !Number.isSafeInteger(pi.amount_received) ||
+          pi.amount_received < 0 ||
+          !pi.currency
+        ) {
+          throw new Error('Stripe success event is missing a valid received amount or currency');
+        }
         return {
           kind: 'PaymentConfirmed',
           provider: this.provider,
           providerEventId: event.id,
           providerPaymentId: pi.id,
           orderId: pi.metadata?.orderId ?? '',
-          amount: pi.amount ?? 0,
-          currency: pi.currency ?? '',
+          amount: pi.amount_received,
+          currency: pi.currency,
         };
       }
 

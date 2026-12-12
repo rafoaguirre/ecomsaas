@@ -30,11 +30,7 @@ export class CheckoutService {
   ) {}
 
   /**
-   * Create order(s) from cart and return Stripe PaymentIntent client secret.
-   *
-   * Multi-vendor carts are split into one order per store, but we create
-   * a single PaymentIntent for the combined total for simplicity.
-   * Platform-level splitting (Stripe Connect) can be added later.
+   * Create one order and Stripe PaymentIntent for a single store.
    */
   async createCheckoutSession(
     body: CreateOrderRequest,
@@ -91,7 +87,7 @@ export class CheckoutService {
       providerPaymentId: paymentResult.paymentIntentId,
     });
 
-    const saveResult = await this.orderRepository.save(updatedOrder);
+    const saveResult = await this.orderRepository.save(updatedOrder, order.status);
     if (saveResult.isErr()) {
       // Compensate: cancel the PaymentIntent since order update failed
       try {
@@ -159,6 +155,8 @@ export class CheckoutService {
 
         const result = await this.confirmOrder.execute({
           orderId: event.orderId,
+          provider: event.provider,
+          providerEventId: event.providerEventId,
           paymentIntentId: event.providerPaymentId,
           amount: event.amount,
           currency: event.currency,
@@ -169,29 +167,11 @@ export class CheckoutService {
           throw new Error(`Failed to confirm order ${event.orderId}: ${result.error.message}`);
         }
 
-        // Record confirmed payment in payments table
-        const confirmedOrder = result.value;
-        const confirmedPayment: Payment = {
-          id: idGen.generate(),
-          orderId: event.orderId,
-          storeId: confirmedOrder.storeId,
-          provider: event.provider,
-          providerPaymentId: event.providerPaymentId,
-          providerEventId: event.providerEventId,
-          method: confirmedOrder.payment.method,
-          status: PaymentStatus.Paid,
-          amount: {
-            amount: BigInt(event.amount),
-            currency: event.currency.toUpperCase() as CurrencyCode,
-          },
-          metadata: {},
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        };
-        const recordResult = await this.paymentRepository.record(confirmedPayment);
-        if (recordResult.isErr()) throw recordResult.error;
-
-        this.logger.log(`Order ${event.orderId} confirmed via webhook`);
+        if (result.value.payment.status === PaymentStatus.ReviewRequired) {
+          this.logger.warn(`Payment review required for order ${event.orderId}`);
+        } else {
+          this.logger.log(`Order ${event.orderId} confirmed via webhook`);
+        }
         break;
       }
 

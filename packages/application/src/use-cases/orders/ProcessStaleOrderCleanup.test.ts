@@ -87,7 +87,9 @@ describe('ProcessStaleOrderCleanup', () => {
         ],
       }),
     ]);
-    vi.mocked(orderStore.cancelOrder).mockResolvedValue('cancelled');
+    vi.mocked(orderStore.cancelOrder)
+      .mockResolvedValueOnce({ status: 'cancelled', unitsReleased: 2 })
+      .mockResolvedValueOnce({ status: 'cancelled', unitsReleased: 3 });
 
     const result = await useCase.execute({
       triggeredAt: '2026-04-15T03:00:00.000Z',
@@ -106,6 +108,17 @@ describe('ProcessStaleOrderCleanup', () => {
     });
   });
 
+  it('counts only released reservations when an untracked order expires', async () => {
+    vi.mocked(orderStore.findStaleOrders).mockResolvedValue([createOrder()]);
+    vi.mocked(orderStore.cancelOrder).mockResolvedValue({ status: 'cancelled', unitsReleased: 0 });
+    expect(
+      await useCase.execute({ triggeredAt: '2026-04-15T03:00:00Z', maxAgeHours: 72 })
+    ).toMatchObject({
+      ordersCancelled: 1,
+      unitsReleased: 0,
+    });
+  });
+
   it('reaches eligible orders beyond one thousand retained ambiguous orders', async () => {
     const retained = Array.from({ length: 1000 }, (_, index) =>
       createOrder({ id: `ambiguous-${index.toString().padStart(4, '0')}` }).updatePayment({
@@ -117,7 +130,7 @@ describe('ProcessStaleOrderCleanup', () => {
     vi.mocked(orderStore.findStaleOrders).mockImplementation(async ({ after }) =>
       orders.filter((order) => !after || order.id > after.id).slice(0, 100)
     );
-    vi.mocked(orderStore.cancelOrder).mockResolvedValue('cancelled');
+    vi.mocked(orderStore.cancelOrder).mockResolvedValue({ status: 'cancelled', unitsReleased: 2 });
 
     expect(await useCase.execute({ triggeredAt: '2026-12-04T10:00:00Z', maxAgeHours: 24 })).toEqual(
       { ordersEvaluated: 1001, ordersCancelled: 1, ordersSkipped: 1000, unitsReleased: 2 }
@@ -138,7 +151,7 @@ describe('ProcessStaleOrderCleanup', () => {
     );
     vi.mocked(orderStore.cancelOrder).mockImplementation(async (cancelled) => {
       remaining = remaining.filter((order) => order.id !== cancelled.id);
-      return 'cancelled';
+      return { status: 'cancelled', unitsReleased: 2 };
     });
     expect(
       await useCase.execute({ triggeredAt: '2026-12-04T10:00:00Z', maxAgeHours: 24 })
@@ -172,7 +185,7 @@ describe('ProcessStaleOrderCleanup', () => {
 
   it('treats optimistic concurrency conflicts as skipped orders', async () => {
     vi.mocked(orderStore.findStaleOrders).mockResolvedValue([createOrder()]);
-    vi.mocked(orderStore.cancelOrder).mockResolvedValue('conflict');
+    vi.mocked(orderStore.cancelOrder).mockResolvedValue({ status: 'conflict' });
 
     const result = await useCase.execute({
       triggeredAt: '2026-04-15T03:00:00.000Z',
@@ -240,7 +253,7 @@ describe('ProcessStaleOrderCleanup', () => {
     });
     vi.mocked(orderStore.cancelOrder)
       .mockRejectedValueOnce(new Error('DB unavailable'))
-      .mockResolvedValue('cancelled');
+      .mockResolvedValue({ status: 'cancelled', unitsReleased: 2 });
     const input = { triggeredAt: '2026-12-04T10:00:00Z', maxAgeHours: 24 };
     await expect(useCase.execute(input)).rejects.toThrow('DB unavailable');
     expect(gateway.cancelPayment).toHaveBeenCalledTimes(1);
@@ -302,7 +315,7 @@ describe('ProcessStaleOrderCleanup', () => {
       state: 'cancelled',
       rawStatus: 'canceled',
     });
-    vi.mocked(orderStore.cancelOrder).mockResolvedValue('cancelled');
+    vi.mocked(orderStore.cancelOrder).mockResolvedValue({ status: 'cancelled', unitsReleased: 2 });
     expect(
       await useCase.execute({ triggeredAt: '2026-12-04T10:00:00Z', maxAgeHours: 24 })
     ).toMatchObject({ ordersCancelled: 1, unitsReleased: 2 });
@@ -318,7 +331,7 @@ describe('ProcessStaleOrderCleanup', () => {
         method: PaymentMethod.Stripe,
       }),
     ]);
-    vi.mocked(orderStore.cancelOrder).mockResolvedValue('cancelled');
+    vi.mocked(orderStore.cancelOrder).mockResolvedValue({ status: 'cancelled', unitsReleased: 2 });
     expect(
       await useCase.execute({ triggeredAt: '2026-12-04T10:00:00Z', maxAgeHours: 24 })
     ).toMatchObject({ ordersCancelled: 1, ordersSkipped: 1 });
@@ -359,7 +372,7 @@ describe('ProcessStaleOrderCleanup', () => {
       createOrder(),
     ]);
     vi.mocked(gateway.lookupPaymentStatus).mockRejectedValue(new Error('No such intent'));
-    vi.mocked(orderStore.cancelOrder).mockResolvedValue('cancelled');
+    vi.mocked(orderStore.cancelOrder).mockResolvedValue({ status: 'cancelled', unitsReleased: 2 });
     await expect(
       useCase.execute({ triggeredAt: '2026-12-04T10:00:00Z', maxAgeHours: 24 })
     ).rejects.toThrow('Order unavailable: No such intent');

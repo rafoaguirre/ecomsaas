@@ -23,6 +23,7 @@ export interface WebhookEvent {
     object: {
       id: string;
       amount?: number;
+      amount_received?: number;
       currency?: string;
       metadata?: Record<string, string>;
       last_payment_error?: { message: string };

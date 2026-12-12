@@ -19,8 +19,8 @@ const ADMIN_QUEUES_PATH = '/admin/queues';
  * Only active when BullMQ is the queue backend (Redis configured).
  *
  * Security:
- * - In production, requires BULL_BOARD_PASSWORD to be set (otherwise disabled).
- * - When credentials are configured, applies HTTP Basic Auth.
+ * - Disabled unless an explicit password is configured in any environment.
+ * - Register HTTP Basic Auth before the router.
  */
 @Module({})
 export class BullBoardModule implements OnModuleInit {
@@ -39,12 +39,11 @@ export class BullBoardModule implements OnModuleInit {
       return;
     }
 
-    const nodeEnv = this.config.get<string>('NODE_ENV');
     const password = this.config.get<string>('BULL_BOARD_PASSWORD');
     const user = this.config.get<string>('BULL_BOARD_USER') ?? 'admin';
 
-    if (nodeEnv === 'production' && !password) {
-      this.logger.warn('Bull Board disabled in production — set BULL_BOARD_PASSWORD to enable');
+    if (!password?.trim()) {
+      this.logger.warn('Bull Board disabled — set BULL_BOARD_PASSWORD to enable');
       return;
     }
 
@@ -58,29 +57,27 @@ export class BullBoardModule implements OnModuleInit {
 
     const httpAdapter = this.httpAdapterHost.httpAdapter;
 
-    if (password) {
-      const expected = Buffer.from(`${user}:${password}`);
+    const expected = Buffer.from(`${user}:${password}`);
 
-      httpAdapter.use(ADMIN_QUEUES_PATH, (req: Request, res: Response, next: NextFunction) => {
-        const header = req.headers.authorization ?? '';
+    httpAdapter.use(ADMIN_QUEUES_PATH, (req: Request, res: Response, next: NextFunction) => {
+      const header = req.headers.authorization ?? '';
 
-        if (!header.startsWith('Basic ')) {
-          res.setHeader('WWW-Authenticate', 'Basic realm="Bull Board"');
-          res.status(401).end('Unauthorized');
-          return;
-        }
+      if (!header.startsWith('Basic ')) {
+        res.setHeader('WWW-Authenticate', 'Basic realm="Bull Board"');
+        res.status(401).end('Unauthorized');
+        return;
+      }
 
-        const provided = Buffer.from(header.slice(6), 'base64');
+      const provided = Buffer.from(header.slice(6), 'base64');
 
-        if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) {
-          res.setHeader('WWW-Authenticate', 'Basic realm="Bull Board"');
-          res.status(401).end('Unauthorized');
-          return;
-        }
+      if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) {
+        res.setHeader('WWW-Authenticate', 'Basic realm="Bull Board"');
+        res.status(401).end('Unauthorized');
+        return;
+      }
 
-        next();
-      });
-    }
+      next();
+    });
 
     httpAdapter.use(ADMIN_QUEUES_PATH, serverAdapter.getRouter());
     this.logger.log(`Bull Board mounted at ${ADMIN_QUEUES_PATH}`);

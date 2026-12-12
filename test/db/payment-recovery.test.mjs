@@ -46,6 +46,9 @@ before(async () => {
     '20261204000004_order_placement_atomic.sql',
     '20261204000005_payment_recovery_upgrade.sql',
     '20261204000006_payment_cleanup_claims.sql',
+    '20261212000001_payment_mismatch_review.sql',
+    '20261212000002_inventory_reservations.sql',
+    '20261212000004_backend_readiness.sql',
   ]) {
     await db.exec(migration(name));
   }
@@ -100,6 +103,11 @@ beforeEach(async () => {
     values ($1,$2,$3,'Widget',2,1000,'USD',2000,'USD',2000,'USD')`,
     [ids.item, ids.order, ids.product]
   );
+  // This fixture simulates a trusted placement of two tracked units.
+  await db.query('insert into public.order_inventory_reservations values ($1,$2,2)', [
+    ids.order,
+    ids.product,
+  ]);
 });
 
 async function asRole(role, run) {
@@ -196,6 +204,29 @@ async function place(payload) {
   );
   return order;
 }
+
+test('only a compatible service role can pass the backend startup gate', async () => {
+  const check = async () =>
+    (await db.query('select public.backend_ready_20261212() as ready')).rows[0].ready;
+  assert.equal(await asRole('service_role', check), true);
+  for (const role of ['anon', 'authenticated']) {
+    await assert.rejects(asRole(role, check), (error) => error.code === '42501');
+  }
+  await db.exec('begin');
+  try {
+    await db.exec(
+      'revoke execute on function public.place_order_atomic_v2(jsonb,jsonb) from service_role'
+    );
+    assert.equal(await asRole('service_role', check), false);
+    await db.exec(
+      'grant execute on function public.place_order_atomic_v2(jsonb,jsonb) to service_role'
+    );
+    await db.exec('alter table public.orders disable trigger orders_guard_payment_review');
+    assert.equal(await asRole('service_role', check), false);
+  } finally {
+    await db.exec('rollback');
+  }
+});
 
 test('placement reserves stock, allocates one reference and returns the aggregate idempotently', async () => {
   const payload = await placementPayload();
@@ -396,61 +427,61 @@ test('historical failed Stripe summaries remain eligible when a retry later succ
 });
 
 test('installing recovery RPCs over legacy failed and paid summaries repairs both without data rewrites', async () => {
-  const {
-    rows: [{ definition }],
-  } = await db.query(
-    "select pg_get_functiondef('public.cancel_stale_order_safely(uuid,text,text,text)'::regprocedure) as definition"
-  );
-  // These RPCs do not exist on the pre-recovery branch. Preserve the business
-  // tables and populate states that its Stripe adapter and webhook could leave.
-  await db.exec(`
+  // Roll back the temporary downgrade, including all function bodies and grants.
+  await db.exec('begin');
+  try {
+    // These RPCs do not exist on the pre-recovery branch. Preserve the business
+    // tables and populate states that its Stripe adapter and webhook could leave.
+    await db.exec(`
     drop function public.reconcile_payment_outcome(uuid,text,text,text,text,jsonb,jsonb);
     drop function public.find_orders_needing_payment_reconciliation(integer,timestamptz,uuid);
     drop function public.cancel_stale_order_safely(uuid,text,text,text);
     update public.orders set payment=jsonb_set(payment,'{status}','"FAILED"');
   `);
-  const legacyPaid = randomUUID();
-  await db.query(
-    `insert into public.orders(id,store_id,user_id,reference_id,status,subtotal_amount,subtotal_currency,total_amount,total_currency,payment)
+    const legacyPaid = randomUUID();
+    await db.query(
+      `insert into public.orders(id,store_id,user_id,reference_id,status,subtotal_amount,subtotal_currency,total_amount,total_currency,payment)
     values ($1,$2,$3,'LEGACY-PAID','DELIVERED',2000,'USD',2000,'USD',$4)`,
-    [
-      legacyPaid,
-      ids.store,
-      ids.buyer,
-      JSON.stringify({
-        method: 'STRIPE',
-        provider: 'stripe',
-        providerPaymentId: 'pi_paid_legacy',
-        status: 'PAID',
-      }),
-    ]
-  );
-  await db.exec(migration('20261204000001_payment_recovery.sql'));
-  const eligible = await candidates();
-  assert.deepEqual(new Set(eligible.map((order) => order.id)), new Set([ids.order, legacyPaid]));
-  await reconcile(payment(), 'FAILED');
-  await asRole('service_role', () =>
-    db.query(
-      `select public.reconcile_payment_outcome($1,'DELIVERED','PAID','pi_paid_legacy','DELIVERED',$2::jsonb)`,
       [
         legacyPaid,
-        JSON.stringify(
-          payment({
-            order_id: legacyPaid,
-            provider_payment_id: 'pi_paid_legacy',
-            provider_event_id: 'reconciliation:pi_paid_legacy:PAID',
-          })
-        ),
+        ids.store,
+        ids.buyer,
+        JSON.stringify({
+          method: 'STRIPE',
+          provider: 'stripe',
+          providerPaymentId: 'pi_paid_legacy',
+          status: 'PAID',
+        }),
       ]
-    )
-  );
-  assert.deepEqual(await candidates(), []);
-  const {
-    rows: [repaired],
-  } = await db.query('select status from public.orders where id=$1', [legacyPaid]);
-  await db.exec(definition);
-  assert.equal(repaired.status, 'DELIVERED');
-  assert.equal((await state()).quantity, 8);
+    );
+    await db.exec(migration('20261204000001_payment_recovery.sql'));
+    const eligible = await candidates();
+    assert.deepEqual(new Set(eligible.map((order) => order.id)), new Set([ids.order, legacyPaid]));
+    await reconcile(payment(), 'FAILED');
+    await asRole('service_role', () =>
+      db.query(
+        `select public.reconcile_payment_outcome($1,'DELIVERED','PAID','pi_paid_legacy','DELIVERED',$2::jsonb)`,
+        [
+          legacyPaid,
+          JSON.stringify(
+            payment({
+              order_id: legacyPaid,
+              provider_payment_id: 'pi_paid_legacy',
+              provider_event_id: 'reconciliation:pi_paid_legacy:PAID',
+            })
+          ),
+        ]
+      )
+    );
+    assert.deepEqual(await candidates(), []);
+    const {
+      rows: [repaired],
+    } = await db.query('select status from public.orders where id=$1', [legacyPaid]);
+    assert.equal(repaired.status, 'DELIVERED');
+    assert.equal((await state()).quantity, 8);
+  } finally {
+    await db.exec('rollback');
+  }
 });
 
 test('healthy paid orders cannot starve a newer pending order behind the SQL batch limit', async () => {
@@ -574,6 +605,9 @@ test('stale cursor crosses retained rows and cancelled pages at JavaScript times
   );
   await db.exec(
     "insert into public.orders_without_payment_setup select id from public.orders where payment->>'method'='CASH'"
+  );
+  await db.exec(
+    'insert into public.order_inventory_reservations select order_id,product_id,quantity from public.order_items'
   );
   let after;
   const visited = [];
@@ -708,6 +742,10 @@ test('anon and authenticated callers cannot claim notifications or invoke recove
         `select public.claim_notification_delivery_v2('email.low-stock-alert','key')`,
         `select public.cancel_stale_order_safely('${ids.order}','PLACED','PENDING','pi_test')`,
         `select public.cancel_order_and_release_inventory('{}','[]','PLACED')`,
+        `select public.cancel_stale_order_safely_v2('${ids.order}','PLACED','PENDING','pi_test')`,
+        `select public.has_verified_inventory_reservation('${ids.order}')`,
+        `select * from public.order_inventory_reservations`,
+        `insert into public.order_inventory_reservations values ('${ids.order}','${ids.product}',0)`,
         `select public.reconcile_payment_outcome('${ids.order}','PLACED','PENDING','pi_test','CONFIRMED','{}')`,
         `select public.find_orders_needing_payment_reconciliation(100)`,
         `select public.find_orders_needing_payment_reconciliation(100,null::timestamptz,null::uuid)`,
@@ -817,4 +855,167 @@ test('cash-labeled checkout timeout and replay of legacy metadata cannot authori
     await assert.rejects(cancel('PENDING', null), (e) => e.code === '40001');
     assert.equal((await state()).quantity, 8);
   }
+});
+
+test('an underpayment must not settle the full order during reconciliation', async () => {
+  // A succeeded intent for USD 15.00 against a USD 20.00 order. The mismatch
+  // path records the observation without changing the order lifecycle status.
+  await reconcile(payment({ amount: '1500' }), 'PENDING', 'PLACED');
+  const { order } = await state();
+  assert.equal(order.status, 'PLACED');
+  assert.notEqual(order.payment.status, 'PAID');
+});
+
+test('expiry must not restore units that placement never reserved', async () => {
+  await db.exec(`update public.products set inventory='{"trackQuantity":false,"quantity":8}'`);
+  const payload = await placementPayload();
+  payload.order.metadata.paymentSetup = 'not_started';
+  payload.order.payment.method = 'CASH';
+  const placed = await place(payload);
+  assert.equal(placed.order_items[0].quantity, 2);
+  assert.equal((await state()).quantity, 8);
+
+  // The vendor starts tracking inventory before the next cleanup run.
+  await db.exec(`update public.products set inventory='{"trackQuantity":true,"quantity":8}'`);
+  await asRole('service_role', () =>
+    db.query("select public.cancel_stale_order_safely($1,'PLACED','PENDING',null)", [placed.id])
+  );
+  assert.equal((await state()).quantity, 8);
+});
+
+test('mixed carts restore only debited units across tracking changes and duplicate lines', async () => {
+  const alternateProduct = randomUUID();
+  await db.query(
+    `insert into public.products(id,store_id,name,slug,price_amount,price_currency,inventory)
+    values ($1,$2,'Other','other',1000,'USD','{"trackQuantity":false,"quantity":17}')`,
+    [alternateProduct, ids.store]
+  );
+  const payload = await placementPayload();
+  payload.order.metadata.paymentSetup = 'not_started';
+  payload.items.push(
+    { ...payload.items[0], id: randomUUID(), quantity: 1 },
+    { ...payload.items[0], id: randomUUID(), product_id: alternateProduct, quantity: 4 }
+  );
+  const placed = await place(payload);
+  assert.equal((await state()).quantity, 5);
+  await db.exec(
+    "update public.products set inventory=jsonb_set(inventory,'{trackQuantity}',to_jsonb(not (inventory->>'trackQuantity')::boolean))"
+  );
+  await place(payload);
+  const expire = () =>
+    asRole('service_role', () =>
+      db.query(
+        "select public.cancel_stale_order_safely_v2($1,'PLACED','PENDING',null) as released",
+        [placed.id]
+      )
+    );
+  assert.equal((await expire()).rows[0].released, 3);
+  await assert.rejects(expire(), (e) => e.code === '40001');
+  assert.equal((await state()).quantity, 8);
+  assert.deepEqual(
+    (await db.query('select inventory from public.products where id=$1', [alternateProduct]))
+      .rows[0].inventory,
+    { trackQuantity: true, quantity: 17 }
+  );
+});
+
+test('replaying a historical order cannot fabricate a reservation for cleanup', async () => {
+  await db.exec('delete from public.order_inventory_reservations');
+  const payload = await placementPayload();
+  payload.order.id = ids.order;
+  await place(payload);
+  assert.equal(
+    (
+      await db.query(
+        "select public.claim_stale_payment_cancellation($1,'PENDING','pi_test') as acquired",
+        [ids.order]
+      )
+    ).rows[0].acquired,
+    false
+  );
+  await assert.rejects(cancel(), /Unverified inventory reservation/);
+  assert.equal((await state()).order.status, 'PLACED');
+  assert.equal((await state()).quantity, 8);
+});
+
+test('review retains the observed receipt and inventory, rejects stale writes and resolves only on an exact match', async () => {
+  const short = payment({
+    amount: '1500',
+    status: 'REVIEW_REQUIRED',
+    provider_event_id: 'evt_short',
+  });
+  await reconcile(short, 'PENDING', 'PLACED');
+  assert.equal((await state()).order.payment.status, 'REVIEW_REQUIRED');
+  assert.equal((await candidates())[0].id, ids.order);
+  const receipt = (await db.query('select status,amount,currency from public.payments')).rows[0];
+  assert.deepEqual(receipt, { status: 'REVIEW_REQUIRED', amount: 1500, currency: 'USD' });
+  await reconcile({ ...short, id: randomUUID() }, 'REVIEW_REQUIRED', 'PLACED');
+  assert.equal((await state()).order.notes.length, 2);
+  assert.equal((await state()).count, 1);
+  await assert.rejects(cancel('REVIEW_REQUIRED'), (e) => e.code === '40001');
+  assert.equal((await state()).quantity, 8);
+  await assert.rejects(
+    db.exec("update public.orders set status='CONFIRMED'"),
+    /Payment review required/
+  );
+  await assert.rejects(
+    db.exec(`update public.orders set payment=jsonb_set(payment,'{status}','"PAID"')`),
+    /Payment review required/
+  );
+  await assert.rejects(
+    reconcile(payment({ status: 'PENDING' }), 'REVIEW_REQUIRED', 'PLACED'),
+    (e) => e.code === '40001'
+  );
+  await assert.rejects(reconcile(payment({ amount: '1500' }), 'REVIEW_REQUIRED'), /does not match/);
+  await assert.rejects(
+    reconcile(payment({ provider_event_id: 'evt_short' }), 'REVIEW_REQUIRED'),
+    /conflicts with existing receipt/
+  );
+  await assert.rejects(
+    db.exec(`update public.orders set fulfillment='{"trackingNumber":"shipped"}'`),
+    /Payment review required/
+  );
+  await reconcile(payment({ provider_event_id: 'evt_full' }), 'REVIEW_REQUIRED');
+  await reconcile({ ...short, id: randomUUID() }, 'PAID', 'CONFIRMED', 'CONFIRMED');
+  assert.equal((await state()).order.status, 'CONFIRMED');
+  assert.equal((await state()).order.payment.status, 'PAID');
+  assert.equal((await state()).count, 2);
+  assert.deepEqual(await candidates(), []);
+});
+
+test('a currency mismatch also freezes an already-confirmed order until settled', async () => {
+  await db.exec("update public.orders set status='CONFIRMED'");
+  await reconcile(payment({ currency: 'CAD' }), 'PENDING', 'CONFIRMED', 'CONFIRMED');
+  assert.equal((await state()).order.payment.status, 'REVIEW_REQUIRED');
+  await assert.rejects(
+    db.exec("update public.orders set status='PROCESSING'"),
+    /Payment review required/
+  );
+  await reconcile(payment(), 'REVIEW_REQUIRED', 'CONFIRMED', 'CONFIRMED');
+  await db.exec("update public.orders set status='PROCESSING'");
+  assert.equal((await state()).order.payment.status, 'PAID');
+});
+
+test('only a verified webhook may recover an unattached checkout receipt', async () => {
+  await db.exec(
+    `update public.orders set payment=payment-'provider'-'providerPaymentId', metadata='{"paymentSetup":"started"}'`
+  );
+  const attach = (receipt) =>
+    asRole('service_role', () =>
+      db.query(
+        "select public.reconcile_payment_outcome($1,'PLACED','PENDING',null,'PLACED',$2::jsonb)",
+        [ids.order, JSON.stringify(receipt)]
+      )
+    );
+  const short = payment({
+    amount: '1500',
+    status: 'REVIEW_REQUIRED',
+    provider_event_id: 'evt_timeout',
+  });
+  await assert.rejects(attach(short), /Unknown payment intent/);
+  await attach({ ...short, metadata: { source: 'payment-webhook' } });
+  assert.equal((await state()).order.payment.providerPaymentId, 'pi_test');
+  assert.equal((await state()).order.payment.status, 'REVIEW_REQUIRED');
+  await reconcile(payment(), 'REVIEW_REQUIRED');
+  assert.equal((await state()).order.payment.status, 'PAID');
 });

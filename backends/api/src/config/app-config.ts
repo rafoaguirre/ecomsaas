@@ -47,7 +47,7 @@ export interface AppConfig {
   /** Bull Board admin username. @default 'admin' */
   readonly BULL_BOARD_USER?: string;
 
-  /** Bull Board admin password. Required in production to enable Bull Board. */
+  /** Bull Board admin password. Without one the dashboard stays disabled. */
   readonly BULL_BOARD_PASSWORD?: string;
 
   /** Resend API key. Optional — falls back to console email sender. */

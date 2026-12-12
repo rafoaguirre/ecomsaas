@@ -1,16 +1,11 @@
-import {
-  OrderStatus,
-  PaymentStatus,
-  type CurrencyCode,
-  type OrderModel,
-  type Payment,
-} from '@ecomsaas/domain';
+import { OrderStatus, PaymentStatus, type CurrencyCode, type Payment } from '@ecomsaas/domain';
 import type {
   IdGenerator,
   PaymentReconciliationGateway,
   PaymentReconciliationStore,
   ReconciledPaymentStatus,
 } from '../../ports';
+import { preparePaymentReceipt } from './paymentReceipt';
 
 export interface ProcessPaymentReconciliationInput {
   readonly triggeredAt: string;
@@ -63,60 +58,40 @@ export class ProcessPaymentReconciliation {
 
           const payment = await this.gateway.lookupPaymentStatus(providerPaymentId);
 
+          if (payment.providerPaymentId !== providerPaymentId) {
+            throw new Error('Provider returned an unrelated payment intent');
+          }
+          if (
+            [PaymentStatus.ReviewRequired, PaymentStatus.Paid].includes(order.payment.status) &&
+            payment.state !== 'paid'
+          ) {
+            ordersSkipped += 1;
+            continue;
+          }
+
           switch (payment.state) {
             case 'paid': {
-              if (!hasMatchingPaymentAmount(order, payment)) {
-                const flaggedOrder = order
-                  .updatePayment({
-                    status: PaymentStatus.Paid,
-                    providerPaymentId: payment.providerPaymentId,
-                  })
-                  .addNote({
-                    id: this.idGenerator.generate('note'),
-                    targetId: order.id,
-                    target: 'notification',
-                    note: buildAmountMismatchNote(order, payment, input.triggeredAt),
-                    createdAt: triggeredAt,
-                  });
-
-                const outcome = await this.store.savePaymentOutcome(
-                  flaggedOrder,
-                  order,
-                  this.createPaymentRecord(order, payment, triggeredAt, PaymentStatus.Paid)
-                );
-                if (outcome === 'conflict') {
-                  ordersSkipped += 1;
-                  continue;
-                }
-
-                ordersFlagged += 1;
-                break;
-              }
-
-              const updatedOrder =
-                order.status === OrderStatus.Placed
-                  ? order
-                      .updatePayment({
-                        status: PaymentStatus.Paid,
-                        providerPaymentId: payment.providerPaymentId,
-                      })
-                      .confirm()
-                  : order.updatePayment({
-                      status: PaymentStatus.Paid,
-                      providerPaymentId: payment.providerPaymentId,
-                    });
-
-              const outcome = await this.store.savePaymentOutcome(
-                updatedOrder,
+              const receipt = preparePaymentReceipt(
                 order,
-                this.createPaymentRecord(order, payment, triggeredAt, PaymentStatus.Paid)
+                {
+                  provider: order.payment.provider ?? 'stripe',
+                  providerPaymentId,
+                  amount: payment.amount,
+                  currency: payment.currency,
+                },
+                triggeredAt,
+                this.idGenerator
+              );
+              const outcome = await this.store.savePaymentOutcome(
+                receipt.updatedOrder,
+                order,
+                receipt.payment
               );
               if (outcome === 'conflict') {
                 ordersSkipped += 1;
-                continue;
-              }
-
-              if (order.status === OrderStatus.Placed) {
+              } else if (receipt.payment.status === PaymentStatus.ReviewRequired) {
+                ordersFlagged += 1;
+              } else if (order.status === OrderStatus.Placed) {
                 ordersConfirmed += 1;
               } else {
                 paymentStatusesUpdated += 1;
@@ -272,33 +247,6 @@ export class ProcessPaymentReconciliation {
       updatedAt: now,
     };
   }
-}
-
-function hasMatchingPaymentAmount(order: OrderModel, payment: ReconciledPaymentStatus): boolean {
-  if (payment.amount === undefined || !payment.currency) {
-    return false;
-  }
-
-  return (
-    BigInt(payment.amount) === order.total.amount &&
-    payment.currency.toUpperCase() === order.total.currency
-  );
-}
-
-function buildAmountMismatchNote(
-  order: OrderModel,
-  payment: ReconciledPaymentStatus,
-  triggeredAt: string
-): string {
-  const receivedAmount = payment.amount !== undefined ? payment.amount.toString() : 'unknown';
-  const receivedCurrency = payment.currency?.toUpperCase() ?? 'unknown';
-
-  return (
-    `Payment reconciliation detected provider status ${payment.rawStatus} ` +
-    `for ${payment.providerPaymentId} at ${triggeredAt}, but the paid amount did not match the order total. ` +
-    `Expected ${order.total.amount} ${order.total.currency}, received ${receivedAmount} ${receivedCurrency}. ` +
-    'Manual review required.'
-  );
 }
 
 function buildManualReviewNote(payment: ReconciledPaymentStatus, triggeredAt: string): string {

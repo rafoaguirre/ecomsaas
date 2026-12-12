@@ -31,13 +31,22 @@ done
 docker exec -e REDISCLI_AUTH=smoke-fixture "$redis" redis-cli ping >/dev/null
 
 if [ "$service" = api ]; then
+  # Only the release readiness RPC is available. /health must still report
+  # degraded database access because this fixture has no application tables.
+  docker run -d --name "$probe" --network "$network" --entrypoint node "$image" -e '
+    require("node:http").createServer((req, res) => {
+      const ok = req.method === "POST" && req.url === "/rest/v1/rpc/backend_ready_20261212";
+      res.writeHead(ok ? 200 : 403, { "content-type": "application/json" });
+      res.end(ok ? "true" : "{}");
+    }).listen(54321, "0.0.0.0");
+  ' >/dev/null
   printf 'CORS_ORIGIN=https://base.example\n' > "$fixtures/.env"
   printf 'CORS_ORIGIN=https://local.example\n' > "$fixtures/.env.local"
   docker run -d --name "$name" --network "$network" \
     --mount "type=bind,src=$fixtures/.env,dst=/app/backends/api/.env,readonly" \
     --mount "type=bind,src=$fixtures/.env.local,dst=/app/backends/api/.env.local,readonly" \
     -e SECRETS_PROVIDER=env -e REDIS_HOST="$redis" -e REDIS_PORT=6379 -e REDIS_PASSWORD=smoke-fixture \
-    -e SUPABASE_URL=http://127.0.0.1:54321 -e SUPABASE_ANON_KEY=smoke-fixture \
+    -e SUPABASE_URL="http://$probe:54321" -e SUPABASE_ANON_KEY=smoke-fixture \
     -e SUPABASE_SERVICE_ROLE_KEY=smoke-fixture -e SUPABASE_JWT_SECRET=smoke-fixture \
     -e STRIPE_SECRET_KEY=sk_test_smoke_fixture -e STRIPE_WEBHOOK_SECRET=smoke-fixture \
     "$image" >/dev/null

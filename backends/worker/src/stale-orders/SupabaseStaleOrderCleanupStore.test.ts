@@ -42,7 +42,10 @@ function createOrder(): OrderModel {
   });
 }
 
-function createSupabaseMock(rpcResult: { error: { code?: string; message: string } | null }) {
+function createSupabaseMock(rpcResult: {
+  data?: number | null;
+  error: { code?: string; message: string } | null;
+}) {
   return {
     rpc: vi.fn().mockResolvedValue(rpcResult),
   };
@@ -73,13 +76,36 @@ describe('SupabaseStaleOrderCleanupStore', () => {
       'Invalid stale-order page result'
     );
   });
+  it('returns the committed inventory count from the versioned RPC, including zero', async () => {
+    const supabase = createSupabaseMock({ data: 0, error: null });
+    const store = new SupabaseStaleOrderCleanupStore(supabase as never);
+    await expect(store.cancelOrder(createOrder(), createOrder())).resolves.toEqual({
+      status: 'cancelled',
+      unitsReleased: 0,
+    });
+    expect(supabase.rpc).toHaveBeenCalledWith(
+      'cancel_stale_order_safely_v2',
+      expect.objectContaining({ p_order_id: 'order-1' })
+    );
+  });
+
+  it('rejects a missing inventory count', async () => {
+    const supabase = createSupabaseMock({ data: null, error: null });
+    const store = new SupabaseStaleOrderCleanupStore(supabase as never);
+    await expect(store.cancelOrder(createOrder(), createOrder())).rejects.toThrow(
+      'Invalid released inventory count'
+    );
+  });
+
   it('returns conflict when optimistic concurrency rejects the cancellation', async () => {
     const supabase = createSupabaseMock({
       error: { code: '40001', message: 'Optimistic concurrency conflict' },
     });
     const store = new SupabaseStaleOrderCleanupStore(supabase as never);
 
-    await expect(store.cancelOrder(createOrder(), createOrder())).resolves.toBe('conflict');
+    await expect(store.cancelOrder(createOrder(), createOrder())).resolves.toEqual({
+      status: 'conflict',
+    });
   });
 
   it('throws when cancellation fails for another reason', async () => {

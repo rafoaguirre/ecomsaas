@@ -99,34 +99,17 @@ describe('CheckoutService', () => {
         payment: { method: PaymentMethod.Stripe, status: PaymentStatus.Paid },
       } as any)
     );
-    vi.mocked(paymentRepository.record).mockResolvedValue(
-      ok({
-        id: 'payment-1',
-        orderId: 'order-2',
-        storeId: 'store-1',
-      } as any)
-    );
-
     await service.handleWebhookEvent(new Uint8Array([4, 5, 6]), 'signature');
 
     expect(confirmOrder.execute).toHaveBeenCalledWith({
       orderId: 'order-2',
+      provider: 'stripe',
+      providerEventId: 'evt_fresh',
       paymentIntentId: 'pi_fresh',
       amount: 2599,
       currency: 'usd',
     });
-    expect(paymentRepository.record).toHaveBeenCalledWith(
-      expect.objectContaining({
-        orderId: 'order-2',
-        storeId: 'store-1',
-        provider: 'stripe',
-        providerPaymentId: 'pi_fresh',
-        providerEventId: 'evt_fresh',
-        method: PaymentMethod.Stripe,
-        status: PaymentStatus.Paid,
-        amount: { amount: BigInt(2599), currency: 'USD' },
-      })
-    );
+    expect(paymentRepository.record).not.toHaveBeenCalled();
     expect(webhookEventLog.record).toHaveBeenCalledWith('stripe', 'evt_fresh', 'PaymentConfirmed');
   });
 
@@ -150,17 +133,24 @@ describe('CheckoutService', () => {
         total: { amount: 2000n, currency: 'USD' },
         payment: { method: PaymentMethod.Stripe, status: PaymentStatus.Paid },
       } as any;
-      vi.mocked(confirmOrder.execute).mockResolvedValue(ok(order));
-      vi.mocked(orderRepository.findById).mockResolvedValue(ok(order));
-      vi.mocked(paymentRepository.record)
-        .mockResolvedValueOnce(err(new Error('ledger unavailable')))
-        .mockResolvedValueOnce(ok({} as any));
+      if (kind === 'PaymentConfirmed') {
+        vi.mocked(confirmOrder.execute)
+          .mockRejectedValueOnce(new Error('ledger unavailable'))
+          .mockResolvedValueOnce(ok(order));
+      } else {
+        vi.mocked(orderRepository.findById).mockResolvedValue(ok(order));
+        vi.mocked(paymentRepository.record)
+          .mockResolvedValueOnce(err(new Error('ledger unavailable')))
+          .mockResolvedValueOnce(ok({} as any));
+      }
       await expect(service.handleWebhookEvent(new Uint8Array(), 'signature')).rejects.toThrow(
         'ledger unavailable'
       );
       expect(webhookEventLog.record).not.toHaveBeenCalled();
       await service.handleWebhookEvent(new Uint8Array(), 'signature');
-      expect(paymentRepository.record).toHaveBeenCalledTimes(2);
+      expect(
+        kind === 'PaymentConfirmed' ? confirmOrder.execute : paymentRepository.record
+      ).toHaveBeenCalledTimes(2);
       expect(webhookEventLog.record).toHaveBeenCalledExactlyOnceWith('stripe', 'evt_retry', kind);
     }
   );

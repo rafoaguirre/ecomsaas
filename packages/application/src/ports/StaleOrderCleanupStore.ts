@@ -8,7 +8,9 @@ export interface FindStaleOrdersInput {
 /** Each page has at most this many orders, sorted by millisecond timestamp and ID. */
 export const STALE_ORDER_BATCH_SIZE = 100;
 
-export type StaleOrderCancellationOutcome = 'cancelled' | 'conflict';
+export type StaleOrderCancellationOutcome =
+  | { readonly status: 'cancelled'; readonly unitsReleased: number }
+  | { readonly status: 'conflict' };
 
 /**
  * Focused port for the worker-driven stale-order cleanup flow.

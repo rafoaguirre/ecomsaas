@@ -8,6 +8,7 @@ interface StripePaymentIntent {
   id: string;
   status: string;
   amount: number;
+  amount_received: number;
   currency: string;
   last_payment_error?: {
     message?: string | null;
@@ -32,7 +33,8 @@ export class StripePaymentReconciliationGateway
     return {
       providerPaymentId: paymentIntent.id,
       rawStatus: paymentIntent.status,
-      amount: paymentIntent.amount,
+      amount:
+        paymentIntent.status === 'succeeded' ? paymentIntent.amount_received : paymentIntent.amount,
       currency: paymentIntent.currency,
       failureReason: paymentIntent.last_payment_error?.message ?? undefined,
       state: mapStripePaymentState(paymentIntent.status),

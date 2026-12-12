@@ -109,13 +109,13 @@ export class ProcessStaleOrderCleanup {
           const cancelledOrder = order.cancel().updatePayment({ status: PaymentStatus.Cancelled });
           const outcome = await this.orderStore.cancelOrder(cancelledOrder, order);
 
-          if (outcome === 'conflict') {
+          if (outcome.status === 'conflict') {
             ordersSkipped += 1;
             continue;
           }
 
           ordersCancelled += 1;
-          unitsReleased += order.items.reduce((sum, item) => sum + item.quantity, 0);
+          unitsReleased += outcome.unitsReleased;
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           failures.push(new Error(`Order ${order.id}: ${message}`, { cause: error }));

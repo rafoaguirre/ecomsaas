@@ -162,7 +162,34 @@ test('recorded earlier payment and JSON-notification migrations upgrade through 
     assert.ok((await candidates()).includes(ids.failed));
 
     assert.equal(await applyPending(db, '20261204000006_payment_cleanup_claims.sql'), true);
+    // The old RPC stored a successful but short receipt as a settled order.
+    await db.query(
+      `update public.orders set payment=jsonb_set(payment,'{status}','"PAID"') where id=$1`,
+      [ids.failed]
+    );
+    await db.query(
+      `insert into public.payments(order_id,store_id,provider,provider_payment_id,provider_event_id,method,status,amount,currency)
+      values ($1,$2,'stripe','pi_failed','reconciliation:pi_failed:PAID','STRIPE','PAID',1500,'USD')`,
+      [ids.failed, ids.store]
+    );
+    assert.ok(!(await candidates()).includes(ids.failed));
+    assert.equal(await applyPending(db, '20261212000001_payment_mismatch_review.sql'), true);
+    assert.equal(await applyPending(db, '20261212000002_inventory_reservations.sql'), true);
+    assert.equal(await applyPending(db, '20261212000004_backend_readiness.sql'), true);
     await db.exec('set role service_role');
+    assert.equal(
+      (await db.query('select public.backend_ready_20261212() as ready')).rows[0].ready,
+      true
+    );
+    assert.ok((await candidates()).includes(ids.failed));
+    assert.equal(
+      (
+        await db.query("select payment->>'status' as status from public.orders where id=$1", [
+          ids.failed,
+        ])
+      ).rows[0].status,
+      'REVIEW_REQUIRED'
+    );
     const paid = {
       id: randomUUID(),
       order_id: ids.failed,
@@ -177,9 +204,36 @@ test('recorded earlier payment and JSON-notification migrations upgrade through 
       metadata: {},
     };
     await db.query(
-      "select public.reconcile_payment_outcome($1,'PLACED','FAILED','pi_failed','CONFIRMED',$2)",
+      "select public.reconcile_payment_outcome($1,'PLACED','REVIEW_REQUIRED','pi_failed','CONFIRMED',$2)",
       [ids.failed, JSON.stringify(paid)]
     );
+    // Legacy line quantities alone cannot certify that placement debited stock.
+    const claimProcessing = async () =>
+      (
+        await db.query(
+          "select public.claim_stale_payment_cancellation($1,'PROCESSING','pi_processing') as acquired",
+          [ids.processing]
+        )
+      ).rows[0].acquired;
+    assert.equal(await claimProcessing(), false);
+    await assert.rejects(
+      db.query(
+        "select public.cancel_stale_order_safely($1,'PLACED','PROCESSING','pi_processing')",
+        [ids.processing]
+      ),
+      /Unverified inventory reservation/
+    );
+    assert.equal(
+      (await db.query('select inventory from public.products where id=$1', [ids.product])).rows[0]
+        .inventory.quantity,
+      8
+    );
+    // An operator verified the original debit outside the old order snapshot.
+    await db.query('insert into public.order_inventory_reservations values ($1,$2,2)', [
+      ids.processing,
+      ids.product,
+    ]);
+    assert.equal(await claimProcessing(), true);
     await db.query(
       "select public.cancel_stale_order_safely($1,'PLACED','PROCESSING','pi_processing')",
       [ids.processing]
@@ -216,7 +270,7 @@ test('recorded earlier payment and JSON-notification migrations upgrade through 
     assert.equal(
       (await db.query('select count(*) from public.payments where order_id=$1', [ids.failed]))
         .rows[0].count,
-      1
+      2
     );
     await db.exec('reset role');
     for (const role of ['anon', 'authenticated']) {
