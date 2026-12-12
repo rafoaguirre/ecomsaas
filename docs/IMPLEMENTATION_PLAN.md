@@ -19,7 +19,7 @@ Actual API and worker images have been started and exercised, including HTTP
 startup, Redis-backed consumption, restart, and duplicate-delivery paths using
 synthetic external-service credentials. Terraform validation and PostgreSQL
 upgrade/rollback compatibility regressions also passed. Apply the pending
-migrations through `20261212000004` before the updated backend images, with producers paused
+migrations through `20261213000001` before the updated backend images, with producers paused
 and consumers drained as described in the [upgrade runbook](../infra/terraform/README.md#backend-upgrade-and-rollback).
 Live GCP IAM, domain ownership, certificate activation, provider integrations,
 and capacity remain environment validation work. Local image checks do not
@@ -55,7 +55,7 @@ external-service limits are defined in the [deployment guide](../infra/terraform
 - [ ] Pass GitHub PR checks for the release candidate and record the exact schema version, immutable API/worker images where applicable, and queue/runtime configuration.
 - [ ] Rehearse backup/restore and a supported rollback in a disposable environment. Retain the additive recovery schema; earlier unversioned JSON notification clients require patched v2 images.
 - [ ] Apply and smoke one chosen low-cost environment, including profile-specific scheduled execution, payment/webhook processing in test mode, notification delivery, and external-service configuration.
-- [ ] Wire production order placement and status transitions to email publication, test retry and deduplication, and verify delivery from a real order event. Current image smokes inject jobs directly.
+- [ ] Verify a real test order and status change deliver through the transactional outbox, including retries and deduplication. The relay and local regressions are in place.
 - [ ] Run one browser journey from customer checkout through vendor fulfillment and order tracking, and record the known limitations.
 - [ ] Verify the selected environment's identity, secrets, health, and DNS/TLS configuration where used; record cost assumptions and external frontend hosting.
 - [ ] Publish a reproducible demo script and release evidence alongside the runbook.
@@ -71,27 +71,15 @@ An untested scale deployment is described as a reference, without capacity claim
 
 ### M2 — Durable, resumable checkout
 
-**Status:** Planned. The current happy path creates an order and PaymentIntent per store.
+**Status** In progress. An attempt identifies one buyer, store and basket. Each store is paid independently.
 
-**Problem:** `clients/storefront/src/app/checkout/page.tsx` creates sessions
-sequentially and retains session/payment progress only in React state. A later-store
-failure or reload can lose access to earlier results. A retry starts new placements.
-`StripePaymentGateway` currently creates intents without an explicit stable
-idempotency key. Backend recovery reduces damage but does not provide a resumable
-customer checkout.
+- [x] Reuse a persisted browser attempt on retry. Derive a buyer- and store-scoped order ID, check the purchase fingerprint and recover the attached provider intent.
+- [x] Use stable provider keys, atomic intent and ledger attachment, and authenticated payment verification before removing paid quantities from the cart.
+- [x] Move checkout and normalized webhook handling into application use cases. Batch product reads and share checkout response types.
+- [ ] Support recovery after loss of browser storage. Define self-service handling for edited shipping inputs and expired or ambiguous attempts. These require review today.
+- [ ] Exercise concurrent tabs, later-store failure, interrupted redirects, provider timeout, delayed or replayed webhooks and cross-user isolation in the deployed browser flow.
 
-- [ ] Define a persisted, user-scoped checkout attempt with per-store orders, provider intent IDs, immutable purchase inputs, and explicit pending/paid/failed outcomes.
-- [ ] Make duplicate submissions and retries return the same logical attempt and per-store results. Define how cart edits create a new attempt and how expired attempts are resolved.
-- [ ] Use stable provider idempotency keys per logical payment operation and reuse existing intents when resuming; retain durable application state beyond provider key retention.
-- [ ] Restore checkout after refresh, partial store creation, partial payment, and redirect-based payment. Confirm paid state from the backend/webhook flow before presenting completion.
-- [ ] Move checkout/payment orchestration into framework-independent application use cases with focused ports, leaving NestJS responsible for HTTP, authentication, and composition.
-- [ ] Reuse the shared checkout response contract and explicitly validate provider-specific data at the frontend boundary.
-- [ ] Batch distinct product reads and replace full aggregate saves for provider attachment with a narrow conditional persistence operation, preserving inventory and concurrency guarantees.
-- [ ] Add browser and database/API regressions for duplicate/concurrent requests, later-store failure, refresh after partial payment, ambiguous provider timeout, delayed/replayed webhooks, and cross-user attempt access.
-
-**Exit criteria:** A customer can safely retry or resume the same purchase without
-additional logical orders or payments, and previously paid stores remain paid.
-Inventory and order/payment state stay correct through the documented failure cases.
+**Exit criteria** A retry of the same purchase preserves paid stores and creates no extra reservations, orders or payments across the supported failure cases.
 
 ### M3 — Operational visibility and measured performance
 
@@ -114,7 +102,7 @@ instrumentation only when it answers an operational question.
 **Status:** Planned. Commerce polish precedes the first assistant slice.
 
 - [ ] Finish one product-image upload/display journey using the existing storage adapter and verify it in the selected environment.
-- [ ] Make dashboard revenue currency-aware and define its status/date semantics; use a clear query/service boundary for shared business metrics.
+- [ ] Add date filters and trends to the store-scoped, currency-aware paid totals.
 - [ ] Demonstrate customer order progress, vendor fulfillment, and useful loading/error/empty states on supported screen sizes.
 - [ ] Ship a vendor-scoped, read-only assistant for a small set of store/catalog/order questions, using existing application/API boundaries and auditable tool execution.
 - [ ] Decide whether a separate MCP service is justified by a concrete client/protocol requirement before creating another deployable backend.
@@ -605,7 +593,7 @@ header provider. The wrappers contain application-specific authentication wiring
 
 **Deliverables:**
 
-- [x] Live product/order counts and revenue query — basic cards implemented; currency-aware revenue semantics remain M4 work
+- [x] Live product/order counts and ledger-backed paid totals grouped by currency
 - [ ] Recent orders widget on dashboard _(order listing/detail pages exist separately)_
 - [x] Quick actions (add product, etc.)
 - [x] Store status indicator
@@ -906,14 +894,14 @@ not persist the checkout sessions or per-store payment progress, which is M2 wor
 
 **Goal:** Add email sending capability. Define port, implement adapter, create templates, wire to order events.
 
-**Status:** Consumers and adapters implemented. Production event publication and delivery proof remain open.
+**Status** Order publishing, consumers and adapters implemented. Deployment delivery proof remains open.
 
 **Deliverables:**
 
 - [x] `EmailSender` interface in `packages/application/src/ports/`
 - [x] Production adapter (Resend) + dev adapter (ConsoleEmailSender)
 - [x] HTML email templates: order confirmation, status update, base layout
-- [ ] Enqueue email jobs from API use cases (order placed, status changed)
+- [x] Publish order placement and status changes through the outbox and API relay
 - [x] Shared API/worker email handlers with versioned notification lease claims and token-fenced completion
 - [x] Durable cross-instance idempotency store for order emails and operational notifications
 
@@ -1153,14 +1141,14 @@ and completed background automation.
 
 **Epic Definition:**
 
-- **Problem:** Current dashboard queries live counts and basic revenue but lacks currency-correct aggregation, date ranges, trends, and actionable operational context.
+- **Problem** The dashboard reports all-time counts and paid totals by currency. Date ranges, trends and actionable operational context remain open.
 - **Primary User:** Vendor
 - **Outcome:** Vendors can see store health, sales performance, and operational issues from one screen.
 
 **Deliverables:**
 
 - [x] Basic live product/order counts and revenue query
-- [ ] Currency-correct revenue aggregation and defined reporting semantics (M4)
+- [x] Group paid totals by currency and exclude cancelled and fully or partially refunded orders
 - [ ] Average order value, top products, and low-stock risk metrics (later analytics scope)
 - [ ] Date-range filters and previous-period comparison
 - [ ] Dashboard cards plus at least two chart views
