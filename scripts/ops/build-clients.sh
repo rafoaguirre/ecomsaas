@@ -138,7 +138,8 @@ for client in storefront vendor; do
         for (const path of ["/auth/confirm", "/auth/callback"]) {
           const result = await fetch(base + path, { redirect: "manual", signal: AbortSignal.timeout(3000) });
           const location = new URL(result.headers.get("location"));
-          if (result.status !== 307 || location.origin !== site || location.pathname !== "/login") {
+          if (result.status !== 303 || location.origin !== site || location.pathname !== "/email-error" ||
+              location.searchParams.get("flow") !== (path === "/auth/confirm" ? "recovery" : "signup")) {
             throw new Error("Wrong public auth redirect");
           }
         }

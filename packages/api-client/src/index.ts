@@ -1,3 +1,4 @@
+export { createEmailAuth, emailSite, loginDestination, type EmailState } from './email-auth';
 export { authRedirect } from './auth-redirect';
 export { ApiError } from './api-error';
 export {

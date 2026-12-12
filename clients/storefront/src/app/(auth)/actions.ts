@@ -1,95 +1,44 @@
 'use server';
-
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import type { EmailState } from '@ecomsaas/api-client';
+import { emailAuth } from '@/lib/email-auth';
 import { createClient } from '@/lib/supabase/server';
 
-export type ActionState = { error: string } | null;
-
-export async function login(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const supabase = await createClient();
-
-  const { error } = await supabase.auth.signInWithPassword({
-    email: formData.get('email') as string,
-    password: formData.get('password') as string,
-  });
-
-  if (error) {
-    return { error: error.message };
+async function enter(form: FormData, action: 'login' | 'register') {
+  const result = await (await emailAuth()).credentials(form, action);
+  if (result.destination) {
+    if (result.destination !== '/check-email') revalidatePath('/', 'layout');
+    redirect(result.destination);
   }
-
-  revalidatePath('/', 'layout');
-  redirect('/');
+  return { error: result.error, email: result.email };
 }
-
-export async function register(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const supabase = await createClient();
-
-  const { error } = await supabase.auth.signUp({
-    email: formData.get('email') as string,
-    password: formData.get('password') as string,
-    options: {
-      data: {
-        role: 'Customer',
-      },
-    },
-  });
-
-  if (error) {
-    return { error: error.message };
-  }
-
-  revalidatePath('/', 'layout');
-  redirect('/');
+export async function login(_prev: EmailState, form: FormData) {
+  return enter(form, 'login');
 }
-
+export async function register(_prev: EmailState, form: FormData) {
+  return enter(form, 'register');
+}
+export async function resend(_prev: EmailState, form: FormData) {
+  return (await emailAuth()).resend(form);
+}
+export async function correctEmail() {
+  (await emailAuth()).clear();
+  redirect('/register');
+}
 export async function logout() {
   const supabase = await createClient();
   await supabase.auth.signOut();
+  (await emailAuth()).clear();
   revalidatePath('/', 'layout');
   redirect('/login');
 }
-
-export async function forgotPassword(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  try {
-    const supabase = await createClient();
-
-    const { error } = await supabase.auth.resetPasswordForEmail(formData.get('email') as string, {
-      redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3001'}/auth/confirm?next=/reset-password`,
-    });
-
-    if (error) {
-      return { error: error.message };
-    }
-
-    return { error: '' }; // empty string signals success
-  } catch {
-    return { error: 'Something went wrong. Please try again.' };
-  }
+export async function forgotPassword(_prev: EmailState, form: FormData) {
+  return (await emailAuth()).forgot(form);
 }
-
-export async function resetPassword(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  const password = formData.get('password') as string;
-  const confirm = formData.get('confirmPassword') as string;
-
-  if (password !== confirm) {
-    return { error: 'Passwords do not match' };
-  }
-
-  try {
-    const supabase = await createClient();
-
-    const { error } = await supabase.auth.updateUser({ password });
-
-    if (error) {
-      return { error: error.message };
-    }
-
-    revalidatePath('/', 'layout');
-    redirect('/');
-  } catch (e) {
-    // redirect() throws a special error — re-throw it
-    if (e instanceof Error && e.message === 'NEXT_REDIRECT') throw e;
-    return { error: 'Something went wrong. Please try again.' };
-  }
+export async function resetPassword(_prev: EmailState, form: FormData) {
+  const result = await (await emailAuth()).reset(form);
+  if (result.error) return result;
+  revalidatePath('/', 'layout');
+  redirect('/');
 }

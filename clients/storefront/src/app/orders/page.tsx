@@ -10,7 +10,7 @@ export default async function OrderHistoryPage() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) redirect('/login');
+  if (!user) redirect('/login?next=/orders');
 
   const { data: orders, error } = await supabase
     .from('orders')

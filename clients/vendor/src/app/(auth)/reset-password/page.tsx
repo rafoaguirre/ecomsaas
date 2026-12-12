@@ -1,7 +1,7 @@
-'use client';
-import { toast } from 'sonner';
-import { ResetPasswordForm } from '@ecomsaas/ui/auth';
-import { resetPassword } from '../actions';
-export default function Page() {
-  return <ResetPasswordForm resetPassword={resetPassword} onError={toast.error} />;
+import { redirect } from 'next/navigation';
+import { emailAuth } from '@/lib/email-auth';
+import ResetForm from './reset-form';
+export default async function ResetPage() {
+  if (!(await (await emailAuth()).canReset())) redirect('/email-error?flow=recovery');
+  return <ResetForm />;
 }

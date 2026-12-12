@@ -41,7 +41,7 @@ docker() {
         global.fetch = async url => {
           const path = new URL(url).pathname;
           if (path.startsWith("/auth/")) {
-            return Response.redirect(fixtureSite + "/login", 307);
+            return Response.redirect(fixtureSite + "/email-error?flow=" + (path === "/auth/confirm" ? "recovery" : "signup"), 303);
           }
           if (path === "/login") {
             return new Response(title + "<input name=\"email\"><script src=\"/_next/static/main.js\"></script>");

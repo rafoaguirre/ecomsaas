@@ -36,6 +36,11 @@ export function ResetPasswordForm({
         </ShadcnCardHeader>
         <ShadcnCardContent className="space-y-6">
           <form action={formAction} className="space-y-4">
+            {state?.error && (
+              <p role="alert" className="text-sm text-red-700">
+                {state.error}
+              </p>
+            )}
             <div className="space-y-1.5">
               <label htmlFor="password" className="text-sm font-semibold text-foreground">
                 New Password

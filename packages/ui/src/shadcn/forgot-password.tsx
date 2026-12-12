@@ -62,7 +62,8 @@ export function ForgotPasswordForm({
                 </svg>
               </div>
               <p className="text-sm text-muted">
-                If an account exists for that email, you&apos;ll receive a reset link shortly.
+                If an account exists for that email, you&apos;ll receive a reset link shortly. Open
+                it in this browser on this device.
               </p>
               <a href="/login" className="text-sm font-medium text-brand-500 hover:underline">
                 Back to Sign In
@@ -71,6 +72,11 @@ export function ForgotPasswordForm({
           ) : (
             <>
               <form action={formAction} className="space-y-4">
+                {state?.error && (
+                  <p role="alert" className="text-sm text-red-700">
+                    {state.error}
+                  </p>
+                )}
                 <div className="space-y-1.5">
                   <label htmlFor="email" className="text-sm font-semibold text-foreground">
                     Email

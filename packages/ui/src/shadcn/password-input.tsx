@@ -9,15 +9,24 @@ interface PasswordInputProps {
   required?: boolean;
   minLength?: number;
   placeholder?: string;
+  autoComplete?: 'current-password' | 'new-password';
 }
 
-export function PasswordInput({ id, name, required, minLength, placeholder }: PasswordInputProps) {
+export function PasswordInput({
+  id,
+  name,
+  required,
+  minLength,
+  placeholder,
+  autoComplete,
+}: PasswordInputProps) {
   const [visible, setVisible] = useState(false);
 
   return (
     <div className="relative">
       <ShadcnInput
         id={id}
+        autoComplete={autoComplete}
         name={name}
         type={visible ? 'text' : 'password'}
         required={required}
