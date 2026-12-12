@@ -19,7 +19,7 @@ Actual API and worker images have been started and exercised, including HTTP
 startup, Redis-backed consumption, restart, and duplicate-delivery paths using
 synthetic external-service credentials. Terraform validation and PostgreSQL
 upgrade/rollback compatibility regressions also passed. Apply the pending
-`20261204` migrations before the updated backend images, with producers paused
+migrations through `20261212000004` before the updated backend images, with producers paused
 and consumers drained as described in the [upgrade runbook](../infra/terraform/README.md#backend-upgrade-and-rollback).
 Live GCP IAM, domain ownership, certificate activation, provider integrations,
 and capacity remain environment validation work. Local image checks do not
@@ -33,6 +33,16 @@ account is available; local Docker/Portainer can support development on an
 existing host. Keep the paid scale deployment as a separately validated reference.
 Do not provision every stack to satisfy a release milestone. Profile costs and
 external-service limits are defined in the [deployment guide](../infra/terraform/README.md#deployment-profiles-and-costs).
+
+### M0 — Stabilize the deployment branch
+
+**Status** Implementation and local verification complete. Live release proof belongs to M1.
+
+- [x] Keep mismatched captures in review and block fulfillment until the provider receipt matches.
+- [x] Restore only recorded inventory deductions once, paginate low-stock alerts and continue after a store fails.
+- [x] Reject unknown IAM profiles, require a dashboard password in every environment and check the backend schema before serving hosted traffic.
+- [x] Verify all migrations on a clean database, including customer and vendor signup.
+- [x] Gate automatic demo rollout, support publishing a first image and document the [native Cloud Run deployment](../infra/terraform/README.md#first-demo-deployment).
 
 ### M1 — Release proof and documentation baseline
 
@@ -50,11 +60,10 @@ external-service limits are defined in the [deployment guide](../infra/terraform
 - [ ] Verify the selected environment's identity, secrets, health, and DNS/TLS configuration where used; record cost assumptions and external frontend hosting.
 - [ ] Publish a reproducible demo script and release evidence alongside the runbook.
 
-**Release ordering:** Successful main CI automatically triggers demo API deployment
-through `.github/workflows/deploy.yml`. Prepare the migration/drain procedure before
-merging into an active environment, or deliberately pause deployment for a controlled
-rollout. M1 live proof is tracked separately from merging the reviewed reference
-implementation after its checks and rollout prerequisites are satisfied.
+**Release ordering** Keep `GCP_DEMO_AUTO_DEPLOY` unset during bootstrap and schema upgrades.
+After successful CI on current main, use `publish-only` to prepare the initial image.
+Apply the schema before starting the service. Use `deploy` for later releases or
+explicitly opt in to automatic deployment after a verified first rollout.
 
 **Exit criteria:** The selected environment serves the recorded release, completes
 the browser and automation smoke scenarios, and has a rehearsed recovery target.
@@ -227,7 +236,7 @@ clients/vendor/        # Next.js — vendor dashboard frontend shell
 - [x] Terraform Cloud state/workspace configuration and documented environment inputs.
 - [x] CI secret scanning, build/lint/types/tests/formatting, PostgreSQL and deployment regressions, and actual startup checks for all three backend Dockerfiles.
 - [x] Six-layer Terraform formatting/initialization/validation workflow.
-- [x] API image publication and verified demo promotion after successful CI on current main; scale image rollouts remain Terraform-owned.
+- [x] Manual API image publication and opt-in demo promotion after successful CI on current main. Terraform handles scale image rollouts.
 - [x] Database upgrade, supported rollback, image retention, and cost guidance in `infra/terraform/README.md`.
 
 **Remaining / Deferred:**
@@ -887,7 +896,7 @@ not persist the checkout sessions or per-store payment progress, which is M2 wor
 - [x] Implement BullMQ adapter for `JobQueue` port (retry/backoff, delayed jobs, single-worker dispatch map)
 - [x] Implement Redis cache adapter for existing `Cache` interface (ioredis, key namespacing, safe `clear`)
 - [x] `docker-compose.yml` with Redis service
-- [x] Mount Bull Board at `/admin/queues` behind HTTP Basic Auth (disabled in production without credentials)
+- [x] Mount Bull Board at `/admin/queues` behind HTTP Basic Auth (disabled without a password in every environment)
 - [x] Redis connection config via secrets/env (REDIS_URL or REDIS_HOST/PORT, graceful in-memory fallback)
 - [x] Health check endpoints for Redis connectivity
 - [x] Fix `follow-redirects` vulnerability via pnpm override (>=1.16.0)

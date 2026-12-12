@@ -338,7 +338,7 @@ backends/api/src/
 - Low-stock alerts, stale-order cleanup, and payment reconciliation are executed as application-layer use cases with worker-side adapters
 - `InMemoryQueue` fallback when Redis is not configured (local dev without Docker)
 - Shared queue configuration in `packages/infrastructure/queue`
-- Bull Board admin dashboard at `/admin/queues` (HTTP Basic Auth required in production)
+- Bull Board admin dashboard at `/admin/queues` (HTTP Basic Auth required, disabled without a password)
 - Worker has graceful shutdown on SIGTERM/SIGINT, Docker Compose service with Redis health dependency
 
 ### 7. Monorepo with Turborepo
@@ -481,7 +481,13 @@ already delivered work. BullMQ defers busy jobs until the lease expires without
 consuming ordinary failure attempts. Scheduler retries extend beyond the
 low-stock notification lease. External mail delivery remains at-least-once.
 
-Apply all `20261204` recovery migrations before the updated backend images.
+Apply all pending migrations through `20261212000004` before the updated backend images.
+The hosted API and production workers using Supabase check the database contract at
+startup. A mismatched Stripe capture leaves the order in `REVIEW_REQUIRED` payment
+status and blocks fulfillment. Cleanup restores each product's recorded deduction
+once. Ambiguous legacy reservations require manual review. Low-stock scans use a
+stable cursor and continue processing other stores after a failed delivery.
+
 Scale and Portainer use distinct `ecomsaas` email and `ecomsaas-automation`
 queues consumed by the persistent worker. Their API delegates with
 `EMAIL_CONSUMER_ENABLED=false` and `AUTOMATION_QUEUE_ENABLED=true`. The demo
@@ -579,15 +585,17 @@ portainer.env.example           # Template for Compose/Portainer stack variables
 flowchart TD
   PR[Pull request] --> Checks[CI and Terraform checks]
   Main[Push to main] --> MainCI[CI for exact main commit]
-  MainCI --> Deploy[Demo API deployment workflow]
+  MainCI -->|Opt-in automatic rollout| Deploy[Demo API deployment workflow]
+  Manual[Manual dispatch on main] --> Deploy
   Deploy --> Gate[Verify successful CI and current main SHA]
   Gate --> Image[Build and publish API image]
-  Image --> Revision[Deploy immutable digest with zero traffic]
+  Image -->|Publish only| First[Terraform creates initial service by digest]
+  Image -->|Deploy| Revision[Deploy immutable digest with zero traffic]
   Revision --> Verify[Verify revision digest then promote traffic]
   Verify --> Pins[Verify serving digest and update release pins]
 ```
 
-[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) automatically deploys the demo API after successful main CI when cloud credentials/configuration are supplied. Manual dispatch also requires the current main commit and successful push CI. The workflow does not deploy the two clients, apply Terraform, or migrate the database. Scale and Portainer rollout remain explicit operator procedures.
+[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) defaults to manual `publish-only` for a [first deployment](../infra/terraform/README.md#first-demo-deployment). Select `deploy` to update an existing service. Automatic promotion requires `GCP_DEMO_AUTO_DEPLOY=true`. Both paths require the current main commit and successful push CI. The workflow does not deploy the two clients, apply Terraform, or migrate the database. Scale and Portainer rollout remain explicit operator procedures.
 
 Prepare pending database migrations before allowing new backend images to deploy. Follow the [consumer-drain, migration, release-pair, and supported rollback procedure](../infra/terraform/README.md#backend-upgrade-and-rollback). Main CI success alone does not perform those operator steps.
 

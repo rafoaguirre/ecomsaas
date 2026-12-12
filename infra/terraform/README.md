@@ -2,6 +2,31 @@
 
 Two compositions share infrastructure modules. The demo's Cloud Run module gives CI ownership of the image field. The scale module keeps Terraform ownership of image rollouts.
 
+## First demo deployment
+
+Use `gcp/` for one test backend in a dedicated, billing-enabled GCP project. The built-in Cloud Run URL works without a domain, DNS or a Cloudflare account. Run both web clients locally. Leave `GCP_DEMO_AUTO_DEPLOY` unset and use isolated test data. For an existing environment, follow the [upgrade procedure](#backend-upgrade-and-rollback) before changing anything.
+
+1. Set up the project, [budget alerts](#billing-guardrail-gcp), Supabase test project, Stripe test account and an Infisical machine identity with read access to the `demo` environment at `/`. Use the Supabase CLI against the intended project to review and apply all pending migrations through `20261212000004`. As `service_role`, verify that `select public.backend_ready_20261212();` returns `true`.
+2. In Infisical, set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`. The current guard verifies shared-secret JWTs locally. Confirm that a user access token uses HS256 before testing login. Asymmetric signing requires a separate public-key verification change. For initial startup you can use a Stripe CLI test listener secret. Replace it with the hosted endpoint's own signing secret before testing hosted events. Set `CORS_ORIGIN=http://localhost:3001,http://localhost:3002` for the local apps and configure their Supabase redirects. Add a test email provider and verified sender to exercise external mail delivery.
+3. Create the three CLI-driven workspaces in the [workspace checklist](#gcp-workspace-checklist) in HCP Terraform organization `rafoaguirre`. Set their working directories, Terraform version and state sharing. Give each workspace four tags, `ecomsaas`, `stack:gcp`, `env:demo` and its own `layer:access`, `layer:data` or `layer:deployments`. Restrict state access because the data layer contains the Infisical credentials.
+4. Authenticate `gcloud` with bootstrap permissions. Set `PROJECT_ID` and preview all three identities from the repository root. The preview reads project and IAM metadata. Review the output and repeat without `--dry-run` to create the identities. Copy the four printed `TFC_GCP_*` environment variables into each corresponding workspace. The [GCP federation setup](https://developer.hashicorp.com/terraform/cloud-docs/dynamic-provider-credentials/gcp-configuration) is separate from GitHub Actions authentication.
+
+   ```bash
+   for layer in access data deployments; do
+     infra/scripts/bootstrap_tfc_gcp.sh \
+       --service-account-email "tfc-gcp-${layer}-demo@${PROJECT_ID:?set PROJECT_ID}.iam.gserviceaccount.com" \
+       --role-profile "demo-${layer}" --workspace "ecomsaas-gcp-${layer}-demo" \
+       --dry-run || break
+   done
+   ```
+
+5. Run `terraform login` and work from each layer directory. Run `terraform init -lockfile=readonly`, check `terraform workspace show`, review `terraform plan` and approve the intended `terraform apply`. Apply **access** first with `github_repository=rafoaguirre/ecomsass`, then **data** with the sensitive Infisical client credentials. Data grants [registry read access](https://docs.cloud.google.com/run/docs/deploying#required-roles) to the deployments identity. Set `terraform_deployments_sa_email` on data if this identity uses a different name.
+6. Set GitHub Actions repository variables `GCP_PROJECT_ID`, `GCP_WORKLOAD_IDENTITY_PROVIDER` (access output `workload_identity_provider`) and `GCP_DEPLOYER_SA_EMAIL` (access output `deployer_service_account_email`). Set `GCP_REGION` if different from `us-central1`. After push CI succeeds for current `main`, run **Deploy API (gcp demo)** on `main` with **publish-only**. This tests and publishes a unique API image without requiring an existing revision.
+7. Copy just the `sha256:…` digest from the workflow summary into `api_image_digest` on **deployments**. Set `infisical_project_id` and `project_id`. Leave all three DNS inputs unset. Review and apply this last layer. Its default schedule starts three jobs. To defer them during verification in a new project, set `scheduler_jobs = {}` as HCL and remove that override after testing the API.
+8. Check `GET <api_url>/health` for `status=ok` and `checks.database=ok`. Register `<api_url>/api/v1/webhooks/stripe` in test mode. Update the signing secret, start a fresh revision to reload it and verify a test payment. Check one Scheduler invocation and its completion in API logs. Record the bootstrap digest and protect it with a `deployed-demo` registry tag before retention can remove it.
+
+For subsequent releases, choose **deploy** to update an existing service by digest. Set the repository variable `GCP_DEMO_AUTO_DEPLOY=true` only if every successful current-main push should roll out. Disable it during schema upgrades. The workflow neither applies Terraform nor migrates Supabase. Keep the bootstrap digest current for deliberate service recreation.
+
 ## Stacks
 
 | Stack        | Purpose                        | Target cost                 | Notes                                                                                                                                                                                                                                                                                       |
@@ -36,13 +61,15 @@ Before enabling this policy in an existing scale repository, add stable pins for
 ## Backend upgrade and rollback
 
 1. Pause Scheduler and in-process cron, stop producers, and gracefully drain API and worker consumers. Confirm in-flight sends have completed. Older consumers update notification rows without tokens, so draining prevents an expired old owner completing over a newer lease.
-2. Back up the database and apply pending `20261204` recovery migrations in order. The first five migrations cover atomic payment outcomes, versioned notification claims, notification compatibility repair, atomic order placement, and the forward payment recovery upgrade. Preserve the versions already recorded in `supabase_migrations.schema_migrations`. Migration `20261204000005_payment_recovery_upgrade.sql` refreshes payment candidate selection and guarded cancellation for databases that already applied an earlier `00001`, and adds the paginated stale-order query used by the new backend. Migration `20261204000006_payment_cleanup_claims.sql` adds the cancellation claim and trusted direct-placement receipt. Existing orders and orders placed by rollback images have no receipt. Hold their stock when a provider ID is missing, including for cash-labeled orders. Investigate the provider outcome before manual resolution. The notification upgrade retains `claim_notification_delivery(...) returns boolean` and adds `claim_notification_delivery_v2(...) returns jsonb`. Migration `20261204000003_notification_claim_compatibility.sql` repairs installations that applied the earlier JSON contract under the original name. Keep consumers drained until the matching new images are running. The legacy cleanup RPC safely defers electronic cancellation until upgraded consumers can verify the provider outcome.
+2. Back up the database and apply all pending migrations in order through `20261212000004_backend_readiness.sql`. The first five migrations cover atomic payment outcomes, versioned notification claims, notification compatibility repair, atomic order placement, and the forward payment recovery upgrade. Preserve the versions already recorded in `supabase_migrations.schema_migrations`. Migration `20261204000005_payment_recovery_upgrade.sql` refreshes payment candidate selection and guarded cancellation for databases that already applied an earlier `00001`, and adds the paginated stale-order query used by the new backend. Migration `20261204000006_payment_cleanup_claims.sql` adds the cancellation claim and trusted direct-placement receipt. Existing orders and orders placed by rollback images have no receipt. Hold their stock when a provider ID is missing, including for cash-labeled orders. Investigate the provider outcome before manual resolution. The notification upgrade retains `claim_notification_delivery(...) returns boolean` and adds `claim_notification_delivery_v2(...) returns jsonb`. Migration `20261204000003_notification_claim_compatibility.sql` repairs installations that applied the earlier JSON contract under the original name. Keep consumers drained until the matching new images are running. The legacy cleanup RPC safely defers electronic cancellation until upgraded consumers can verify the provider outcome.
+   The December 12 migrations add payment review, per-product reservation evidence, transactional signup and the service-role schema check. Verify `public.backend_ready_20261212()` returns true under the service role before rollout. Check historical Stripe amounts with the provider when older records contain only the requested amount. A `REVIEW_REQUIRED` payment blocks fulfillment until a matching provider receipt resolves it. Orders placed before reservation tracking stay held for review. Only backfill from verified deductions, including an explicit zero for known untracked products. Current tracking settings cannot reconstruct historical stock.
+
 3. Deploy the API and worker from the same release. Verify HTTP health on each profile. On GCP trigger a test Cloud Scheduler job with its configured OIDC identity. Check the direct result in demo or the queued completion on the scale worker. On Portainer use a test stack with isolated Redis and test credentials, start the worker in its configured `all` mode and verify `Cron registered: cron.payment-reconciliation`. At the next UTC hour match `Scheduled job enqueued: cron.payment-reconciliation` with `Payment reconciliation complete` by job ID in the worker logs. Check the consumer result before resuming production schedules. A synthetic email job tests delivery handlers only. Production order-event publishing remains open.
 4. Select a compatible rollback target from the table below and keep the additive recovery schema installed. Drain current consumers, deploy the previously verified immutable API/worker image pair, and restore that release's queue and runtime configuration before resuming schedules. Verify HTTP health, scheduled processing, and notification delivery for that target. For a rollback worker that calls Stripe cancellation without first acquiring the database claim, keep stale cleanup paused throughout rollback. On Portainer, run that worker in consumer-only mode, disable in-process scheduling, and keep queued stale jobs drained. Resume cleanup with a claim-aware worker. A timed-out cancellation claim retains stock and blocks unpaid fulfillment. Retry cleanup for the same intent, or reconcile a verified provider success before resuming fulfillment.
 
 ### Supported rollback targets
 
-The installed schema exposes a boolean legacy RPC and a versioned JSON RPC. Classify the client bundled in each exact image digest using this table.
+Use a release that understands payment review and reservation evidence. Keep incompatible payment, fulfillment and cleanup paths paused until a compatible build is running. The following table covers notification compatibility only. The installed schema exposes a boolean legacy RPC and a versioned JSON RPC. Classify the client bundled in each exact image digest using this table.
 
 | Notification client in the target image | RPC and expected result                                             | Rollback compatibility                                                                                                                                             |
 | --------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -96,11 +123,13 @@ For CLI-driven remote runs in Terraform Cloud, configure each workspace before t
 
 Use these three workspaces for the demo stack:
 
-| Workspace                       | Working directory                 | Required Terraform variables                                                                                       | Required environment variables | Remote state sharing                                                     |
-| ------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------------ |
-| `ecomsaas-gcp-access-demo`      | `infra/terraform/gcp/access`      | `project_id`, `github_repository`                                                                                  | GCP auth only                  | Share with `ecomsaas-gcp-deployments-demo`                               |
-| `ecomsaas-gcp-data-demo`        | `infra/terraform/gcp/data`        | `project_id`, `infisical_client_id`, `infisical_client_secret`                                                     | GCP auth only                  | Needs access workspace state; share with `ecomsaas-gcp-deployments-demo` |
-| `ecomsaas-gcp-deployments-demo` | `infra/terraform/gcp/deployments` | `project_id`, `cloudflare_zone_id`, `public_base_domain`, `infisical_project_id`, sensitive `cloudflare_api_token` | GCP dynamic credentials        | None                                                                     |
+| Workspace                       | Working directory                 | Required Terraform variables                                                | Required environment variables | Remote state sharing                                                     |
+| ------------------------------- | --------------------------------- | --------------------------------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------ |
+| `ecomsaas-gcp-access-demo`      | `infra/terraform/gcp/access`      | `project_id`, `github_repository`                                           | GCP auth only                  | Share with both data and deployments                                     |
+| `ecomsaas-gcp-data-demo`        | `infra/terraform/gcp/data`        | `project_id`, `infisical_client_id`, `infisical_client_secret`              | GCP auth only                  | Needs access workspace state; share with `ecomsaas-gcp-deployments-demo` |
+| `ecomsaas-gcp-deployments-demo` | `infra/terraform/gcp/deployments` | `project_id`, `infisical_project_id`, `api_image_digest` for first creation | GCP dynamic credentials        | None                                                                     |
+
+For a custom hostname only, set `public_base_domain`, `cloudflare_zone_id` and `cloudflare_api_token` together. To retire an existing mapping, omit the domain, retain both Cloudflare inputs and set `remove_custom_domain=true` for one reviewed apply. Then remove the flag and both credentials. For a new demo, omit all four variables.
 
 Create `cloudflare_api_token` as a **Terraform** variable and mark it sensitive in the workspace or variable set. An alternative is a sensitive environment variable named `TF_VAR_cloudflare_api_token`. Terraform consumes that prefix when resolving input variables. Use the same convention in scale deployments. [Terraform variable assignment](https://developer.hashicorp.com/terraform/language/values/variables#environment-variables)
 
@@ -110,7 +139,8 @@ Optional Terraform variables:
 - `github_allowed_refs` is an explicit deployment-ref allowlist (defaults to `refs/heads/main`); never share the deployment identity with feature-branch image builds
 - `github_allowed_workflow_refs` if GitHub OIDC should trust workflow files other than the default dedicated path `.github/workflows/deploy.yml@refs/heads/main`
 - `zone` in `gcp/deployments` is retained only for workspace compatibility after the low-idle redesign
-- `api_image_tag` if not `latest`
+- `api_image_tag` defaults to `latest` for older workspaces. The verified `api_image_digest` takes precedence. A publish-only run does not move `latest`.
+- `terraform_deployments_sa_email` on either data layer overrides the registry reader. Match the actual deployments run identity. Defaults use `tfc-gcp-deployments-demo` or `tfc-gcp-scale-deployments-{dev,stg,prod}` in the same project. The `stage` service account uses `stg` to fit the length limit.
 - `worker_image_tag` remains relevant for `gcp-scale`; the demo `gcp/deployments` layer no longer deploys a worker image
 - `infisical_environment`, `infisical_secret_path`, and `infisical_site_url` in `gcp/deployments` if you are not using the defaults
 - `shared_env` in `gcp/deployments` if you want extra non-secret runtime environment variables
@@ -156,7 +186,6 @@ Suggested layer-specific service-account roles for the `gcp` demo stack:
 - `ecomsaas-gcp-access-demo`
   `roles/serviceusage.serviceUsageAdmin`
   `roles/iam.serviceAccountAdmin`
-  `roles/iam.serviceAccountIamAdmin`
   `roles/resourcemanager.projectIamAdmin`
   `roles/iam.workloadIdentityPoolAdmin`
 - `ecomsaas-gcp-data-demo`
@@ -244,7 +273,7 @@ Optional split-role variables if you want a stricter plan/apply split later:
 - Terraform version: `1.5.5`
 - Execution mode: `Remote`
 - Working directory: `infra/terraform/gcp/deployments`
-- Terraform variables: `project_id`, `cloudflare_zone_id`, `public_base_domain`, `infisical_project_id`, and sensitive `cloudflare_api_token`
+- Terraform variables: `project_id`, `infisical_project_id`, `api_image_digest` for first creation and optional custom hostname inputs
 - Environment variables: the Terraform Cloud dynamic-credentials variables above, with a run service account dedicated to this workspace. Use sensitive `TF_VAR_cloudflare_api_token` if supplying the token through an environment variable.
 - Remote state access needed:
   `ecomsaas-gcp-access-demo` must share state with this workspace
@@ -266,10 +295,10 @@ When provider versions or lockfiles change, run `terraform providers lock -platf
 | Cloud Scheduler   | 3 jobs / billing account                               | 3 cron-driven automation jobs (payment reconciliation, low-stock alert, stale-order cleanup)                      |
 | Artifact Registry | 0.5 GiB across the billing account                     | Delete tagged and untagged releases after 30 days, retaining the newest three and stable deployment/rollback pins |
 | Secret Manager    | 6 versions + 10k accesses                              | Only Infisical bootstrap creds                                                                                    |
-| Cloudflare DNS    | Free plan subject to provider limits                   | Existing zone used for the public hostname, domain registration separate                                          |
+| Cloudflare DNS    | Free plan subject to provider limits                   | Optional for a custom hostname. The default URL needs no zone.                                                    |
 | Supabase          | Free tier                                              | External; not provisioned by Terraform                                                                            |
 
-The demo stack no longer keeps an always-on worker VM or attached external IPv4. Its fixed cost floor is now materially lower, with Cloud Run scale-to-zero plus the current Cloud Scheduler free-tier allowance covering the three implemented cron-driven jobs. The public API Host is registered with a native Cloud Run domain mapping and a DNS-only CNAME to `ghs.googlehosted.com`; it is not proxied through Cloudflare. Verify ownership of `public_base_domain` with Google before applying the mapping, and authorize the Terraform deployments run identity as a domain owner in Search Console. Native mappings are a limited-availability Cloud Run feature, suitable for this demo; use the load-balancer composition when production ingress controls are required.
+The demo stack no longer keeps an always-on worker VM or attached external IPv4. Its fixed cost floor is now materially lower, with Cloud Run scale-to-zero plus the current Cloud Scheduler free-tier allowance covering the three implemented cron-driven jobs. By default, use the native `api_url`. For a custom hostname, Terraform creates a Cloud Run domain mapping and a DNS-only CNAME to `ghs.googlehosted.com`. Verify ownership of `public_base_domain` with Google before applying the mapping, and authorize the Terraform deployments run identity as a domain owner in Search Console. Native mappings are a limited-availability Cloud Run feature, suitable for this demo; use the load-balancer composition when production ingress controls are required.
 
 ## Deployment regression checks and rollout behavior
 

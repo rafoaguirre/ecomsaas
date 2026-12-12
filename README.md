@@ -196,7 +196,12 @@ cp clients/vendor/.env.example clients/vendor/.env.local
 npx supabase db push
 ```
 
-Apply all recovery migrations dated `20261204` before the matching backend images.
+Apply all pending migrations through `20261212000004_backend_readiness.sql` before
+the matching backend images. Hosted API startup checks the schema. Payments with
+a mismatched capture stay in review, and stale cleanup requires a record of the
+stock actually deducted. For a new cloud demo, follow the
+[first deployment guide](./infra/terraform/README.md#first-demo-deployment).
+
 The notification upgrade preserves the original boolean RPC for running older
 clients and introduces `claim_notification_delivery_v2` for fenced consumers.
 Environments that applied the earlier JSON-returning version require a drained

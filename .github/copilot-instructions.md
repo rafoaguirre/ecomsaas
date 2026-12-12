@@ -32,6 +32,6 @@ Use `docs/AGENT_GUIDE.md` as the primary instruction source for this repository.
   - `pnpm test`
   - `pnpm lint`
 - Keep docs in sync when implementation status changes.
-- Deployment changes also require the offline Terraform/delivery regression checks and PostgreSQL recovery tests under `infra/tests`, `scripts/ops/tests`, and `test/db`. Apply the `20261204` recovery migrations before the matching backend images; keep production credential files excluded from Git and Docker contexts.
+- Deployment changes also require the offline Terraform/delivery regression checks and PostgreSQL recovery tests under `infra/tests`, `scripts/ops/tests`, and `test/db`. Apply migrations through `20261212000004` before the matching backend images. Preserve the schema startup check and opt-in demo deployment. Keep production credential files excluded from Git and Docker contexts.
 - Container regression checks start the default image command. Preserve both notification RPC contracts across upgrades. Follow the documented consumer-drain and rollback procedure when changing schema or queue ownership.
 - Recovery upgrades require forward migrations for previously recorded versions and tests using those earlier definitions. Rollout checks must verify serving traffic and digest after deployment, including a service pinned by rollback.
