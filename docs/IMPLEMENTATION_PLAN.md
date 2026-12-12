@@ -223,14 +223,14 @@ clients/vendor/        # Next.js — vendor dashboard frontend shell
 
 ### 0.5 CI/CD & Infrastructure Foundation
 
-**Status:** Backend images, reference infrastructure, and CI/deployment code are implemented. Live release proof is M1. Frontend container packaging and per-PR previews remain deferred.
+**Status:** Backend images, reference infrastructure, and CI/deployment code are implemented. Live release proof is M1. The optional Portainer stack packages both clients. Per-PR previews remain deferred.
 
 **Implemented:**
 
 - [x] Multi-stage API image in `infra/docker/api.Dockerfile` and Portainer API image in `backends/api/Dockerfile`.
 - [x] Standalone worker image in `backends/worker/Dockerfile`.
 - [x] Root `.dockerignore` excluding local credentials, dependencies, and generated outputs from build contexts.
-- [x] Redis and worker development Compose in `docker-compose.yml`; API/Redis/worker hosting in `docker-compose.ecomsaas.local.yml`. Frontends run separately.
+- [x] Redis and worker development Compose in `docker-compose.yml`; API/Redis/worker hosting in `docker-compose.ecomsaas.local.yml`. The [five-service release](PORTAINER_DEPLOYMENT.md) adds standalone Next.js images in `docker-compose.portainer.yml`.
 - [x] Demo and scale Terraform compositions in `infra/terraform/gcp/` and `gcp-scale/`, each with `access`, `data`, and `deployments` layers and shared modules.
 - [x] Artifact Registry, Cloud Run, IAM/WIF, DNS, Scheduler, secrets bootstrap, and optional scale networking/worker/Redis configuration.
 - [x] Terraform Cloud state/workspace configuration and documented environment inputs.
@@ -243,7 +243,6 @@ clients/vendor/        # Next.js — vendor dashboard frontend shell
 
 - [ ] Complete one deployed environment and recovery rehearsal with evidence (M1).
 - [ ] Frontend hosting configuration and a deployed browser journey for the selected environment (M1); backend profiles do not host the two Next.js apps.
-- [ ] Standalone Next.js images/full-stack Compose, if needed by the selected hosting approach.
 - [ ] Per-PR previews, cleanup, and preview URL comments, after the routine release path is proven and costs/credential isolation are defined.
 
 **Current layout:**
@@ -357,7 +356,7 @@ and implemented by infrastructure adapter(s), preserving clean boundaries and SR
 - Shared packages and applications build and are importable across the workspaces.
 - Backend images build and run, and reference infrastructure passes static/offline validation.
 - Routine live deployment and recovery are evidenced in M1.
-- Frontend images and branch previews remain optional deferred deliverables, with separate frontend hosting documented for the chosen environment.
+- Test both frontend images in the selected live environment. Branch previews remain deferred.
 
 ---
 

@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const read = (path) => readFileSync(new URL('../../../' + path, import.meta.url), 'utf8');
+const source = read('docker-compose.portainer.yml');
+const apps = ['api', 'storefront', 'vendor', 'worker'];
+const digest = (name) =>
+  createHash('sha256')
+    .update('fixture-' + name)
+    .digest('hex');
+const settings = {
+  REGISTRY: 'registry.example.test:5000',
+  ECOMSAAS_IMAGE_TAG: 'fixture-release',
+  REDIS_PASSWORD: digest('redis'),
+  CORS_ORIGIN: 'https://shop.example.test,https://vendor.example.test',
+  SUPABASE_URL: 'https://db.example.test',
+  SUPABASE_ANON_KEY: 'fixture-anon',
+  SUPABASE_SERVICE_ROLE_KEY: 'fixture-service-role',
+  SUPABASE_JWT_SECRET: 'fixture-jwt',
+  STRIPE_SECRET_KEY: 'fixture-stripe',
+  STRIPE_WEBHOOK_SECRET: 'fixture-webhook',
+};
+for (const app of apps) settings[app.toUpperCase() + '_DIGEST'] = 'sha256:' + digest(app);
+
+// Exclude shell settings, Docker credentials and implicit .env files. Some Docker
+// Desktop installs expose the Compose v2 plugin only as docker-compose outside HOME.
+const isolated = { PATH: process.env.PATH, HOME: '/nonexistent', DOCKER_CONFIG: '/nonexistent' };
+const plugin = spawnSync('docker', ['compose', 'version'], { env: isolated }).status === 0;
+function render(omit) {
+  assert.ok(!/^\s*(env_file|include|extends|secrets|configs):/m.test(source), 'No external files');
+  const env = { ...isolated, ...settings };
+  if (omit) delete env[omit];
+  const args = [
+    '--env-file',
+    '/dev/null',
+    '-p',
+    'fixture',
+    '-f',
+    '-',
+    'config',
+    '--format',
+    'json',
+  ];
+  if (plugin) args.unshift('compose');
+  const result = spawnSync(plugin ? 'docker' : 'docker-compose', args, {
+    env,
+    input: source,
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  // Never include the rendered stack or CLI output in test diagnostics.
+  assert.ok(result.status !== null, 'Docker Compose v2 is required');
+  if (omit) {
+    assert.ok(result.status !== 0 && result.stderr.includes(omit), 'Must require ' + omit);
+    return;
+  }
+  assert.equal(result.status, 0, 'Unable to render the fixture stack');
+  return JSON.parse(result.stdout).services;
+}
+
+test('Portainer pins each application to its own digest and labels the whole release', () => {
+  const services = render();
+  assert.deepEqual(Object.keys(services).sort(), [
+    'api',
+    'redis',
+    'storefront',
+    'vendor',
+    'worker',
+  ]);
+  for (const app of apps) {
+    const pin = settings[app.toUpperCase() + '_DIGEST'];
+    assert.equal(services[app].image, settings.REGISTRY + '/ecomsaas/' + app + '@' + pin);
+    assert.equal(services[app].labels['com.ecomsaas.release'], settings.ECOMSAAS_IMAGE_TAG);
+  }
+  assert.match(services.redis.image, /^redis:7-alpine@sha256:[a-f0-9]{64}$/);
+});
+
+test('Portainer refuses missing digests, tag, registry or Redis password', () => {
+  for (const app of apps) render(app.toUpperCase() + '_DIGEST');
+  for (const key of ['ECOMSAAS_IMAGE_TAG', 'REGISTRY', 'REDIS_PASSWORD']) render(key);
+});
+
+test('only the API and web clients publish ports, exclusively on loopback', () => {
+  const ports = { api: 3000, storefront: 3001, vendor: 3002 };
+  for (const [name, service] of Object.entries(render())) {
+    const expected = ports[name];
+    const published = service.ports ?? [];
+    assert.equal(published.length, expected ? 1 : 0, name);
+    if (expected) {
+      const port = published[0];
+      assert.equal(port.host_ip, '127.0.0.1', name);
+      assert.equal(port.protocol, 'tcp', name);
+      assert.equal(port.target, expected, name);
+      assert.equal(Number(port.published), expected, name);
+    }
+    assert.equal(service.network_mode, undefined, name);
+    assert.deepEqual(Object.keys(service.networks), [
+      name === 'storefront' || name === 'vendor' ? 'default' : 'ecomsaas_net',
+    ]);
+  }
+});
+
+test('containers run without extra privileges, builds or mounts except Redis data', () => {
+  for (const [name, service] of Object.entries(render())) {
+    assert.equal(service.build, undefined, name);
+    assert.ok(!service.privileged, name);
+    assert.deepEqual(service.security_opt, ['no-new-privileges:true'], name);
+    assert.deepEqual(service.cap_drop, ['ALL'], name);
+    for (const field of ['cap_add', 'devices', 'volumes_from']) {
+      assert.deepEqual(service[field] ?? [], [], name + ' ' + field);
+    }
+    const mounts = (service.volumes ?? []).map(({ type, source, target }) => [
+      type,
+      source,
+      target,
+    ]);
+    assert.deepEqual(mounts, name === 'redis' ? [['volume', 'redis_data', '/data']] : [], name);
+  }
+});
+
+test('only the worker consumes queues and Redis authentication stays out of command arguments', () => {
+  const { api, worker, redis, storefront, vendor } = render();
+  for (const client of [storefront, vendor]) assert.deepEqual(client.environment ?? {}, {});
+  for (const service of [api, worker]) {
+    const env = service.environment;
+    assert.equal(service.depends_on.redis.condition, 'service_healthy');
+    assert.equal(env.NODE_ENV, 'production');
+    assert.equal(env.REQUIRE_STRIPE_TEST_KEY, 'true');
+    assert.equal(env.SECRETS_PROVIDER, 'env');
+    assert.equal(env.REDIS_HOST, 'redis');
+    assert.equal(env.REDIS_PORT, '6379');
+    assert.equal(env.REDIS_URL, undefined);
+    for (const key of [
+      'REDIS_PASSWORD',
+      'SUPABASE_URL',
+      'SUPABASE_SERVICE_ROLE_KEY',
+      'STRIPE_SECRET_KEY',
+    ]) {
+      assert.equal(env[key], settings[key], key);
+    }
+  }
+  for (const key of [
+    'SUPABASE_ANON_KEY',
+    'SUPABASE_JWT_SECRET',
+    'STRIPE_WEBHOOK_SECRET',
+    'CORS_ORIGIN',
+  ]) {
+    assert.equal(api.environment[key], settings[key], key);
+    assert.equal(worker.environment[key], undefined, key);
+  }
+  assert.equal(api.environment.PORT, '3000');
+  assert.equal(api.environment.EMAIL_CONSUMER_ENABLED, 'false');
+  assert.equal(api.environment.AUTOMATION_QUEUE_ENABLED, 'true');
+  assert.equal(worker.environment.QUEUE_NAME, 'ecomsaas-automation');
+  assert.equal(worker.environment.EMAIL_QUEUE_NAME, 'ecomsaas');
+  assert.equal(worker.environment.WORKER_MODE, 'all');
+
+  assert.equal(redis.user, 'redis');
+  assert.deepEqual(redis.environment, { REDIS_PASSWORD: settings.REDIS_PASSWORD });
+  const command = redis.command.join(' ');
+  const check = redis.healthcheck.test.join(' ');
+  assert.ok(!command.includes(settings.REDIS_PASSWORD) && !check.includes(settings.REDIS_PASSWORD));
+  assert.match(command, /redis-server - --appendonly yes --maxmemory-policy noeviction <<EOF/);
+  assert.match(command, /requirepass \${1,2}REDIS_PASSWORD/);
+  assert.match(check, /REDISCLI_AUTH="\${1,2}REDIS_PASSWORD" redis-cli ping/);
+});
+
+test('local release inputs and receipts are excluded from Git and Docker contexts', () => {
+  for (const file of ['.gitignore', '.dockerignore']) {
+    const rules = read(file).split(/\r?\n/);
+    for (const rule of [
+      '**/*.env',
+      '**/*.env.local',
+      '**/*.pem',
+      '**/*.key',
+      '**/portainer-release*.json',
+    ]) {
+      assert.ok(rules.includes(rule), file + ' must ignore ' + rule);
+    }
+  }
+});

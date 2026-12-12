@@ -605,7 +605,9 @@ A staging-to-production promotion pipeline with manual approval is a future capa
 
 **Alternative to GCP**: Use a local Docker registry + Portainer to avoid additional cloud compute charges on an existing host. Hardware, electricity, registry hosting, and external services still have costs.
 
-### How It Works
+The [five-service test stack](PORTAINER_DEPLOYMENT.md) also hosts the storefront and vendor dashboard. A trusted operator publishes four images from one verified main commit. Portainer runs them by digest alongside Redis. The host proxy terminates HTTPS and forwards to loopback. Server credentials remain in the operator environment and Portainer.
+
+### Backend-only deployment
 
 1. **Build images locally** with `scripts/ops/build-ecomsaas-images.sh`:
 

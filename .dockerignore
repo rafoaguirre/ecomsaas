@@ -24,3 +24,11 @@ gha-creds-*.json
 **/logs
 **/*.log
 .DS_Store
+
+# Local release configuration and credentials
+**/*.env
+**/*.env.local
+**/*.pem
+**/*.key
+**/portainer-release*.json
+**/__pycache__/

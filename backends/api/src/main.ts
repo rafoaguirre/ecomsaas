@@ -5,7 +5,11 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { requireBackendSchema, type SupabaseClient } from '@ecomsaas/infrastructure/database';
 import { SUPABASE_CLIENT } from './database';
-import { bootstrapEnvWithSecrets, loadLocalEnvFiles } from '@ecomsaas/infrastructure/secrets';
+import {
+  bootstrapEnvWithSecrets,
+  loadLocalEnvFiles,
+  enforceStripeTestMode,
+} from '@ecomsaas/infrastructure/secrets';
 import { OPTIONAL_PRELOAD_KEYS, REQUIRED_SECRET_KEYS } from './config';
 
 async function bootstrap() {
@@ -18,6 +22,7 @@ async function bootstrap() {
     requiredKeys: REQUIRED_SECRET_KEYS,
     optionalKeys: OPTIONAL_PRELOAD_KEYS,
   });
+  enforceStripeTestMode(process.env);
 
   // ConfigModule evaluates while AppModule is imported. Load it only after
   // local overrides and secrets have populated the environment.
