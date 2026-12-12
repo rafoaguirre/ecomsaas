@@ -3,7 +3,11 @@ import { createLogger } from '@ecomsaas/infrastructure/logger';
 import { createSupabaseClient, requireBackendSchema } from '@ecomsaas/infrastructure/database';
 import { SupabaseNotificationDeliveryStore } from '@ecomsaas/infrastructure/automation';
 import { createEmailSender, EmailJobHandlers } from '@ecomsaas/infrastructure/email';
-import { bootstrapEnvWithSecrets, loadLocalEnvFiles } from '@ecomsaas/infrastructure/secrets';
+import {
+  bootstrapEnvWithSecrets,
+  loadLocalEnvFiles,
+  enforceStripeTestMode,
+} from '@ecomsaas/infrastructure/secrets';
 import { OPTIONAL_PRELOAD_KEYS, resolveConfig } from './config.js';
 import { createLowStockAlertJobRunner } from './low-stock/createLowStockAlertJobRunner.js';
 import { createPaymentReconciliationJobRunner } from './payment-reconciliation/createPaymentReconciliationJobRunner.js';
@@ -31,6 +35,7 @@ async function main(): Promise<void> {
   await bootstrapEnvWithSecrets({
     optionalKeys: OPTIONAL_PRELOAD_KEYS,
   });
+  enforceStripeTestMode(process.env);
 
   // 3. Resolve config (throws if Redis unconfigured)
   const config = resolveConfig();

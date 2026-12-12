@@ -109,7 +109,7 @@ class ReleaseTests(unittest.TestCase):
                                             digests=dict.fromkeys(r.SERVICES, 'sha256:' + 'b' * 64))))
 
     def test_invalid_origin_and_wrong_previous_digest_stop_before_build(self):
-        for value in (ENV['VENDOR_URL'], ENV['NEXT_PUBLIC_API_URL'],
+        for value in (ENV['NEXT_PUBLIC_SUPABASE_URL'], ENV['VENDOR_URL'], ENV['NEXT_PUBLIC_API_URL'],
                       'https://Shop.example.test', 'https://shop.example.test:443'):
             with patch.dict(os.environ, STOREFRONT_URL=value), self.assertRaises(r.Stop):
                 r.main()
@@ -202,6 +202,16 @@ class ReleaseTests(unittest.TestCase):
                 r.main()
         self.assertEqual(len(self.fake.puts), 1)
         self.assertEqual(self.fake.health_requests, 2)
+
+    def test_partial_manual_rollback_repairs_digests_even_with_same_tag(self):
+        self.fake.env.update(r.release_vars(self.rec))
+        self.fake.env['API_DIGEST'] = SAVED['API_DIGEST']
+        r.receipt_path(NEW).write_text(json.dumps(self.rec))
+        with patch.object(sys, 'argv', ['release.py', 'rollback', NEW]):
+            r.main()
+            r.main()
+        self.assertEqual(len(self.fake.puts), 1)
+        self.assertEqual(self.fake.env['API_DIGEST'], DIG)
 
     def test_wrong_commit_failing_ci_and_branch_advance_block_rollout(self):
         for responses in (['0' * 40], [SHA, '{"workflow_runs":[]}']):

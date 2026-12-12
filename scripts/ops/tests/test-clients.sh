@@ -37,15 +37,18 @@ docker() {
     exec)
       echo "smoke $6" >&3
       node -e '
-        const [ , fixturePort, title ] = process.argv;
+        const [ , fixturePort, title, fixtureSite ] = process.argv;
         global.fetch = async url => {
           const path = new URL(url).pathname;
+          if (path.startsWith("/auth/")) {
+            return Response.redirect(fixtureSite + "/login", 307);
+          }
           if (path === "/login") {
             return new Response(title + "<input name=\"email\"><script src=\"/_next/static/main.js\"></script>");
           }
           return new Response("", { status: path === "/_next/static/main.js" && process.env.FAIL_PORT !== fixturePort ? 200 : 404 });
         };
-      '"$5" "$6" "$7" ;;
+      '"$5" "$6" "$7" "$8" ;;
     rm) echo "cleanup $3" >&3 ;;
     push) echo "push $2" >&3 ;;
     *) exit 27 ;;

@@ -34,6 +34,7 @@ services:
       - ecomsaas_net
     environment:
       NODE_ENV: production
+      REQUIRE_STRIPE_TEST_KEY: 'true'
       PORT: '3000'
       REDIS_HOST: redis
       REDIS_PORT: '6379'
@@ -70,6 +71,7 @@ services:
       - ecomsaas_net
     environment:
       NODE_ENV: production
+      REQUIRE_STRIPE_TEST_KEY: 'true'
       REDIS_HOST: redis
       REDIS_PORT: '6379'
       REDIS_PASSWORD: '${REDIS_PASSWORD:?Set REDIS_PASSWORD in Portainer or portainer.env}'

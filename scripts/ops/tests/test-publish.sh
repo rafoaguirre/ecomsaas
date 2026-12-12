@@ -36,7 +36,15 @@ case "$1" in
       ref="$5"
       printf '["%s@sha256:%064d"]\n' "${ref%:*}" 0
     fi ;;
-  build) echo build >> "$HOME/sequence" ;;
+  build)
+    python3 - <<'CHECK'
+from pathlib import Path
+assert Path.cwd().stat().st_mode & 0o077 == 0
+for path in Path('packages').iterdir():
+    if path.is_dir():
+        assert path.stat().st_mode & 0o777 == 0o755
+CHECK
+    echo build >> "$HOME/sequence" ;;
   push)
     echo "$2" >> "$HOME/sequence"
     if [[ -f "$HOME/fail" && "$2" == *'/worker:'* ]]; then exit 75; fi ;;

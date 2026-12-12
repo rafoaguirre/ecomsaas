@@ -128,6 +128,7 @@ test('only the worker consumes queues and Redis authentication stays out of comm
     const env = service.environment;
     assert.equal(service.depends_on.redis.condition, 'service_healthy');
     assert.equal(env.NODE_ENV, 'production');
+    assert.equal(env.REQUIRE_STRIPE_TEST_KEY, 'true');
     assert.equal(env.SECRETS_PROVIDER, 'env');
     assert.equal(env.REDIS_HOST, 'redis');
     assert.equal(env.REDIS_PORT, '6379');

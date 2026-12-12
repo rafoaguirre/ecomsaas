@@ -85,13 +85,23 @@ def release_vars(receipt):
     return values
 
 
+def extract_build_context(sha, root):
+    # Keep the enclosing directory private. Docker preserves nested directory
+    # permissions, so the non-root runtime must be able to traverse packages.
+    def build_filter(member, destination):
+        safe = tarfile.data_filter(member, destination)
+        return safe.replace(mode=0o755) if safe and safe.isdir() else safe
+
+    archive = run(['git', 'archive', '--format=tar', sha], REPO, binary=True)
+    with tarfile.open(fileobj=io.BytesIO(archive)) as src:
+        src.extractall(root, filter=build_filter)
+
+
 def publish(sha, registry, platform, fingerprint):
     print('Building and testing the four images from the verified commit...', flush=True)
     run(['docker', 'info', '--format', '{{.ServerVersion}}'], REPO)
     with tempfile.TemporaryDirectory(prefix='ecomsaas-release-') as root:
-        archive = run(['git', 'archive', '--format=tar', sha], REPO, binary=True)
-        with tarfile.open(fileobj=io.BytesIO(archive)) as src:
-            src.extractall(root, filter='data')
+        extract_build_context(sha, root)
         # Validate every public value before pushing any backend images.
         run(['bash', CLIENT_BUILDER, '--validate-only', registry, sha[:12], platform],
             root, client=True)
@@ -214,7 +224,7 @@ class Portainer:
         require(env['REGISTRY'] == registry and re.fullmatch(RELEASE, env[TAG]) and
                 all(re.fullmatch(DIGEST, env[s.upper() + '_DIGEST']) for s in SERVICES),
                 'Check registry, tag and image digests in Portainer.')
-        require(env['STRIPE_SECRET_KEY'].startswith(('sk_test_', 'rk_test_')),
+        require(re.fullmatch(r'[sr]k_test_[A-Za-z0-9_]+', env['STRIPE_SECRET_KEY']),
                 'Only Stripe test stacks are supported.')
         require(re.fullmatch(r'[a-f0-9]{64}', env['REDIS_PASSWORD']),
                 'Use 32 random bytes encoded as lowercase hex for Redis.')
@@ -336,9 +346,9 @@ def main():
     require(platform in ('linux/amd64', 'linux/arm64'), 'Use linux/amd64 or linux/arm64.')
     for name in PUBLIC[:4]:
         https_origin(setting(name))
-    origins = [setting(name) for name in PUBLIC[:3]]
-    require(len(set(origins)) == 3 and all(v == v.lower() and not v.endswith(':443') for v in origins),
-            'Use distinct lowercase API and client origins without the default port.')
+    origins = [setting(name) for name in PUBLIC[:4]]
+    require(len(set(origins)) == len(origins) and all(v == v.lower() and not v.endswith(':443') for v in origins),
+            'Use distinct lowercase API, client and Supabase origins without the default port.')
     profile = [body, platform, *(setting(k) for k in PUBLIC)]
     fingerprint = hashlib.sha256(json.dumps(profile).encode()).hexdigest()
 
@@ -367,7 +377,7 @@ def main():
         exact_main(sha)
     require(before == target.snapshot(body, registry),
             'Stack changed during preparation. Update cancelled.')
-    if previous != release['tag']:
+    if any(before[1][k] != v for k, v in release_vars(release).items()):
         print(f'Submitting one stack update. Previous tag: {previous}', flush=True)
         target.change(before, release)
     target.verify(release, args.timeout)

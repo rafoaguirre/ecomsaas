@@ -119,7 +119,7 @@ for client in storefront vendor; do
   # each anonymous login form and one static asset from the standalone server.
   smoke_id="$(docker run --pull=never --platform "$platform" --network none -d "$image")"
   docker exec "$smoke_id" node -e '
-    const [, port, marker] = process.argv;
+    const [, port, marker, site] = process.argv;
     const base = "http://127.0.0.1:" + port;
     const get = path => fetch(base + path, { redirect: "error", signal: AbortSignal.timeout(3000) });
     (async () => {
@@ -135,11 +135,18 @@ for client in storefront vendor; do
             !asset || (await get(asset[1])).status !== 200) {
           throw new Error("Unexpected login form or missing Next.js assets");
         }
+        for (const path of ["/auth/confirm", "/auth/callback"]) {
+          const result = await fetch(base + path, { redirect: "manual", signal: AbortSignal.timeout(3000) });
+          const location = new URL(result.headers.get("location"));
+          if (result.status !== 307 || location.origin !== site || location.pathname !== "/login") {
+            throw new Error("Wrong public auth redirect");
+          }
+        }
         return;
       }
       throw new Error("Login page did not respond");
     })().catch(error => { console.error(error.message); process.exit(1); });
-  ' "$port" "$marker"
+  ' "$port" "$marker" "$NEXT_PUBLIC_SITE_URL"
   cleanup_client
   echo "$client login smoke passed"
 done

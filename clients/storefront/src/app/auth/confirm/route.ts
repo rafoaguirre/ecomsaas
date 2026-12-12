@@ -1,8 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { authRedirect } from '@ecomsaas/api-client';
 import { createClient } from '@/lib/supabase/server';
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl;
+  const site = process.env.NEXT_PUBLIC_SITE_URL || origin;
   const code = searchParams.get('code');
   const next = searchParams.get('next') ?? '/';
 
@@ -10,9 +12,9 @@ export async function GET(request: NextRequest) {
     const supabase = await createClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
-      return NextResponse.redirect(`${origin}${next}`);
+      return NextResponse.redirect(authRedirect(site, next));
     }
   }
 
-  return NextResponse.redirect(`${origin}/login`);
+  return NextResponse.redirect(authRedirect(site, '/login'));
 }

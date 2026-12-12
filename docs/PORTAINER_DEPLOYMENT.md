@@ -48,7 +48,7 @@ Publication verifies the commit against upstream main and its successful push CI
 1. In [Portainer](https://docs.portainer.io/user/docker/stacks/add) select **Stacks → Add stack → Web editor** or **Upload**. Use a dedicated test name. Supply `docker-compose.portainer.yml` unchanged. The command `./scripts/ops/release-portainer.sh compose` prints the committed template with unexpanded variables.
 2. Enter `REGISTRY` and the five release values from the successful publication in Portainer. They are `ECOMSAAS_IMAGE_TAG`, `API_DIGEST`, `WORKER_DIGEST`, `STOREFRONT_DIGEST` and `VENDOR_DIGEST`. Each application runs by digest. The tag identifies the release.
 3. Use [portainer.env.example](../portainer.env.example) as a server-side checklist. Set a unique Redis password of exactly 64 lowercase hex characters from a password manager or `openssl rand -hex 32`. Provide the matching Supabase URL and public key, service role and JWT secret, Stripe test secret and webhook signing secret. Set `CORS_ORIGIN` to exactly the two HTTPS client origins separated by a comma. Use `LOG_LEVEL=info`. Configure a test sender and HTTPS object storage if needed. The defaults log email and keep uploads in memory.
-4. Keep credentials in the restricted stack settings. Portainer and Docker administrators can inspect container environments. Never put the Portainer token in the stack or paste a rendered Compose configuration, receipt or real logs in a public issue. Review all values before clicking **Deploy the stack**. The first manual deployment bypasses CLI preflight checks.
+4. Keep credentials in the restricted stack settings. Portainer and Docker administrators can inspect container environments. Never put the Portainer token in the stack or paste a rendered Compose configuration, receipt or real logs in a public issue. Review all values before clicking **Deploy the stack**. The first manual deployment bypasses CLI preflight checks. Both backends enforce test-only Stripe credentials at startup through the fixed REQUIRE_STRIPE_TEST_KEY setting in this template. Keep that setting enabled.
 
 ## Verify and update
 
@@ -69,7 +69,7 @@ git log -1 --oneline
 ./scripts/ops/release-portainer.sh deploy
 ```
 
-The updater checks the existing stack, test credentials, origins and receipt. It publishes images, rechecks main and the stack, then submits one update preserving unrelated variables. It waits for [asynchronous stack completion](https://docs.portainer.io/faqs/troubleshooting/stacks-deployments-and-updates/why-did-my-api-client-start-getting-409-errors-after-upgrading), two stable container samples, matching digests, healthy Redis, worker startup, API database and Redis health, and both login forms. A proxy sign-in redirect can prevent these probes. Older worker startup messages may have rolled out of the log window. Inspect failures privately. Never retry a timed-out or conflicting update blindly.
+The updater checks the existing stack, test credentials, origins and receipt. It publishes images, rechecks main and the stack, then submits one update preserving unrelated variables. It waits for [asynchronous stack completion](https://docs.portainer.io/faqs/troubleshooting/stacks-deployments-and-updates/why-did-my-api-client-start-getting-409-errors-after-upgrading), two stable container samples, matching digests, healthy Redis, worker startup, API database and Redis health, and both login forms. The probes check availability. Confirm separately that the proxy serves this release. The client image smoke tests also check the public origin of authentication redirects. A proxy sign-in redirect can prevent these probes. Older worker startup messages may have rolled out of the log window. Inspect failures privately. Never retry a timed-out or conflicting update blindly.
 
 ## Recovery and M1 evidence
 
@@ -79,7 +79,7 @@ Compose can briefly serve mixed versions. A concurrent writer can still race the
 ./scripts/ops/release-portainer.sh rollback "$PREVIOUS_TAG"
 ```
 
-Rollback reads the matching local receipt and reuses its digests. For a failed or stopped stack, wait for all pending changes to finish, then restore all five release values manually. Preserve Redis data. Handle changes to configuration, database schema, queue ownership and template separately. The script never migrates data, changes DNS, prunes images or rolls back automatically.
+Rollback reads the matching local receipt and restores all four digests even if the release tag already matches. For a failed or stopped stack, wait for all pending changes to finish, then restore all five release values manually. Preserve Redis data. Handle changes to configuration, database schema, queue ownership and template separately. The script never migrates data, changes DNS, prunes images or rolls back automatically.
 
 Record the commit, schema, image identities and recovery results privately. Verify scheduled execution, authenticated checkout, test webhook delivery, vendor fulfillment and tracking. Rehearse backup and restore on disposable data. Real order email publication and retry evidence are separate [M1 tasks](IMPLEMENTATION_PLAN.md#active-delivery-milestones). Watch memory, Redis backlog and disk use with Portainer or `docker stats`. The stack has no fixed memory ceiling.
 

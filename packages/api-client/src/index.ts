@@ -1,3 +1,4 @@
+export { authRedirect } from './auth-redirect';
 export { ApiError } from './api-error';
 export {
   createApiClient,
