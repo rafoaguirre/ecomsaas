@@ -54,9 +54,7 @@ print_registry_note() {
 
   cat <<EOF
 Note: Docker image references cannot include http://.
-If $REGISTRY is a plain HTTP registry, configure this local Docker daemon with
-insecure-registries before pushing. Configure the Portainer host the same way
-before deploying, because it also pulls from this registry.
+Use a private HTTPS registry or a registry bound to this Docker host's loopback.
 EOF
 }
 
@@ -155,7 +153,7 @@ for service in "${SERVICES[@]}"; do
 
   echo
   echo "==> Building $image"
-  docker build --platform "$PLATFORM" -f "$dockerfile" -t "$image" .
+  docker build --load --platform "$PLATFORM" -f "$dockerfile" -t "$image" .
   bash scripts/ops/smoke-image.sh "$service" "$image"
 done
 

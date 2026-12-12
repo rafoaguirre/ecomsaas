@@ -17,6 +17,7 @@ Use `docs/AGENT_GUIDE.md` as the primary instruction source for this repository.
 
 - Follow the December 2026 milestones in [the implementation plan](../docs/IMPLEMENTATION_PLAN.md). Prioritize release proof, durable resumable checkout, operational visibility and measured performance, then a polished commerce demo and bounded read-only copilot.
 - Keep Supabase authentication, the modular API and worker, and the existing deployment profiles. Scope architecture improvements to an active feature or a demonstrated operational need.
+- The [five-service Portainer release](../docs/PORTAINER_DEPLOYMENT.md) is operator-initiated. Keep builds free of server credentials and the deployment endpoint outside CI. Preserve the separate three-service backend stack.
 - Actual image startup and PostgreSQL upgrade/rollback regressions exist. Live cloud deployment, browser journey, recovery rehearsal, and capacity evidence remain separate verification work.
 - Treat phase numbers as backlog organization. The historical week schedule and June alignment audit do not define current delivery dates or open findings.
 

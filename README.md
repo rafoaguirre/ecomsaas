@@ -18,7 +18,7 @@ A multi-tenant TypeScript e-commerce platform enabling vendors to create and man
 
 ## 🏛️ Architecture At a Glance
 
-This diagram shows the queue-enabled runtime used by the scale and Portainer profiles. The GCP demo uses Cloud Scheduler to invoke application use cases through authenticated API endpoints, with Redis and the persistent worker omitted. Both Next.js clients need separate hosting. See the [deployment profiles and cost limits](infra/terraform/README.md#deployment-profiles-and-costs).
+This diagram shows the queue-enabled runtime used by the scale and Portainer profiles. The GCP demo uses Cloud Scheduler to invoke application use cases through authenticated API endpoints, with Redis and the persistent worker omitted. The GCP profiles require separate frontend hosting. The [Portainer test stack](docs/PORTAINER_DEPLOYMENT.md) can also host both Next.js clients. See the [deployment profiles and cost limits](infra/terraform/README.md#deployment-profiles-and-costs).
 
 ```mermaid
 flowchart LR
@@ -162,7 +162,9 @@ Start the current local infrastructure stack, which provisions Redis and the sta
 docker compose up -d
 ```
 
-**Portainer deployment** uses the API, persistent worker, and authenticated Redis on your existing host. Build and test the actual image startup with `scripts/ops/build-ecomsaas-images.sh`. For Compose CLI, copy `portainer.env.example` to `portainer.env`, configure credentials and the published tag, then run `docker compose --env-file portainer.env -f docker-compose.ecomsaas.local.yml up -d`. For Portainer Git or upload deployment, enter those same variables in the stack UI. Each service receives an explicit subset of variables from Compose. The Docker host must reach the configured registry. See [deployment profiles and costs](./infra/terraform/README.md#deployment-profiles-and-costs).
+**Five-service Portainer test deployment** packages both web apps, API, worker and Redis in one stack with loopback ports. Follow the [first release and rollback guide](docs/PORTAINER_DEPLOYMENT.md). Run `./scripts/ops/release-portainer.sh plan` for an offline preview.
+
+**Backend-only Portainer deployment** uses the API, persistent worker, and authenticated Redis on your existing host. Build and test the actual image startup with `scripts/ops/build-ecomsaas-images.sh`. For Compose CLI, copy `portainer.env.example` to `portainer.env`, configure credentials and the published tag, then run `docker compose --env-file portainer.env -f docker-compose.ecomsaas.local.yml up -d`. For Portainer Git or upload deployment, enter those same variables in the stack UI. Each service receives an explicit subset of variables from Compose. The Docker host must reach the configured registry. See [deployment profiles and costs](./infra/terraform/README.md#deployment-profiles-and-costs).
 
 ### Environment Setup
 

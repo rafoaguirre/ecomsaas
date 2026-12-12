@@ -49,6 +49,40 @@ jobs:
       - name: Exercise the image default command
         run: bash scripts/ops/smoke-image.sh '${{ matrix.service }}' 'ecomsaas-ci:${{ matrix.name }}'
 
+  portainer-test:
+    name: Portainer release checks
+    needs: [secret-scan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Simulate publication and stack updates offline
+        run: |
+          python3 -B -m unittest discover -s scripts/ops/tests -p 'test_*.py'
+          bash scripts/ops/tests/test-clients.sh
+          bash scripts/ops/tests/test-publish.sh
+      - name: Smoke the private Redis configuration with disposable data
+        run: bash scripts/ops/tests/smoke-portainer-redis.sh
+      - name: Build and smoke the two standalone clients without publishing
+        env:
+          NEXT_PUBLIC_API_URL: https://api.example.test
+          STOREFRONT_URL: https://shop.example.test
+          VENDOR_URL: https://vendor.example.test
+          NEXT_PUBLIC_SUPABASE_URL: https://db.example.test
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_fixture
+          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk_test_fixture
+        run: bash scripts/ops/build-clients.sh --no-push registry.example.test fixture linux/amd64
+
   secret-scan:
     name: Secret Scan
     runs-on: ubuntu-latest

@@ -42,6 +42,9 @@ if [ "$service" = api ]; then
   ' >/dev/null
   printf 'CORS_ORIGIN=https://base.example\n' > "$fixtures/.env"
   printf 'CORS_ORIGIN=https://local.example\n' > "$fixtures/.env.local"
+  # The non-root image must be able to read these synthetic fixtures even
+  # when the operator runs with a private umask. The temp directory is 0700.
+  chmod 0644 "$fixtures/.env" "$fixtures/.env.local"
   docker run -d --name "$name" --network "$network" \
     --mount "type=bind,src=$fixtures/.env,dst=/app/backends/api/.env,readonly" \
     --mount "type=bind,src=$fixtures/.env.local,dst=/app/backends/api/.env.local,readonly" \
