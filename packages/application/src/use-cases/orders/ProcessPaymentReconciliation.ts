@@ -46,12 +46,18 @@ export class ProcessPaymentReconciliation {
     let ordersSkipped = 0;
     const failures: Error[] = [];
 
+    let cursor: string | undefined;
     while (orders.length > 0) {
+      const tail = orders[orders.length - 1];
+      if (!tail) break;
+      const key = tail.createdAt.toISOString() + '|' + tail.id;
+      if (cursor === key) throw new Error('Reconciliation cursor did not advance');
+      cursor = key;
       ordersEvaluated += orders.length;
       for (const order of orders) {
         try {
           const providerPaymentId = order.payment.providerPaymentId;
-          if (!providerPaymentId) {
+          if (!providerPaymentId || order.payment.provider !== this.gateway.provider) {
             ordersSkipped += 1;
             continue;
           }
@@ -74,7 +80,7 @@ export class ProcessPaymentReconciliation {
               const receipt = preparePaymentReceipt(
                 order,
                 {
-                  provider: order.payment.provider ?? 'stripe',
+                  provider: this.gateway.provider,
                   providerPaymentId,
                   amount: payment.amount,
                   currency: payment.currency,
@@ -189,7 +195,6 @@ export class ProcessPaymentReconciliation {
         }
       }
 
-      if (orders.length < 100) break;
       const last = orders[orders.length - 1];
       if (!last) break;
       orders = await this.store.findOrdersNeedingReconciliation({
@@ -231,7 +236,7 @@ export class ProcessPaymentReconciliation {
       id: this.idGenerator.generate('payment'),
       orderId: order.id,
       storeId: order.storeId,
-      provider: order.payment.provider ?? 'stripe',
+      provider: this.gateway.provider,
       providerPaymentId: payment.providerPaymentId,
       // One observation per provider intent/status, stable across job retries.
       providerEventId: `reconciliation:${payment.providerPaymentId}:${status}`,

@@ -1,11 +1,12 @@
 import type { ProductAvailability } from '@ecomsaas/domain/enums';
 import type { Money, Image } from '@ecomsaas/domain/value-objects';
 import type { ProductModel, Result, NotFoundError } from '@ecomsaas/domain';
-import { err, ProductModel as PM } from '@ecomsaas/domain';
+import { err } from '@ecomsaas/domain';
 import type { ProductRepository } from '../../ports';
 
 export interface UpdateProductInput {
   id: string;
+  isActive?: boolean;
   name?: string;
   description?: string;
   price?: Money;
@@ -26,11 +27,13 @@ export interface UpdateProductInput {
 /**
  * UpdateProduct use case.
  *
- * Loads the product, applies partial updates via ProductModel.fromData
+ * Loads the product, applies editable fields via the aggregate
  * (preserving invariants via the constructor validation), then persists.
  */
 export class UpdateProduct {
-  constructor(private readonly productRepository: ProductRepository) {}
+  constructor(
+    private readonly productRepository: Pick<ProductRepository, 'findById' | 'updateCatalog'>
+  ) {}
 
   async execute(input: UpdateProductInput): Promise<Result<ProductModel, NotFoundError | Error>> {
     const findResult = await this.productRepository.findById(input.id);
@@ -56,28 +59,12 @@ export class UpdateProduct {
         : current.inventory;
 
     try {
-      const updated = PM.fromData({
-        id: current.id,
-        storeId: current.storeId,
-        name: input.name ?? current.name,
-        slug: current.slug,
-        description: input.description !== undefined ? input.description : current.description,
-        price: input.price ?? current.price,
-        compareAtPrice:
-          input.compareAtPrice !== undefined ? input.compareAtPrice : current.compareAtPrice,
-        images: input.images ?? current.images,
-        categoryId: input.categoryId !== undefined ? input.categoryId : current.categoryId,
-        supplierId: input.supplierId !== undefined ? input.supplierId : current.supplierId,
-        availability: input.availability ?? current.availability,
-        inventory: updatedInventory,
-        variants: current.variants,
-        tags: input.tags ?? current.tags,
-        metadata: input.metadata ?? current.metadata,
-        createdAt: current.createdAt,
-        updatedAt: new Date(),
+      const updated = current.editCatalog({ ...input, inventory: updatedInventory });
+      return this.productRepository.updateCatalog(updated, {
+        isActive: input.isActive,
+        inventoryChanged: input.inventory !== undefined,
+        previousInventory: current.inventory,
       });
-
-      return this.productRepository.save(updated);
     } catch (error) {
       return err(error as Error);
     }

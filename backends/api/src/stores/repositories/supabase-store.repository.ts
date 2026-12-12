@@ -1,3 +1,4 @@
+import { ConcurrencyError } from '@ecomsaas/domain';
 import { Inject, Injectable } from '@nestjs/common';
 import type { StoreRepository } from '@ecomsaas/application/ports';
 import { NotFoundError, StoreModel, err, ok, type Result } from '@ecomsaas/domain';
@@ -188,6 +189,7 @@ export class SupabaseStoreRepository implements StoreRepository {
       .single<StoreRow>();
 
     if (error) {
+      if (error.code === '23505') return err(new ConcurrencyError('Record already exists'));
       return err(new Error(`Failed to save store: ${error.message}`));
     }
 

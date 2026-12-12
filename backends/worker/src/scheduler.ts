@@ -1,6 +1,10 @@
 import { Cron } from 'croner';
 import type { WorkerDeps } from './deps.js';
-import { WORKER_JOBS } from './processors.js';
+import {
+  WORKER_JOBS,
+  DEFAULT_LOW_STOCK_THRESHOLD,
+  DEFAULT_STALE_ORDER_MAX_AGE_HOURS,
+} from '@ecomsaas/application/ports';
 
 /**
  * Cron schedule definitions.
@@ -19,13 +23,16 @@ const SCHEDULES = [
     name: WORKER_JOBS.LOW_STOCK_ALERTS,
     /** Daily at 06:00 UTC */
     cron: '0 6 * * *',
-    data: () => ({ triggeredAt: new Date().toISOString(), threshold: 10 }),
+    data: () => ({ triggeredAt: new Date().toISOString(), threshold: DEFAULT_LOW_STOCK_THRESHOLD }),
   },
   {
     name: WORKER_JOBS.STALE_ORDER_CLEANUP,
     /** Daily at 03:00 UTC */
     cron: '0 3 * * *',
-    data: () => ({ triggeredAt: new Date().toISOString(), maxAgeHours: 72 }),
+    data: () => ({
+      triggeredAt: new Date().toISOString(),
+      maxAgeHours: DEFAULT_STALE_ORDER_MAX_AGE_HOURS,
+    }),
   },
 ] as const;
 

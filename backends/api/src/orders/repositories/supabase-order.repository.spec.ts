@@ -65,6 +65,18 @@ describe('SupabaseOrderRepository transactional placement', () => {
       client as unknown as SupabaseClient
     ).placeOrder(input);
     expect(result.isErr()).toBe(true);
-    if (result.isErr()) expect(result.error.message).toContain('insufficient stock');
+    if (result.isErr()) expect(result.error.message).toBe('Failed to place order');
+  });
+});
+
+it.each([
+  ['40001', 'catalog detail'],
+  ['P0001', 'Insufficient stock for product example'],
+])('reports placement conflicts safely (%s)', async (code, message) => {
+  const rpc = vi.fn().mockResolvedValue({ data: null, error: { code, message } });
+  const result = await new SupabaseOrderRepository({ rpc } as never).placeOrder(input);
+  expect(result.isErr() && result.error).toMatchObject({
+    code: 'CONCURRENCY_ERROR',
+    message: 'Store or inventory changed. Refresh your cart.',
   });
 });

@@ -1,6 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { ProductRepository } from '@ecomsaas/application/ports';
-import { NotFoundError, ProductModel, err, ok, type Result } from '@ecomsaas/domain';
+import {
+  ConcurrencyError,
+  NotFoundError,
+  ProductModel,
+  err,
+  ok,
+  type Result,
+} from '@ecomsaas/domain';
 import type { CurrencyCode } from '@ecomsaas/domain';
 import type { SupabaseClient } from '@ecomsaas/infrastructure/database';
 import { SUPABASE_CLIENT } from '../../database';
@@ -32,6 +39,17 @@ type ProductRow = {
 export class SupabaseProductRepository implements ProductRepository {
   constructor(@Inject(SUPABASE_CLIENT) private readonly supabase: SupabaseClient) {}
 
+  async findActiveByIds(storeId: string, ids: string[]) {
+    const { data, error } = await this.supabase
+      .from('products')
+      .select('*')
+      .eq('store_id', storeId)
+      .eq('is_active', true)
+      .in('id', ids)
+      .returns<ProductRow[]>();
+    if (error) throw new Error('Catalog lookup failed', { cause: error });
+    return (data ?? []).map((row) => this.toProductModel(row));
+  }
   async findById(
     id: string,
     options?: { activeOnly?: boolean }
@@ -196,7 +214,7 @@ export class SupabaseProductRepository implements ProductRepository {
     };
   }
 
-  async save(product: ProductModel): Promise<Result<ProductModel, Error>> {
+  private payload(product: ProductModel) {
     const payload = {
       id: product.id,
       store_id: product.storeId,
@@ -219,9 +237,37 @@ export class SupabaseProductRepository implements ProductRepository {
       updated_at: product.updatedAt.toISOString(),
     };
 
+    return payload;
+  }
+  async updateCatalog(
+    product: ProductModel,
+    options: Parameters<ProductRepository['updateCatalog']>[1]
+  ): Promise<Result<ProductModel, Error>> {
+    const { inventory, ...fields } = this.payload(product);
+    const changes = {
+      ...fields,
+      ...(options.inventoryChanged ? { inventory } : {}),
+      ...(options.isActive === undefined ? {} : { is_active: options.isActive }),
+    };
+    let query = this.supabase
+      .from('products')
+      .update(changes)
+      .eq('id', product.id)
+      .eq('store_id', product.storeId);
+    if (options.inventoryChanged) {
+      query = options.previousInventory
+        ? query.eq('inventory', JSON.stringify(options.previousInventory))
+        : query.is('inventory', null);
+    }
+    const { data, error } = await query.select('*').maybeSingle<ProductRow>();
+    if (error) return err(new Error('Product update failed', { cause: error }));
+    if (!data) return err(new ConcurrencyError('Product changed during editing'));
+    return ok(this.toProductModel(data));
+  }
+  async save(product: ProductModel): Promise<Result<ProductModel, Error>> {
     const { data, error } = await this.supabase
       .from('products')
-      .upsert(payload)
+      .insert(this.payload(product))
       .select('*')
       .limit(1)
       .single<ProductRow>();

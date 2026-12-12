@@ -32,6 +32,7 @@ export interface PaymentInfo {
  */
 export interface FulfillmentInfo {
   type: FulfillmentType;
+  recipientName?: string;
   address?: Address;
   scheduledFor?: Date;
   trackingNumber?: string;

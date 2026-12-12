@@ -17,7 +17,7 @@ import { validateSchema, safeValidateSchema } from '../helpers';
 describe('value object schemas', () => {
   it('should validate Money and MoneyInput shapes', () => {
     expect(MoneySchema.parse({ amount: 1000n, currency: 'USD' }).currency).toBe('USD');
-    expect(MoneyInputSchema.parse({ amount: 1000, currency: 'USD' }).amount).toBe(1000);
+    expect(MoneyInputSchema.parse({ amount: 1000, currency: 'USD' }).amount).toBe('1000');
   });
 
   it('should validate Address shape', () => {
@@ -116,7 +116,7 @@ describe('DTO schemas', () => {
       price: { amount: 500, currency: 'USD' },
     });
 
-    expect(input.price.amount).toBe(500);
+    expect(input.price.amount).toBe('500');
   });
 
   it('should validate CreateOrderRequest', () => {
@@ -149,4 +149,29 @@ describe('DTO schemas', () => {
 
     expect(result.success).toBe(false);
   });
+});
+
+it('accepts exact minor units without rounding and rejects unsafe numeric input', () => {
+  expect(MoneyInputSchema.parse({ amount: '9007199254740993', currency: 'USD' }).amount).toBe(
+    '9007199254740993'
+  );
+  for (const amount of [Number.MAX_SAFE_INTEGER + 1, 'abc', '3.9', '-1', '9223372036854775808'])
+    expect(MoneyInputSchema.safeParse({ amount, currency: 'CAD' }).success).toBe(false);
+});
+
+it('aligns catalog currencies and exact checkout limits and rejects unsupported variant orders', () => {
+  const price = CreateProductRequestSchema.shape.price;
+  for (const currency of ['CAD', 'USD', 'EUR', 'GBP'])
+    expect(price.parse({ currency, amount: '99999999' }).amount).toBe('99999999');
+  for (const [currency, amount] of [
+    ['BTC', '10'],
+    ['USD', '100000000'],
+    ['USD', 'abc'],
+  ])
+    expect(price.safeParse({ currency, amount }).success).toBe(false);
+  expect(
+    CreateOrderRequestSchema.shape.items.safeParse([
+      { productId: 'item', quantity: 1, variantId: 'other' },
+    ]).success
+  ).toBe(false);
 });

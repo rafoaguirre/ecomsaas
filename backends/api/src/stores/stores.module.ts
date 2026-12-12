@@ -1,22 +1,17 @@
-import { Module, forwardRef } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { GetStore, CreateStore, UpdateStore } from '@ecomsaas/application/use-cases';
 import { createIdGenerator } from '@ecomsaas/infrastructure/id-generator';
 import { OwnershipModule } from '../common/authorization';
 import { StoresController } from './stores.controller';
 import { StoresService } from './stores.service';
-import { STORE_REPOSITORY } from './store.tokens';
+import { StorePersistenceModule } from './persistence.module';
 import { SupabaseStoreRepository } from './repositories/supabase-store.repository';
 
 @Module({
-  imports: [forwardRef(() => OwnershipModule)],
+  imports: [StorePersistenceModule, OwnershipModule],
   controllers: [StoresController],
   providers: [
     StoresService,
-    SupabaseStoreRepository,
-    {
-      provide: STORE_REPOSITORY,
-      useExisting: SupabaseStoreRepository,
-    },
     {
       provide: GetStore,
       useFactory: (repo: SupabaseStoreRepository) => new GetStore(repo),
@@ -33,6 +28,6 @@ import { SupabaseStoreRepository } from './repositories/supabase-store.repositor
       inject: [SupabaseStoreRepository],
     },
   ],
-  exports: [StoresService, STORE_REPOSITORY],
+  exports: [StoresService, StorePersistenceModule, CreateStore],
 })
 export class StoresModule {}

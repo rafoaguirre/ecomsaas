@@ -1,3 +1,4 @@
+import { ConcurrencyError } from '@ecomsaas/domain';
 import { Inject, Injectable } from '@nestjs/common';
 import type { VendorProfileRepository } from '@ecomsaas/application/ports';
 import { NotFoundError, VendorProfileModel, err, ok, type Result } from '@ecomsaas/domain';
@@ -88,6 +89,7 @@ export class SupabaseVendorProfileRepository implements VendorProfileRepository 
       .single<VendorProfileRow>();
 
     if (error) {
+      if (error.code === '23505') return err(new ConcurrencyError('Record already exists'));
       return err(new Error(`Failed to save vendor profile: ${error.message}`));
     }
 

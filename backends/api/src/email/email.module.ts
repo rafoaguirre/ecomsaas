@@ -1,3 +1,4 @@
+import { OrderEmailRelay } from './order-email-relay';
 import { Global, Module, Logger, Inject, Optional, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { EmailSender, NotificationDeliveryStore } from '@ecomsaas/application/ports';
@@ -20,6 +21,7 @@ const logger = new Logger('EmailModule');
 @Global()
 @Module({
   providers: [
+    OrderEmailRelay,
     {
       provide: EMAIL_SENDER,
       useFactory: (config: ConfigService): EmailSender => {
@@ -31,7 +33,7 @@ const logger = new Logger('EmailModule');
 
         if (mode === 'console') {
           logger.warn(
-            'RESEND_API_KEY not configured — using console email sender (emails printed to stdout)'
+            'RESEND_API_KEY not configured — simulating email delivery (only message IDs are logged)'
           );
           return sender;
         }
@@ -48,7 +50,7 @@ const logger = new Logger('EmailModule');
       inject: [SUPABASE_CLIENT],
     },
   ],
-  exports: [EMAIL_SENDER, NOTIFICATION_DELIVERY_STORE],
+  exports: [OrderEmailRelay, EMAIL_SENDER, NOTIFICATION_DELIVERY_STORE],
 })
 export class EmailModule implements OnModuleInit {
   constructor(

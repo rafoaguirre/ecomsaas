@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { InMemoryStorage, StorageError, createStorage } from './Storage';
+import { S3Storage, InMemoryStorage, StorageError, createStorage } from './index';
 
 describe('InMemoryStorage', () => {
   let storage: InMemoryStorage;
@@ -138,4 +138,20 @@ describe('createStorage', () => {
     const obj = await storage.get('test.txt');
     expect(obj?.data.toString()).toBe('Hello');
   });
+});
+
+it('binds PUT signatures to the requested content type', async () => {
+  const storage = new S3Storage({
+    bucket: 'fixture',
+    region: 'us-east-1',
+    endpoint: 'https://storage.example.test',
+    accessKeyId: 'example',
+    secretAccessKey: 'example',
+    forcePathStyle: true,
+  });
+  const url = new URL(await storage.getPresignedUploadUrl('products/img.png', 'image/png', 600));
+  expect(url.searchParams.get('X-Amz-SignedHeaders')?.split(';')).toContain('content-type');
+  expect(url.searchParams.get('X-Amz-Expires')).toBe('600');
+  expect([...url.searchParams.keys()].filter((key) => /checksum/i.test(key))).toEqual([]);
+  expect(url.href).not.toEqual(await storage.getSignedUrl('products/img.png', 600));
 });

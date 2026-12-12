@@ -79,7 +79,7 @@ describe('SupabaseStaleOrderCleanupStore', () => {
   it('returns the committed inventory count from the versioned RPC, including zero', async () => {
     const supabase = createSupabaseMock({ data: 0, error: null });
     const store = new SupabaseStaleOrderCleanupStore(supabase as never);
-    await expect(store.cancelOrder(createOrder(), createOrder())).resolves.toEqual({
+    await expect(store.cancelOrder(createOrder())).resolves.toEqual({
       status: 'cancelled',
       unitsReleased: 0,
     });
@@ -92,7 +92,7 @@ describe('SupabaseStaleOrderCleanupStore', () => {
   it('rejects a missing inventory count', async () => {
     const supabase = createSupabaseMock({ data: null, error: null });
     const store = new SupabaseStaleOrderCleanupStore(supabase as never);
-    await expect(store.cancelOrder(createOrder(), createOrder())).rejects.toThrow(
+    await expect(store.cancelOrder(createOrder())).rejects.toThrow(
       'Invalid released inventory count'
     );
   });
@@ -103,7 +103,7 @@ describe('SupabaseStaleOrderCleanupStore', () => {
     });
     const store = new SupabaseStaleOrderCleanupStore(supabase as never);
 
-    await expect(store.cancelOrder(createOrder(), createOrder())).resolves.toEqual({
+    await expect(store.cancelOrder(createOrder())).resolves.toEqual({
       status: 'conflict',
     });
   });
@@ -114,7 +114,7 @@ describe('SupabaseStaleOrderCleanupStore', () => {
     });
     const store = new SupabaseStaleOrderCleanupStore(supabase as never);
 
-    await expect(store.cancelOrder(createOrder(), createOrder())).rejects.toThrow(
+    await expect(store.cancelOrder(createOrder())).rejects.toThrow(
       'Failed to cancel stale order order-1: Inventory restore failed'
     );
   });

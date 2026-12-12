@@ -7,7 +7,6 @@ import type { Address } from '@ecomsaas/domain/value-objects';
 export interface CreateOrderRequest {
   items: Array<{
     productId: string;
-    variantId?: string;
     quantity: number;
   }>;
   payment: {
@@ -15,6 +14,7 @@ export interface CreateOrderRequest {
   };
   fulfillment: {
     type: FulfillmentType;
+    recipientName?: string;
     address?: Address;
     scheduledFor?: string;
     notes?: string;

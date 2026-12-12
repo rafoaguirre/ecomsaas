@@ -1,4 +1,5 @@
 import {
+  supportsCheckoutCurrency,
   FulfillmentType,
   OrderStatus,
   PaymentMethod,
@@ -42,12 +43,17 @@ export const UpdateStoreRequestSchema = z.object({
   metadata: MetadataSchema.optional(),
 });
 
+const catalogPrice = MoneyInputSchema.refine(
+  ({ currency, amount }) => supportsCheckoutCurrency(currency) && Number(amount) <= 99999999,
+  'Choose a supported catalog currency and at most 99999999 minor units'
+);
+
 export const CreateProductRequestSchema = z.object({
   storeId: z.string().uuid(),
   name: z.string().min(1),
   description: z.string().optional(),
-  price: MoneyInputSchema,
-  compareAtPrice: MoneyInputSchema.optional(),
+  price: catalogPrice,
+  compareAtPrice: catalogPrice.optional(),
   images: z.array(ImageUploadSchema).optional(),
   categoryId: z.string().min(1).optional(),
   supplierId: z.string().min(1).optional(),
@@ -64,7 +70,7 @@ export const CreateProductRequestSchema = z.object({
       z.object({
         name: z.string().min(1),
         sku: z.string().optional(),
-        price: MoneyInputSchema.optional(),
+        price: catalogPrice.optional(),
         attributes: z.record(z.string(), z.string()),
       })
     )
@@ -74,10 +80,11 @@ export const CreateProductRequestSchema = z.object({
 });
 
 export const UpdateProductRequestSchema = z.object({
+  isActive: z.boolean().optional(),
   name: z.string().min(1).optional(),
   description: z.string().optional(),
-  price: MoneyInputSchema.optional(),
-  compareAtPrice: MoneyInputSchema.optional(),
+  price: catalogPrice.optional(),
+  compareAtPrice: catalogPrice.optional(),
   images: z.array(ImageUploadSchema).optional(),
   categoryId: z.string().min(1).optional(),
   supplierId: z.string().min(1).optional(),
@@ -98,16 +105,18 @@ export const CreateOrderRequestSchema = z.object({
     .array(
       z.object({
         productId: z.string().min(1),
-        variantId: z.string().optional(),
+        variantId: z.never().optional(),
         quantity: z.number().int().positive(),
       })
     )
-    .min(1),
+    .min(1)
+    .max(100),
   payment: z.object({
     method: z.nativeEnum(PaymentMethod),
   }),
   fulfillment: z.object({
     type: z.nativeEnum(FulfillmentType),
+    recipientName: z.string().trim().min(1).max(160).optional(),
     address: AddressSchema.optional(),
     scheduledFor: TimestampSchema.optional(),
     notes: z.string().optional(),
@@ -116,6 +125,9 @@ export const CreateOrderRequestSchema = z.object({
   metadata: MetadataSchema.optional(),
 });
 
+export const CheckoutRequestSchema = CreateOrderRequestSchema.extend({
+  attemptId: z.string().uuid(),
+});
 export const UpdateOrderStatusRequestSchema = z.object({
   status: z.nativeEnum(OrderStatus),
   trackingNumber: z.string().optional(),

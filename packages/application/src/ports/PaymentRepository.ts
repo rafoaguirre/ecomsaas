@@ -7,6 +7,7 @@ import type { Payment, PaymentStatus, Result } from '@ecomsaas/domain';
  * The orders.payment JSONB summary is updated separately via OrderRepository.
  */
 export interface PaymentRepository {
+  attachIntent(orderId: string, userId: string, provider: string, intent: string): Promise<void>;
   /**
    * Record a new payment attempt/event.
    */

@@ -18,7 +18,10 @@ export const MoneySchema = z.object({
 });
 
 export const MoneyInputSchema = z.object({
-  amount: z.number().int().nonnegative(),
+  amount: z
+    .union([z.string().regex(/^(0|[1-9][0-9]{0,18})$/), z.number().int().nonnegative().safe()])
+    .transform(String)
+    .pipe(z.string().refine((value) => BigInt(value) <= 9223372036854775807n)),
   currency: CurrencyCodeSchema,
 });
 

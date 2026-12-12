@@ -98,6 +98,12 @@ export class UserAccountModel extends AggregateRoot<UserAccount> implements User
     validateRequired(this.fullName, 'User full name');
   }
 
+  editDetails(input: Partial<Pick<UserAccount, 'defaultLocale' | 'metadata'>>): UserAccountModel {
+    return this.withUpdates({
+      defaultLocale: input.defaultLocale ?? this.defaultLocale,
+      metadata: input.metadata ? { ...this.metadata, ...input.metadata } : this.metadata,
+    });
+  }
   private withUpdates(updates: Partial<UserAccount>): UserAccountModel {
     return new UserAccountModel({ ...this.props, ...updates, updatedAt: new Date() });
   }

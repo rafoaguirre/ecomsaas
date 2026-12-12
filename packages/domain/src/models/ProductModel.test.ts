@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ProductModel } from './ProductModel';
+import { ProductModel, stockLevel } from './ProductModel';
 import type { CreateProductInput } from './ProductModel';
 import { ProductAvailability } from '../enums';
 import type { Money } from '../value-objects';
@@ -463,4 +463,10 @@ describe('ProductModel', () => {
       expect(data.tags).toEqual(['sale']);
     });
   });
+});
+
+it('uses different badge and alert thresholds with a distinct depleted state', () => {
+  const levels = (threshold: number) => [0, 1, 5, 6, 10, 11].map((q) => stockLevel(q, threshold));
+  expect(levels(5)).toEqual(['empty', 'low', 'low', 'normal', 'normal', 'normal']);
+  expect(levels(10)).toEqual(['empty', 'low', 'low', 'low', 'low', 'normal']);
 });

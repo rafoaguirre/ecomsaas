@@ -1,3 +1,4 @@
+import { ConcurrencyError } from '@ecomsaas/domain';
 import { Inject, Injectable } from '@nestjs/common';
 import type { UserRepository } from '@ecomsaas/application/ports';
 import { NotFoundError, UserAccountModel, err, ok, type Result } from '@ecomsaas/domain';
@@ -92,6 +93,7 @@ export class SupabaseUserRepository implements UserRepository {
       .single<ProfileRow>();
 
     if (error) {
+      if (error.code === '23505') return err(new ConcurrencyError('Record already exists'));
       return err(new Error(`Failed to save profile: ${error.message}`));
     }
 

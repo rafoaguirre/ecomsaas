@@ -2,6 +2,7 @@ import {
   NotFoundError,
   ValidationError,
   MoneyVO,
+  supportsCheckoutCurrency,
   PaymentStatus,
   ProductAvailability,
   err,
@@ -27,6 +28,7 @@ import type {
  * Simplified input that doesn't require the caller to calculate totals.
  */
 export interface PlaceOrderInput {
+  checkoutId?: string;
   storeId: string;
   userId: string;
   items: Array<{
@@ -74,7 +76,7 @@ export interface PlaceOrderInput {
 export class PlaceOrder {
   constructor(
     private readonly orderStore: OrderPlacementStore,
-    private readonly productRepository: ProductRepository,
+    private readonly productRepository: Pick<ProductRepository, 'findActiveByIds'>,
     private readonly storeRepository: StoreRepository,
     private readonly idGenerator: IdGenerator
   ) {}
@@ -101,14 +103,16 @@ export class PlaceOrder {
     const orderItems: OrderItem[] = [];
     let currency: CurrencyCode | undefined;
 
+    if (input.items.some((item) => item.variantId !== undefined))
+      return err(new ValidationError('Variant checkout is not available'));
+    const ids = [...new Set(input.items.map((item) => item.productId))];
+    if (!ids.length)
+      return err(new ValidationError('Order must have at least one item', { field: 'items' }));
+    const active = await this.productRepository.findActiveByIds(input.storeId, ids);
+    const products = new Map(active.map((product) => [product.id, product]));
     for (const item of input.items) {
-      const productResult = await this.productRepository.findById(item.productId);
-      if (productResult.isErr()) {
-        return err(new NotFoundError('Product', item.productId));
-      }
-
-      const product = productResult.value;
-
+      const product = products.get(item.productId);
+      if (!product) return err(new NotFoundError('Product', item.productId));
       // Verify product belongs to the store
       if (product.storeId !== input.storeId) {
         return err(
@@ -155,8 +159,6 @@ export class PlaceOrder {
         id: this.idGenerator.generate(),
         productId: product.id,
         productName: product.name,
-        variantId: item.variantId,
-        variantName: undefined, // TODO: Look up variant name if variantId provided
         quantity: item.quantity,
         unitPrice,
         subtotal: lineSubtotal.value(),
@@ -179,9 +181,16 @@ export class PlaceOrder {
       MoneyVO.zero(currency)
     );
 
+    if (
+      input.checkoutId &&
+      (!supportsCheckoutCurrency(subtotal.currency) ||
+        subtotal.amount <= 0n ||
+        subtotal.amount > 99999999n)
+    )
+      return err(new ValidationError('Unsupported checkout currency or amount'));
     // 4. Prepare the aggregate before the transactional placement operation.
     const orderData: Omit<CreateOrderInput, 'referenceId'> = {
-      id: this.idGenerator.generate(),
+      id: input.checkoutId ?? this.idGenerator.generate(),
       storeId: input.storeId,
       userId: input.userId,
       items: orderItems,

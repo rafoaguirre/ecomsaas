@@ -1,6 +1,6 @@
+import type { MoneyDTO } from '../MoneyDTO';
 import type { ProductAvailability } from '@ecomsaas/domain/enums';
 import type { Image } from '@ecomsaas/domain/value-objects';
-import type { MoneyResponse } from '../orders/OrderResponse';
 
 /**
  * JSON-safe product variant for API responses
@@ -9,7 +9,7 @@ export interface ProductVariantResponse {
   id: string;
   name: string;
   sku?: string;
-  price?: MoneyResponse;
+  price?: MoneyDTO;
   inventory?: {
     quantity: number;
     trackQuantity: boolean;
@@ -26,8 +26,8 @@ export interface ProductResponse {
   name: string;
   slug: string;
   description?: string;
-  price: MoneyResponse;
-  compareAtPrice?: MoneyResponse;
+  price: MoneyDTO;
+  compareAtPrice?: MoneyDTO;
   images: Image[];
   categoryId?: string;
   supplierId?: string;
@@ -54,10 +54,7 @@ export interface ProductSummary {
   id: string;
   name: string;
   slug: string;
-  price: {
-    amount: string;
-    currency: string;
-  };
+  price: MoneyDTO;
   mainImage?: string;
   availability: string;
 }

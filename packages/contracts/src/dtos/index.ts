@@ -1,3 +1,4 @@
+export type { MoneyDTO } from './MoneyDTO';
 export * from './auth';
 export * from './stores';
 export * from './products';

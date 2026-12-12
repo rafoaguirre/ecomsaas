@@ -93,6 +93,7 @@ function asFulfillmentInfo(raw: unknown): FulfillmentInfo {
   const obj = asRecord(raw);
   return {
     type: (obj.type as FulfillmentType) ?? 'DELIVERY',
+    recipientName: typeof obj.recipientName === 'string' ? obj.recipientName : undefined,
     address: obj.address as FulfillmentInfo['address'],
     scheduledFor: obj.scheduledFor ? new Date(obj.scheduledFor as string) : undefined,
     trackingNumber: obj.trackingNumber as string | undefined,
@@ -134,6 +135,7 @@ function serializePaymentInfo(payment: PaymentInfo): Record<string, unknown> {
 function serializeFulfillmentInfo(fulfillment: FulfillmentInfo): Record<string, unknown> {
   return {
     type: fulfillment.type,
+    recipientName: fulfillment.recipientName,
     address: fulfillment.address,
     scheduledFor: fulfillment.scheduledFor?.toISOString(),
     trackingNumber: fulfillment.trackingNumber,

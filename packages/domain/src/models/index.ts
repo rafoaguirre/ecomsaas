@@ -1,6 +1,6 @@
 export { StoreModel } from './StoreModel';
-export { ProductModel } from './ProductModel';
-export { OrderModel } from './OrderModel';
+export { ProductModel, stockLevel } from './ProductModel';
+export { OrderModel, vendorTransitions } from './OrderModel';
 export { SubscriptionModel } from './SubscriptionModel';
 export { UserAccountModel } from './UserAccountModel';
 export { VendorProfileModel } from './VendorProfileModel';

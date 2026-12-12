@@ -35,6 +35,7 @@ describe('CreateProduct Use Case', () => {
 
   beforeEach(() => {
     mockProductRepository = {
+      findActiveByIds: vi.fn(),
       findById: vi.fn(),
       findBySlug: vi.fn(),
       findByStoreId: vi.fn(),
@@ -43,6 +44,7 @@ describe('CreateProduct Use Case', () => {
       delete: vi.fn(),
       slugExists: vi.fn(),
       searchActive: vi.fn(),
+      updateCatalog: vi.fn(),
       reserveStock: vi.fn(),
     };
 

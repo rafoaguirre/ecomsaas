@@ -39,10 +39,13 @@ describe('ProcessPaymentReconciliation', () => {
 
   beforeEach(() => {
     store = {
-      findOrdersNeedingReconciliation: vi.fn().mockResolvedValue([createOrder()]),
+      findOrdersNeedingReconciliation: vi
+        .fn()
+        .mockImplementation((after) => Promise.resolve(after ? [] : [createOrder()])),
       savePaymentOutcome: vi.fn().mockResolvedValue('saved'),
     };
     gateway = {
+      provider: 'stripe',
       lookupPaymentStatus: vi.fn().mockResolvedValue({
         providerPaymentId: 'pi_123',
         state: 'paid',
@@ -99,8 +102,8 @@ describe('ProcessPaymentReconciliation', () => {
     });
   });
 
-  it('continues after a full batch of unresolved payments using a stable cursor', async () => {
-    const waiting = Array.from({ length: 100 }, (_, index) =>
+  it('continues after a capped batch of unresolved payments using a stable cursor', async () => {
+    const waiting = Array.from({ length: 2 }, (_, index) =>
       OrderModel.fromData({ ...createOrder().toData(), id: `waiting-${index}` })
     );
     vi.mocked(store.findOrdersNeedingReconciliation)
@@ -111,8 +114,8 @@ describe('ProcessPaymentReconciliation', () => {
       state: 'processing',
       rawStatus: 'processing',
     });
-    expect(await useCase.execute({ triggeredAt })).toMatchObject({ ordersEvaluated: 101 });
-    const last = waiting[99];
+    expect(await useCase.execute({ triggeredAt })).toMatchObject({ ordersEvaluated: 3 });
+    const last = waiting[1];
     if (!last) throw new Error('Expected batch cursor');
     expect(store.findOrdersNeedingReconciliation).toHaveBeenNthCalledWith(2, {
       createdAt: last.createdAt,
@@ -122,7 +125,9 @@ describe('ProcessPaymentReconciliation', () => {
 
   it('repairs an existing paid summary missing its ledger without changing fulfillment', async () => {
     const paid = createOrder().updatePayment({ status: PaymentStatus.Paid }).confirm();
-    vi.mocked(store.findOrdersNeedingReconciliation).mockResolvedValue([paid]);
+    vi.mocked(store.findOrdersNeedingReconciliation).mockImplementation(async (after) =>
+      after ? [] : [paid]
+    );
     const result = await useCase.execute({ triggeredAt });
     expect(result).toMatchObject({ ordersConfirmed: 0, paymentStatusesUpdated: 1 });
     expect(store.savePaymentOutcome).toHaveBeenCalledWith(
@@ -133,9 +138,9 @@ describe('ProcessPaymentReconciliation', () => {
   });
 
   it('preserves fulfillment state while updating an accepted order payment', async () => {
-    vi.mocked(store.findOrdersNeedingReconciliation).mockResolvedValue([
-      createOrder().confirm().markProcessing(),
-    ]);
+    vi.mocked(store.findOrdersNeedingReconciliation).mockImplementation(async (after) =>
+      after ? [] : [createOrder().confirm().markProcessing()]
+    );
     await useCase.execute({ triggeredAt });
     expect(store.savePaymentOutcome).toHaveBeenCalledWith(
       expect.objectContaining({ status: OrderStatus.Processing }),
@@ -185,7 +190,9 @@ describe('ProcessPaymentReconciliation', () => {
 
   it('keeps a review hold on stale provider state, then accepts a matching receipt', async () => {
     const held = createOrder().updatePayment({ status: PaymentStatus.ReviewRequired });
-    vi.mocked(store.findOrdersNeedingReconciliation).mockResolvedValue([held]);
+    vi.mocked(store.findOrdersNeedingReconciliation).mockImplementation(async (after) =>
+      after ? [] : [held]
+    );
     vi.mocked(gateway.lookupPaymentStatus).mockResolvedValueOnce({
       providerPaymentId: 'pi_123',
       state: 'cancelled',
@@ -223,9 +230,9 @@ describe('ProcessPaymentReconciliation', () => {
   it.each([PaymentStatus.Processing, PaymentStatus.Failed])(
     'returns a retryable %s payment to pending without releasing stock',
     async (status) => {
-      vi.mocked(store.findOrdersNeedingReconciliation).mockResolvedValue([
-        createOrder().updatePayment({ status }),
-      ]);
+      vi.mocked(store.findOrdersNeedingReconciliation).mockImplementation(async (after) =>
+        after ? [] : [createOrder().updatePayment({ status })]
+      );
       vi.mocked(gateway.lookupPaymentStatus).mockResolvedValue({
         providerPaymentId: 'pi_123',
         state: 'pending',
@@ -244,10 +251,11 @@ describe('ProcessPaymentReconciliation', () => {
   );
 
   it('processes healthy rows after an unavailable provider intent and reports a retryable failure', async () => {
-    vi.mocked(store.findOrdersNeedingReconciliation).mockResolvedValue([
-      OrderModel.fromData({ ...createOrder().toData(), id: 'unavailable' }),
-      createOrder(),
-    ]);
+    vi.mocked(store.findOrdersNeedingReconciliation).mockImplementation(async (after) =>
+      after
+        ? []
+        : [OrderModel.fromData({ ...createOrder().toData(), id: 'unavailable' }), createOrder()]
+    );
     vi.mocked(gateway.lookupPaymentStatus).mockRejectedValueOnce(new Error('No such intent'));
     await expect(useCase.execute({ triggeredAt })).rejects.toThrow(
       'Order unavailable: No such intent'
@@ -276,4 +284,9 @@ describe('ProcessPaymentReconciliation', () => {
       expect(original.payment.status).toBe(PaymentStatus.Initiated);
     }
   );
+  it('stops a repeated page before processing the same receipt twice', async () => {
+    vi.mocked(store.findOrdersNeedingReconciliation).mockResolvedValue([createOrder()]);
+    await expect(useCase.execute({ triggeredAt })).rejects.toThrow('cursor did not advance');
+    expect(gateway.lookupPaymentStatus).toHaveBeenCalledTimes(1);
+  });
 });

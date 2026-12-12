@@ -21,6 +21,7 @@ import { PAYMENT_GATEWAY, WEBHOOK_EVENT_LOG, PAYMENT_REPOSITORY } from './checko
   imports: [OrdersModule, StoresModule, ProductsModule],
   controllers: [CheckoutController, WebhookController],
   providers: [
+    { provide: 'CHECKOUT_IDS', useFactory: () => createIdGenerator() },
     CheckoutService,
     StripePaymentGateway,
     SupabaseWebhookEventLog,

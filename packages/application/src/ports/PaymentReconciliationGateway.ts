@@ -20,6 +20,7 @@ export interface ReconciledPaymentStatus {
  * payment intent during worker-driven reconciliation.
  */
 export interface PaymentReconciliationGateway {
+  readonly provider: string;
   lookupPaymentStatus(providerPaymentId: string): Promise<ReconciledPaymentStatus>;
 }
 

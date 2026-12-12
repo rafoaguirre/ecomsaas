@@ -48,7 +48,7 @@ export class EmailJobHandlers {
     // Generic send handler
     this.queue.process<EmailMessage>(EMAIL_JOBS.SEND, async (job) => {
       await this.emailSender.send(job.data);
-      this.logger.log(`Email sent: ${job.data.subject} → ${formatTo(job.data)}`);
+      this.logger.log('Email job processed');
     });
 
     // Order confirmation handler
@@ -62,10 +62,7 @@ export class EmailJobHandlers {
         },
         onDuplicate: () =>
           this.logger.log(`Skipping duplicate order confirmation: ${job.data.idempotencyKey}`),
-        onSuccess: () =>
-          this.logger.log(
-            `Order confirmation sent: ${job.data.orderRef} → ${job.data.customerEmail}`
-          ),
+        onSuccess: () => this.logger.log(`Order confirmation sent: ${job.data.orderRef}`),
         send: async () => {
           const html = emailTemplates.orderConfirmation({
             customerName: job.data.customerName,
@@ -98,9 +95,7 @@ export class EmailJobHandlers {
         onDuplicate: () =>
           this.logger.log(`Skipping duplicate status update: ${job.data.idempotencyKey}`),
         onSuccess: () =>
-          this.logger.log(
-            `Order status email sent: ${job.data.orderRef} (${job.data.newStatus}) → ${job.data.customerEmail}`
-          ),
+          this.logger.log(`Order status email sent: ${job.data.orderRef} (${job.data.newStatus})`),
         send: async () => {
           const html = emailTemplates.orderStatusUpdate({
             customerName: job.data.customerName,
@@ -166,11 +161,6 @@ export class EmailJobHandlers {
       throw error;
     }
   }
-}
-
-function formatTo(msg: EmailMessage): string {
-  const to = Array.isArray(msg.to) ? msg.to : [msg.to];
-  return to.map((r) => r.email).join(', ');
 }
 
 function toErrorMessage(error: unknown): string {

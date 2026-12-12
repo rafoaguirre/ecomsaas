@@ -13,7 +13,7 @@ export function toVendorProfileResponse(profile: VendorProfileModel): VendorProf
     agreementAccepted: profile.agreementAccepted,
     onboardingCompleted: profile.onboardingCompleted,
     metadata: profile.metadata,
-    createdAt: profile.createdAt,
-    updatedAt: profile.updatedAt,
+    createdAt: profile.createdAt.toISOString(),
+    updatedAt: profile.updatedAt.toISOString(),
   };
 }

@@ -1,5 +1,5 @@
 import type { NotFoundError } from '@ecomsaas/domain';
-import { VendorProfileModel, ValidationError, type Result, ok, err } from '@ecomsaas/domain';
+import { type VendorProfileModel, type Result, ok, err } from '@ecomsaas/domain';
 import type { TypedAddress } from '@ecomsaas/domain/value-objects';
 import type { VendorProfileRepository } from '../../ports';
 
@@ -17,7 +17,7 @@ export class UpdateVendorProfile {
 
   async execute(
     input: UpdateVendorProfileInput
-  ): Promise<Result<VendorProfileModel, NotFoundError | ValidationError>> {
+  ): Promise<Result<VendorProfileModel, NotFoundError | Error>> {
     const findResult = await this.vendorProfileRepository.findById(input.id);
 
     if (findResult.isErr()) {
@@ -34,35 +34,11 @@ export class UpdateVendorProfile {
       profile = profile.updateAddresses(input.addresses);
     }
 
-    // Fields without dedicated domain methods — apply via fromData rebuild
-    const needsRebuild =
-      input.phone !== undefined ||
-      input.phoneCountryCode !== undefined ||
-      input.metadata !== undefined;
-
-    if (needsRebuild) {
-      profile = VendorProfileModel.fromData({
-        id: profile.id,
-        userId: profile.userId,
-        businessName: profile.businessName,
-        phone: input.phone !== undefined ? input.phone : profile.phone,
-        phoneCountryCode:
-          input.phoneCountryCode !== undefined ? input.phoneCountryCode : profile.phoneCountryCode,
-        addresses: profile.addresses,
-        verificationStatus: profile.verificationStatus,
-        stripeConnectId: profile.stripeConnectId,
-        agreementAccepted: profile.agreementAccepted,
-        onboardingCompleted: profile.onboardingCompleted,
-        metadata: input.metadata ?? profile.metadata,
-        createdAt: profile.createdAt,
-        updatedAt: new Date(),
-      });
-    }
-
+    profile = profile.editDetails(input);
     const saveResult = await this.vendorProfileRepository.save(profile);
 
     if (saveResult.isErr()) {
-      return err(new ValidationError(saveResult.error.message));
+      return err(saveResult.error);
     }
 
     return ok(saveResult.value);

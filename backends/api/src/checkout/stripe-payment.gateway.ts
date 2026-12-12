@@ -5,11 +5,26 @@ import type {
   PaymentGateway,
   CreatePaymentIntentInput,
   PaymentIntentResult,
-  WebhookEvent,
   PaymentEvent,
 } from '@ecomsaas/application/ports';
 import type { CurrencyCode } from '@ecomsaas/domain';
 import type { AppConfig } from '../config';
+
+/** Stripe webhook event representation. */
+interface WebhookEvent {
+  id: string;
+  type: string;
+  data: {
+    object: {
+      id: string;
+      amount?: number;
+      amount_received?: number;
+      currency?: string;
+      metadata?: Record<string, string>;
+      last_payment_error?: { message: string };
+    };
+  };
+}
 
 @Injectable()
 export class StripePaymentGateway implements PaymentGateway {
@@ -28,18 +43,29 @@ export class StripePaymentGateway implements PaymentGateway {
   }
 
   async createPaymentIntent(input: CreatePaymentIntentInput): Promise<PaymentIntentResult> {
-    const paymentIntent = await this.stripe.paymentIntents.create({
-      amount: Number(input.amount.amount),
-      currency: input.amount.currency.toLowerCase(),
-      metadata: {
-        orderId: input.orderId,
-        ...input.metadata,
-      },
-      automatic_payment_methods: {
-        enabled: true,
-      },
-    });
-
+    const paymentIntent = input.existingIntentId
+      ? await this.stripe.paymentIntents.retrieve(input.existingIntentId)
+      : await this.stripe.paymentIntents.create(
+          {
+            amount: Number(input.amount.amount),
+            currency: input.amount.currency.toLowerCase(),
+            metadata: {
+              ...input.metadata,
+              orderId: input.orderId,
+            },
+            automatic_payment_methods: {
+              enabled: true,
+            },
+          },
+          { idempotencyKey: 'checkout-' + input.orderId }
+        );
+    if (
+      paymentIntent.metadata.orderId !== input.orderId ||
+      BigInt(paymentIntent.amount) !== input.amount.amount ||
+      paymentIntent.currency.toUpperCase() !== input.currency ||
+      ['canceled', 'processing', 'succeeded'].includes(paymentIntent.status)
+    )
+      throw new Error('Check the payment outcome before retrying');
     if (!paymentIntent.client_secret) {
       throw new Error('Stripe did not return a client secret');
     }
@@ -64,7 +90,7 @@ export class StripePaymentGateway implements PaymentGateway {
   /**
    * Verify a webhook signature and parse the event.
    */
-  constructWebhookEvent(payload: Uint8Array, signature: string): WebhookEvent {
+  private constructWebhookEvent(payload: Uint8Array, signature: string): WebhookEvent {
     const webhookSecret = this.config.get('STRIPE_WEBHOOK_SECRET', { infer: true });
     const event = this.stripe.webhooks.constructEvent(payload, signature, webhookSecret);
     return event as unknown as WebhookEvent;

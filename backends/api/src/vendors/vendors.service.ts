@@ -6,10 +6,10 @@ import {
   type CreateVendorProfileInput,
   type UpdateVendorProfileInput,
 } from '@ecomsaas/application/use-cases';
-import type { VendorProfileRepository } from '@ecomsaas/application/ports';
+
 import type { VendorProfileResponse } from '@ecomsaas/contracts';
 import type { AuthUser } from '../auth/types/auth-user';
-import { VENDOR_PROFILE_REPOSITORY } from './vendor.tokens';
+
 import { toVendorProfileResponse } from './dto/vendor-profile.mapper';
 
 @Injectable()
@@ -17,9 +17,7 @@ export class VendorsService {
   constructor(
     @Inject(GetVendorProfile) private readonly getVendorProfile: GetVendorProfile,
     @Inject(CreateVendorProfile) private readonly createVendorProfile: CreateVendorProfile,
-    @Inject(UpdateVendorProfile) private readonly updateVendorProfile: UpdateVendorProfile,
-    @Inject(VENDOR_PROFILE_REPOSITORY)
-    private readonly vendorProfileRepository: VendorProfileRepository
+    @Inject(UpdateVendorProfile) private readonly updateVendorProfile: UpdateVendorProfile
   ) {}
 
   async create(input: CreateVendorProfileInput): Promise<VendorProfileResponse> {
@@ -96,19 +94,5 @@ export class VendorsService {
     }
 
     return this.create({ userId, businessName });
-  }
-
-  /**
-   * Mark vendor onboarding as complete.
-   */
-  async markOnboardingComplete(userId: string): Promise<void> {
-    const result = await this.vendorProfileRepository.findByUserId(userId);
-    if (result.isErr()) return; // nothing to mark
-
-    const profile = result.value;
-    if (profile.onboardingCompleted) return;
-
-    const updated = profile.completeOnboarding();
-    await this.vendorProfileRepository.save(updated);
   }
 }

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FulfillmentType, PaymentMethod, PaymentStatus, err, ok } from '@ecomsaas/domain';
-import type { CreateOrderRequest } from '@ecomsaas/contracts';
+import type { CreateCheckoutSessionRequest } from '@ecomsaas/contracts';
 import type { AuthUser } from '../auth/types/auth-user';
 import type {
   OrderRepository,
@@ -36,7 +36,7 @@ describe('CheckoutService', () => {
       createPaymentIntent: vi.fn(),
       confirmPaymentIntent: vi.fn(),
       cancelPaymentIntent: vi.fn(),
-      constructWebhookEvent: vi.fn(),
+
       parseWebhookEvent: vi.fn(),
     };
     webhookEventLog = {
@@ -44,6 +44,7 @@ describe('CheckoutService', () => {
       record: vi.fn(),
     };
     paymentRepository = {
+      attachIntent: vi.fn(),
       record: vi.fn(),
       findByOrderId: vi.fn(),
       updateStatus: vi.fn(),
@@ -55,7 +56,8 @@ describe('CheckoutService', () => {
       orderRepository,
       paymentGateway,
       webhookEventLog,
-      paymentRepository
+      paymentRepository,
+      { generate: () => 'test', generateBatch: () => [] }
     );
   });
 
@@ -131,7 +133,12 @@ describe('CheckoutService', () => {
         id: 'order-retry',
         storeId: 'store-1',
         total: { amount: 2000n, currency: 'USD' },
-        payment: { method: PaymentMethod.Stripe, status: PaymentStatus.Paid },
+        payment: {
+          method: PaymentMethod.Stripe,
+          status: PaymentStatus.Pending,
+          provider: 'stripe',
+          providerPaymentId: 'pi_retry',
+        },
       } as any;
       if (kind === 'PaymentConfirmed') {
         vi.mocked(confirmOrder.execute)
@@ -176,7 +183,7 @@ describe('CheckoutService', () => {
   it('rejects cash before reserving stock or contacting Stripe', async () => {
     await expect(
       service.createCheckoutSession(
-        { payment: { method: PaymentMethod.Cash } } as CreateOrderRequest,
+        { payment: { method: PaymentMethod.Cash } } as CreateCheckoutSessionRequest,
         'store-1',
         { id: 'user-1' } as AuthUser
       )
@@ -186,38 +193,115 @@ describe('CheckoutService', () => {
   });
 
   it('marks provider setup before placement and overrides untrusted never-started metadata', async () => {
+    vi.mocked(orderRepository.findById).mockResolvedValue(err(new Error('missing')) as never);
     vi.mocked(placeOrder.execute).mockResolvedValue(err(new Error('stop before provider call')));
     const request = {
+      attemptId: 'example',
       items: [],
       payment: { method: PaymentMethod.Stripe },
       fulfillment: { type: FulfillmentType.Delivery },
       metadata: { paymentSetup: 'not_started', source: 'test' },
-    } as CreateOrderRequest;
+    } as CreateCheckoutSessionRequest;
     await expect(
       service.createCheckoutSession(request, 'store-1', { id: 'user-1' } as AuthUser)
     ).rejects.toThrow('stop before provider call');
     expect(placeOrder.execute).toHaveBeenCalledWith(
-      expect.objectContaining({ metadata: { paymentSetup: 'started', source: 'test' } })
+      expect.objectContaining({
+        metadata: expect.objectContaining({ paymentSetup: 'started', source: 'test' }),
+      })
     );
     expect(paymentGateway.createPaymentIntent).not.toHaveBeenCalled();
   });
 
   it('keeps the placed order available for review after an ambiguous provider setup error', async () => {
     const order = { id: 'order-timeout', total: { amount: 2000n, currency: 'USD' } } as any;
-    vi.mocked(placeOrder.execute).mockResolvedValue(ok(order));
+    vi.mocked(orderRepository.findById).mockResolvedValue(err(new Error('missing')) as never);
+    vi.mocked(placeOrder.execute).mockImplementation(async (input) =>
+      ok({
+        ...order,
+        userId: input.userId,
+        storeId: input.storeId,
+        metadata: input.metadata,
+        createdAt: new Date(),
+        payment: { status: 'PENDING' },
+        status: 'PLACED',
+      })
+    );
     vi.mocked(paymentGateway.createPaymentIntent).mockRejectedValue(new Error('provider timeout'));
     const request = {
+      attemptId: 'example',
       items: [],
       payment: { method: PaymentMethod.Stripe },
       fulfillment: { type: FulfillmentType.Delivery },
-    } as CreateOrderRequest;
+    } as CreateCheckoutSessionRequest;
     await expect(
       service.createCheckoutSession(request, 'store-1', { id: 'user-1' } as AuthUser)
     ).rejects.toThrow('provider timeout');
     expect(orderRepository.save).not.toHaveBeenCalled();
     expect(paymentGateway.cancelPaymentIntent).not.toHaveBeenCalled();
     expect(placeOrder.execute).toHaveBeenCalledWith(
-      expect.objectContaining({ metadata: { paymentSetup: 'started' } })
+      expect.objectContaining({ metadata: expect.objectContaining({ paymentSetup: 'started' }) })
     );
+  });
+
+  it('resumes an attached intent and rejects edited input without placing another order', async () => {
+    const body = {
+      attemptId: 'example',
+      items: [],
+      payment: { method: PaymentMethod.Stripe },
+      fulfillment: { type: FulfillmentType.Delivery },
+    } as CreateCheckoutSessionRequest;
+    const user = { id: 'buyer' } as AuthUser;
+    const missing = err(new Error('missing')) as never;
+    vi.mocked(orderRepository.findById).mockResolvedValueOnce(missing);
+    vi.mocked(placeOrder.execute).mockImplementation(async (input) => {
+      const order = {
+        id: input.checkoutId,
+        createdAt: new Date(),
+        userId: input.userId,
+        storeId: input.storeId,
+        metadata: input.metadata,
+        total: { amount: 100n, currency: 'CAD' },
+        status: 'PLACED',
+        payment: { status: PaymentStatus.Pending },
+      } as any;
+      vi.mocked(orderRepository.findById).mockResolvedValue(
+        ok({
+          ...order,
+          payment: { ...order.payment, provider: 'stripe', providerPaymentId: 'one' },
+        })
+      );
+      return ok(order);
+    });
+    vi.mocked(paymentGateway.createPaymentIntent).mockResolvedValue({
+      paymentIntentId: 'one',
+      providerData: { clientSecret: 'example' },
+      currency: 'CAD',
+      amount: { currency: 'CAD', amount: 100n },
+    });
+    const first = await service.createCheckoutSession(body, 'store', user);
+    const next = await service.createCheckoutSession(body, 'store', user);
+    expect(first.orderId).toEqual(next.orderId);
+    await expect(service.findAttempt('STORE', 'EXAMPLE', user)).resolves.toEqual({
+      orderId: first.orderId,
+    });
+    for (const [store, buyer, attempt] of [
+      ['other', 'buyer', 'example'],
+      ['store', 'another', 'example'],
+      ['store', 'buyer', 'other'],
+    ] as const) {
+      await expect(
+        service.findAttempt(store, attempt, { id: buyer } as AuthUser)
+      ).rejects.toMatchObject({ status: 404 });
+    }
+    expect(paymentGateway.createPaymentIntent).toHaveBeenCalledTimes(2);
+    expect(paymentGateway.createPaymentIntent).toHaveBeenLastCalledWith(
+      expect.objectContaining({ existingIntentId: 'one' })
+    );
+    await expect(
+      service.createCheckoutSession({ ...body, notes: 'changed' }, 'store', user)
+    ).rejects.toThrow('inputs changed');
+    expect(placeOrder.execute).toHaveBeenCalledTimes(1);
+    expect(orderRepository.save).not.toHaveBeenCalled();
   });
 });

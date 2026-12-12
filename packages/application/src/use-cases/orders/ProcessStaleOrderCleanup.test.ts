@@ -63,7 +63,7 @@ describe('ProcessStaleOrderCleanup', () => {
       cancelOrder: vi.fn(),
     };
 
-    gateway = { lookupPaymentStatus: vi.fn(), cancelPayment: vi.fn() };
+    gateway = { provider: 'stripe', lookupPaymentStatus: vi.fn(), cancelPayment: vi.fn() };
     useCase = new ProcessStaleOrderCleanup(orderStore, gateway);
   });
 
@@ -259,10 +259,7 @@ describe('ProcessStaleOrderCleanup', () => {
     expect(gateway.cancelPayment).toHaveBeenCalledTimes(1);
     expect(await useCase.execute(input)).toMatchObject({ ordersCancelled: 1, unitsReleased: 2 });
     expect(gateway.cancelPayment).toHaveBeenCalledTimes(1);
-    expect(orderStore.cancelOrder).toHaveBeenLastCalledWith(
-      expect.objectContaining({ status: OrderStatus.Cancelled }),
-      order
-    );
+    expect(orderStore.cancelOrder).toHaveBeenLastCalledWith(order);
   });
 
   it('fails closed when provider cancellation races a payment success', async () => {
@@ -377,8 +374,7 @@ describe('ProcessStaleOrderCleanup', () => {
       useCase.execute({ triggeredAt: '2026-12-04T10:00:00Z', maxAgeHours: 24 })
     ).rejects.toThrow('Order unavailable: No such intent');
     expect(orderStore.cancelOrder).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ id: 'order-1', status: OrderStatus.Cancelled }),
-      expect.anything()
+      expect.objectContaining({ id: 'order-1', status: OrderStatus.Placed })
     );
   });
 });

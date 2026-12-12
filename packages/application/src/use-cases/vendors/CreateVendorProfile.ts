@@ -18,9 +18,7 @@ export class CreateVendorProfile {
     private readonly idGenerator: IdGenerator
   ) {}
 
-  async execute(
-    input: CreateVendorProfileInput
-  ): Promise<Result<VendorProfileModel, ValidationError>> {
+  async execute(input: CreateVendorProfileInput): Promise<Result<VendorProfileModel, Error>> {
     // Check if user already has a vendor profile
     const existing = await this.vendorProfileRepository.findByUserId(input.userId);
 
@@ -41,7 +39,7 @@ export class CreateVendorProfile {
     const saveResult = await this.vendorProfileRepository.save(profile);
 
     if (saveResult.isErr()) {
-      return err(new ValidationError(saveResult.error.message));
+      return err(saveResult.error);
     }
 
     return ok(saveResult.value);

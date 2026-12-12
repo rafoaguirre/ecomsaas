@@ -50,6 +50,7 @@ export function toOrderResponse(
     },
     fulfillment: {
       type: order.fulfillment.type,
+      recipientName: order.fulfillment.recipientName,
       address: order.fulfillment.address,
       scheduledFor: order.fulfillment.scheduledFor?.toISOString(),
       trackingNumber: order.fulfillment.trackingNumber,

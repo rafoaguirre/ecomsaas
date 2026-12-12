@@ -62,6 +62,7 @@ export class ResendEmailSender implements EmailSender {
 
     const response = await fetch(`${this.baseUrl}/emails`, {
       method: 'POST',
+      signal: AbortSignal.timeout(10000),
       headers: {
         Authorization: `Bearer ${this.config.apiKey}`,
         'Content-Type': 'application/json',
@@ -95,6 +96,7 @@ export class ResendEmailSender implements EmailSender {
 
     const response = await fetch(`${this.baseUrl}/emails/batch`, {
       method: 'POST',
+      signal: AbortSignal.timeout(10000),
       headers: {
         Authorization: `Bearer ${this.config.apiKey}`,
         'Content-Type': 'application/json',

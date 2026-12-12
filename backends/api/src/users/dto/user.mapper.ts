@@ -13,7 +13,7 @@ export function toUserResponse(user: UserAccountModel): UserResponse {
     verificationStatus: user.verificationStatus,
     preferences: user.preferences,
     metadata: user.metadata,
-    createdAt: user.createdAt,
-    updatedAt: user.updatedAt,
+    createdAt: user.createdAt.toISOString(),
+    updatedAt: user.updatedAt.toISOString(),
   };
 }

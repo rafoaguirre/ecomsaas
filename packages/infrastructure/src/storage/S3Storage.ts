@@ -78,6 +78,8 @@ export class S3Storage implements Storage {
         : undefined;
 
     this.client = new S3Client({
+      // A browser PUT is signed before its body exists. Never sign an empty-body CRC.
+      requestChecksumCalculation: 'WHEN_REQUIRED',
       region: options.region ?? 'us-east-1',
       ...(options.endpoint ? { endpoint: options.endpoint } : {}),
       ...(credentials ? { credentials } : {}),
@@ -95,6 +97,7 @@ export class S3Storage implements Storage {
           Bucket: this.bucket,
           Key: key,
           Body: body,
+          ChecksumAlgorithm: 'CRC32',
           ContentType: metadata.contentType,
         })
       );
@@ -210,13 +213,13 @@ export class S3Storage implements Storage {
     this.validateKey(key);
 
     try {
-      const { getSignedUrl: buildUrl } = await import('@aws-sdk/s3-request-presigner');
       const command = new PutObjectCommand({
         Bucket: this.bucket,
         Key: key,
         ContentType: contentType,
       });
-      return await buildUrl(this.client, command, {
+      return await getSignedUrl(this.client, command, {
+        signableHeaders: new Set(['content-type']),
         expiresIn: expiresInSeconds ?? this.defaultExpiry,
       });
     } catch (error) {

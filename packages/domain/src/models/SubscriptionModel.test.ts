@@ -115,7 +115,8 @@ describe('SubscriptionModel', () => {
 
       expect(sub.id).toBe(data.id);
       expect(sub.status).toBe(SubscriptionPlanStatus.Active);
-      expect(sub.createdAt).toBe(data.createdAt);
+      expect(sub.createdAt).toStrictEqual(data.createdAt);
+      expect(sub.createdAt).not.toBe(data.createdAt);
     });
 
     it('should preserve all fields via toData()', () => {

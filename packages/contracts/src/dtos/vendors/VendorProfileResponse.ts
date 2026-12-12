@@ -12,6 +12,6 @@ export interface VendorProfileResponse {
   agreementAccepted: boolean;
   onboardingCompleted: boolean;
   metadata: Record<string, unknown>;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: string;
+  updatedAt: string;
 }

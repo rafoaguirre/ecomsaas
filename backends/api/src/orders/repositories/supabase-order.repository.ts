@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { OrderPlacementStore, OrderRepository } from '@ecomsaas/application/ports';
-import { NotFoundError, err, ok, type Result } from '@ecomsaas/domain';
+import { ConcurrencyError, NotFoundError, err, ok, type Result } from '@ecomsaas/domain';
 import { OrderModel, type CreateOrderInput, type OrderStatus } from '@ecomsaas/domain';
 import {
   type PersistedOrderRow,
@@ -33,7 +33,12 @@ export class SupabaseOrderRepository implements OrderRepository, OrderPlacementS
       p_order: orderPayload,
       p_items: itemPayloads,
     });
-    if (error) return err(new Error(`Failed to place order: ${error.message}`));
+    if (
+      error?.code === '40001' ||
+      (error?.code === 'P0001' && error.message.startsWith('Insufficient stock'))
+    )
+      return err(new ConcurrencyError('Store or inventory changed. Refresh your cart.'));
+    if (error) return err(new Error('Failed to place order', { cause: error }));
     return ok(toOrderModel(data as PersistedOrderRow));
   }
 
@@ -148,7 +153,9 @@ export class SupabaseOrderRepository implements OrderRepository, OrderPlacementS
     });
 
     if (error) {
-      return err(new Error(`Failed to save order: ${error.message}`));
+      if (error.code === '40001')
+        return err(new ConcurrencyError('Order changed. Refresh the order.'));
+      return err(new Error('Failed to save order', { cause: error }));
     }
 
     // Re-fetch the full order to return consistent data

@@ -1,3 +1,4 @@
+import type { MoneyDTO } from '../MoneyDTO';
 import type {
   OrderStatus,
   PaymentMethod,
@@ -9,10 +10,7 @@ import type { Address } from '@ecomsaas/domain/value-objects';
 /**
  * JSON-safe money representation (bigint serialized as string)
  */
-export interface MoneyResponse {
-  amount: string;
-  currency: string;
-}
+export type MoneyResponse = MoneyDTO;
 
 /**
  * JSON-safe payment info (Money.amount serialized as string)
@@ -32,6 +30,7 @@ export interface PaymentInfoResponse {
  */
 export interface FulfillmentInfoResponse {
   type: FulfillmentType;
+  recipientName?: string;
   address?: Address;
   scheduledFor?: string;
   trackingNumber?: string;
@@ -100,10 +99,7 @@ export interface OrderSummary {
   id: string;
   referenceId: string;
   status: string;
-  total: {
-    amount: string;
-    currency: string;
-  };
+  total: MoneyDTO;
   itemCount: number;
   createdAt: string;
 }

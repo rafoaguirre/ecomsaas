@@ -45,6 +45,7 @@ describe('Products integration', () => {
 
     const moduleRef = await Test.createTestingModule({
       providers: [
+        { provide: 'PRODUCT_IDS', useValue: { generate: () => 'test-id' } },
         ProductsService,
         { provide: GetProduct, useValue: { execute: vi.fn() } },
         { provide: CreateProduct, useValue: { execute: vi.fn() } },
@@ -80,6 +81,7 @@ describe('Products integration', () => {
 
     const moduleRef = await Test.createTestingModule({
       providers: [
+        { provide: 'PRODUCT_IDS', useValue: { generate: () => 'test-id' } },
         ProductsService,
         { provide: GetProduct, useValue: { execute: vi.fn() } },
         { provide: CreateProduct, useValue: { execute: vi.fn() } },

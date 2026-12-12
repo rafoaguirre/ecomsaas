@@ -17,3 +17,9 @@ export interface Money {
   amount: bigint;
   currency: CurrencyCode;
 }
+
+/** Storefront currencies supported by the current two-decimal checkout. */
+export const CHECKOUT_CURRENCIES: readonly CurrencyCode[] = ['CAD', 'USD', 'EUR', 'GBP'];
+export function supportsCheckoutCurrency(currency: string): boolean {
+  return CHECKOUT_CURRENCIES.some((code) => code === currency);
+}

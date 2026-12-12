@@ -66,6 +66,7 @@ describe('PlaceOrder Use Case', () => {
     };
 
     mockProductRepository = {
+      findActiveByIds: vi.fn(),
       findById: vi.fn(),
       findBySlug: vi.fn(),
       findByStoreId: vi.fn(),
@@ -74,6 +75,7 @@ describe('PlaceOrder Use Case', () => {
       delete: vi.fn(),
       slugExists: vi.fn(),
       searchActive: vi.fn(),
+      updateCatalog: vi.fn(),
       reserveStock: vi.fn().mockResolvedValue(ok(undefined)),
     };
 
@@ -129,14 +131,14 @@ describe('PlaceOrder Use Case', () => {
       });
 
       vi.mocked(mockStoreRepository.findById).mockResolvedValue(ok(mockStore));
-      vi.mocked(mockProductRepository.findById).mockResolvedValue(ok(mockProduct));
+      vi.mocked(mockProductRepository.findActiveByIds).mockResolvedValue([mockProduct]);
       vi.mocked(mockOrderRepository.placeOrder).mockResolvedValue(ok(mockOrder));
 
       const result = await placeOrder.execute(mockOrderInput);
 
       expect(result.isOk()).toBe(true);
       expect(mockStoreRepository.findById).toHaveBeenCalledWith('store-123');
-      expect(mockProductRepository.findById).toHaveBeenCalledWith('prod-123');
+      expect(mockProductRepository.findActiveByIds).toHaveBeenCalledWith('store-123', ['prod-123']);
       expect(mockOrderRepository.placeOrder).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           storeId: 'store-123',
@@ -160,7 +162,7 @@ describe('PlaceOrder Use Case', () => {
       if (result.isErr()) {
         expect(result.error).toBeInstanceOf(NotFoundError);
       }
-      expect(mockProductRepository.findById).not.toHaveBeenCalled();
+      expect(mockProductRepository.findActiveByIds).not.toHaveBeenCalled();
     });
 
     it('should fail when store is not active', async () => {
@@ -174,15 +176,14 @@ describe('PlaceOrder Use Case', () => {
         expect(result.error).toBeInstanceOf(ValidationError);
         expect(result.error.message).toContain('not active');
       }
-      expect(mockProductRepository.findById).not.toHaveBeenCalled();
+      expect(mockProductRepository.findActiveByIds).not.toHaveBeenCalled();
     });
 
     it('should fail when product does not exist', async () => {
       const mockStore = StoreModel.create(mockStoreData).activate();
-      const notFoundError = new NotFoundError('Product', 'prod-123');
 
       vi.mocked(mockStoreRepository.findById).mockResolvedValue(ok(mockStore));
-      vi.mocked(mockProductRepository.findById).mockResolvedValue(err(notFoundError));
+      vi.mocked(mockProductRepository.findActiveByIds).mockResolvedValue([]);
 
       const result = await placeOrder.execute(mockOrderInput);
 
@@ -201,7 +202,7 @@ describe('PlaceOrder Use Case', () => {
       });
 
       vi.mocked(mockStoreRepository.findById).mockResolvedValue(ok(mockStore));
-      vi.mocked(mockProductRepository.findById).mockResolvedValue(ok(wrongStoreProduct));
+      vi.mocked(mockProductRepository.findActiveByIds).mockResolvedValue([wrongStoreProduct]);
 
       const result = await placeOrder.execute(mockOrderInput);
 
@@ -219,7 +220,7 @@ describe('PlaceOrder Use Case', () => {
       );
 
       vi.mocked(mockStoreRepository.findById).mockResolvedValue(ok(mockStore));
-      vi.mocked(mockProductRepository.findById).mockResolvedValue(ok(unavailableProduct));
+      vi.mocked(mockProductRepository.findActiveByIds).mockResolvedValue([unavailableProduct]);
 
       const result = await placeOrder.execute(mockOrderInput);
 
@@ -235,7 +236,7 @@ describe('PlaceOrder Use Case', () => {
       const mockProduct = ProductModel.create(mockProductData);
 
       vi.mocked(mockStoreRepository.findById).mockResolvedValue(ok(mockStore));
-      vi.mocked(mockProductRepository.findById).mockResolvedValue(ok(mockProduct));
+      vi.mocked(mockProductRepository.findActiveByIds).mockResolvedValue([mockProduct]);
       vi.mocked(mockOrderRepository.placeOrder).mockResolvedValue(
         err(new Error('Insufficient stock for product prod-123'))
       );
@@ -278,9 +279,7 @@ describe('PlaceOrder Use Case', () => {
       });
 
       vi.mocked(mockStoreRepository.findById).mockResolvedValue(ok(mockStore));
-      vi.mocked(mockProductRepository.findById)
-        .mockResolvedValueOnce(ok(product1))
-        .mockResolvedValueOnce(ok(product2));
+      vi.mocked(mockProductRepository.findActiveByIds).mockResolvedValueOnce([product1, product2]);
       vi.mocked(mockOrderRepository.placeOrder).mockImplementation(async (input) =>
         ok(OrderModel.create({ ...input, referenceId: 'ORD-002' }))
       );
@@ -294,7 +293,10 @@ describe('PlaceOrder Use Case', () => {
       });
 
       expect(result.isOk()).toBe(true);
-      expect(mockProductRepository.findById).toHaveBeenCalledTimes(2);
+      expect(mockProductRepository.findActiveByIds).toHaveBeenCalledWith('store-123', [
+        'prod-123',
+        'prod-456',
+      ]);
     });
   });
 });
