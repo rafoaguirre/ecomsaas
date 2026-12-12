@@ -1,3 +1,4 @@
+import { AuthModule } from '../auth/auth.module';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CreateProduct, GetProduct, UpdateProduct } from '@ecomsaas/application/use-cases';
@@ -13,7 +14,7 @@ import { PRODUCT_REPOSITORY, PRODUCT_STORAGE } from './product.tokens';
 import { SupabaseProductRepository } from './repositories/supabase-product.repository';
 
 @Module({
-  imports: [StoresModule, OwnershipModule],
+  imports: [AuthModule, StoresModule, OwnershipModule],
   controllers: [ProductsController],
   providers: [
     { provide: 'PRODUCT_IDS', useFactory: () => createIdGenerator() },

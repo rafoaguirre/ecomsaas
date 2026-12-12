@@ -1,3 +1,4 @@
+import { AuthModule } from '../auth/auth.module';
 import { Module } from '@nestjs/common';
 import {
   PlaceOrder,
@@ -19,7 +20,7 @@ import { ORDER_REPOSITORY } from './order.tokens';
 import { SupabaseOrderRepository } from './repositories/supabase-order.repository';
 
 @Module({
-  imports: [StoresModule, ProductsModule, UsersModule, OwnershipModule],
+  imports: [AuthModule, StoresModule, ProductsModule, UsersModule, OwnershipModule],
   controllers: [OrdersController],
   providers: [
     OrdersService,

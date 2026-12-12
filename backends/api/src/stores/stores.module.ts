@@ -1,3 +1,4 @@
+import { AuthModule } from '../auth/auth.module';
 import { Module } from '@nestjs/common';
 import { GetStore, CreateStore, UpdateStore } from '@ecomsaas/application/use-cases';
 import { createIdGenerator } from '@ecomsaas/infrastructure/id-generator';
@@ -8,7 +9,7 @@ import { StorePersistenceModule } from './persistence.module';
 import { SupabaseStoreRepository } from './repositories/supabase-store.repository';
 
 @Module({
-  imports: [StorePersistenceModule, OwnershipModule],
+  imports: [AuthModule, StorePersistenceModule, OwnershipModule],
   controllers: [StoresController],
   providers: [
     StoresService,

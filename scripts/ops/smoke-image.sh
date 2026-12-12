@@ -50,7 +50,7 @@ if [ "$service" = api ]; then
     --mount "type=bind,src=$fixtures/.env.local,dst=/app/backends/api/.env.local,readonly" \
     -e SECRETS_PROVIDER=env -e REDIS_HOST="$redis" -e REDIS_PORT=6379 -e REDIS_PASSWORD=smoke-fixture \
     -e SUPABASE_URL="http://$probe:54321" -e SUPABASE_ANON_KEY=smoke-fixture \
-    -e SUPABASE_SERVICE_ROLE_KEY=smoke-fixture -e SUPABASE_JWT_SECRET=smoke-fixture \
+    -e SUPABASE_SERVICE_ROLE_KEY=smoke-fixture -e SUPABASE_JWT_MODE=hs256 -e SUPABASE_JWT_SECRET=smoke-fixture \
     -e STRIPE_SECRET_KEY=sk_test_smoke_fixture -e STRIPE_WEBHOOK_SECRET=smoke-fixture \
     "$image" >/dev/null
   for attempt in {1..30}; do

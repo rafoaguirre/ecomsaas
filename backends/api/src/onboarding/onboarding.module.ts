@@ -1,3 +1,4 @@
+import { AuthModule } from '../auth/auth.module';
 import { CreateStore, CompleteOnboarding } from '@ecomsaas/application/use-cases';
 import type { StoreRepository, VendorProfileRepository } from '@ecomsaas/application/ports';
 import { STORE_REPOSITORY } from '../stores/store.tokens';
@@ -9,7 +10,7 @@ import { OnboardingController } from './onboarding.controller';
 import { OnboardingService } from './onboarding.service';
 
 @Module({
-  imports: [VendorsModule, StoresModule],
+  imports: [AuthModule, VendorsModule, StoresModule],
   controllers: [OnboardingController],
   providers: [
     OnboardingService,

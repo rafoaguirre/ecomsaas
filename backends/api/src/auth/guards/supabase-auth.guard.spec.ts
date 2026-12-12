@@ -1,10 +1,11 @@
+import { SupabaseTokenVerifier } from '../supabase-token-verifier';
 import { UnauthorizedException, type ExecutionContext } from '@nestjs/common';
-import type { ConfigService } from '@nestjs/config';
+import { ConfigService } from '@nestjs/config';
 import { SignJWT } from 'jose';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { SupabaseAuthGuard } from './supabase-auth.guard';
 
-const TEST_SECRET = 'test-jwt-secret-at-least-32-chars-long';
+const TEST_SECRET = crypto.randomUUID();
 const SECRET_BYTES = new TextEncoder().encode(TEST_SECRET);
 
 function createHttpExecutionContext(request: Record<string, unknown>): ExecutionContext {
@@ -18,17 +19,26 @@ function createHttpExecutionContext(request: Record<string, unknown>): Execution
 }
 
 function createGuard(): SupabaseAuthGuard {
-  const config = {
-    getOrThrow: vi.fn().mockReturnValue(TEST_SECRET),
-  } as unknown as ConfigService;
-  return new SupabaseAuthGuard(config);
+  const config = new ConfigService({
+    SUPABASE_JWT_MODE: 'hs256',
+    SUPABASE_URL: 'http://localhost:54321',
+    SUPABASE_JWT_SECRET: TEST_SECRET,
+  });
+  return new SupabaseAuthGuard(new SupabaseTokenVerifier(config));
 }
 
 async function signToken(
   payload: Record<string, unknown>,
   options?: { exp?: string }
 ): Promise<string> {
-  const builder = new SignJWT(payload).setProtectedHeader({ alg: 'HS256' }).setIssuedAt();
+  const builder = new SignJWT({
+    iss: 'http://localhost:54321/auth/v1',
+    aud: 'authenticated',
+    role: 'authenticated',
+    ...payload,
+  })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt();
   if (options?.exp) {
     builder.setExpirationTime(options.exp);
   } else {

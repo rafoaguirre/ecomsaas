@@ -191,6 +191,8 @@ cp clients/vendor/.env.example clients/vendor/.env.local
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`                             | Same page — Publishable key (`pk_test_...`)                                                           |
 | `STRIPE_WEBHOOK_SECRET`                                          | Output of `stripe listen` CLI command (`whsec_...`)                                                   |
 
+Configure [session verification and email redirects](docs/SUPABASE_AUTH.md) for both web origins before testing signup.
+
 ### Database Setup
 
 ```bash

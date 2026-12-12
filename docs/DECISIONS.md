@@ -144,11 +144,10 @@ The [December 2026 implementation plan](IMPLEMENTATION_PLAN.md) is the current p
 
 ### API JWT Validation Strategy (Supabase)
 
-- **Current**: Local JWT verification using `jose` and `SUPABASE_JWT_SECRET`.
-  Eliminates per-request network round-trip to Supabase Auth.
+- The API defaults to `SUPABASE_JWT_MODE=jwks` for ES256. A single verifier caches the project's public keys and checks the issuer, audience, authenticated database role, expiry and subject. Legacy projects explicitly select `hs256` and supply `SUPABASE_JWT_SECRET`. Verification never falls back across algorithms.
+- Each client uses a separate cookie namespace and an explicit email callback. See the [Supabase Auth runbook](SUPABASE_AUTH.md).
 - **Guard**: `SupabaseAuthGuard` extracts role from `app_metadata.role` in JWT payload.
 - **Future improvements**:
-  - Rotate to JWKS-based verification when the auth setup needs key discovery instead of a shared JWT secret.
   - Gateway/edge-level JWT validation for centralized auth enforcement.
   - Request-scoped auth context propagation to support strict RLS flows relying on `auth.uid()`.
 

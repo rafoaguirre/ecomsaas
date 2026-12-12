@@ -1,3 +1,4 @@
+import { AuthModule } from '../auth/auth.module';
 import { Module } from '@nestjs/common';
 import { GetUser, UpdateUser } from '@ecomsaas/application/use-cases';
 import { UsersController } from './users.controller';
@@ -6,6 +7,7 @@ import { USER_REPOSITORY } from './user.tokens';
 import { SupabaseUserRepository } from './repositories/supabase-user.repository';
 
 @Module({
+  imports: [AuthModule],
   controllers: [UsersController],
   providers: [
     UsersService,

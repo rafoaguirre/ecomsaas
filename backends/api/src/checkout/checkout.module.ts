@@ -1,3 +1,4 @@
+import { AuthModule } from '../auth/auth.module';
 import { Module } from '@nestjs/common';
 import { ConfirmOrder } from '@ecomsaas/application/use-cases';
 import { SupabasePaymentReconciliationStore } from '@ecomsaas/infrastructure/automation';
@@ -18,7 +19,7 @@ import { SupabasePaymentRepository } from './supabase-payment.repository';
 import { PAYMENT_GATEWAY, WEBHOOK_EVENT_LOG, PAYMENT_REPOSITORY } from './checkout.tokens';
 
 @Module({
-  imports: [OrdersModule, StoresModule, ProductsModule],
+  imports: [AuthModule, OrdersModule, StoresModule, ProductsModule],
   controllers: [CheckoutController, WebhookController],
   providers: [
     { provide: 'CHECKOUT_IDS', useFactory: () => createIdGenerator() },

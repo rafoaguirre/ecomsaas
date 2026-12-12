@@ -1,4 +1,7 @@
-import { afterEach, describe, it, expect } from 'vitest';
+import { ConfigService } from '@nestjs/config';
+import { SignJWT, generateKeyPair, exportJWK } from 'jose';
+import { SupabaseTokenVerifier } from '../../src/auth/supabase-token-verifier';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import request from 'supertest';
 import { createTestApp, type TestApp, authHeader } from '../helpers';
 
@@ -7,6 +10,39 @@ describe('Auth (e2e)', () => {
 
   afterEach(async () => {
     await testApp?.close();
+  });
+
+  it('accepts hosted sessions through the real guard and checks signed roles', async () => {
+    const origin = 'https://auth.example.test';
+    const { publicKey, privateKey } = await generateKeyPair('ES256');
+    const key = { ...(await exportJWK(publicKey)), kid: 'one', alg: 'ES256' };
+    const verifier = new SupabaseTokenVerifier(
+      new ConfigService({ SUPABASE_URL: origin, SUPABASE_JWT_MODE: 'jwks' })
+    );
+    testApp = await createTestApp({
+      customize: (builder) => builder.overrideProvider(SupabaseTokenVerifier).useValue(verifier),
+    });
+    const spy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => Response.json({ keys: [key] }));
+    try {
+      for (const role of ['Customer', 'Vendor']) {
+        const jwt = await new SignJWT({ role: 'authenticated', app_metadata: { role } })
+          .setSubject('one')
+          .setIssuedAt()
+          .setIssuer(origin + '/auth/v1')
+          .setAudience('authenticated')
+          .setExpirationTime('5m')
+          .setProtectedHeader({ alg: 'ES256', kid: 'one' })
+          .sign(privateKey);
+        await request(testApp.app.getHttpServer())
+          .get('/auth/vendor-check')
+          .set('Authorization', 'Bearer ' + jwt)
+          .expect(role === 'Vendor' ? 200 : 403);
+      }
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   describe('GET /auth/me', () => {

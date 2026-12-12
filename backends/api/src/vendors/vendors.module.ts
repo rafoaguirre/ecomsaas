@@ -1,3 +1,4 @@
+import { AuthModule } from '../auth/auth.module';
 import { Module } from '@nestjs/common';
 import {
   GetVendorProfile,
@@ -11,6 +12,7 @@ import { VENDOR_PROFILE_REPOSITORY } from './vendor.tokens';
 import { SupabaseVendorProfileRepository } from './repositories/supabase-vendor-profile.repository';
 
 @Module({
+  imports: [AuthModule],
   controllers: [VendorsController],
   providers: [
     VendorsService,

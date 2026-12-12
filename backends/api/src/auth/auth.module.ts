@@ -1,3 +1,4 @@
+import { SupabaseTokenVerifier } from './supabase-token-verifier';
 import { Module } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthController } from './auth.controller';
@@ -6,7 +7,7 @@ import { SupabaseAuthGuard } from './guards/supabase-auth.guard';
 
 @Module({
   controllers: [AuthController],
-  providers: [Reflector, SupabaseAuthGuard, RolesGuard],
-  exports: [SupabaseAuthGuard, RolesGuard],
+  providers: [SupabaseTokenVerifier, Reflector, SupabaseAuthGuard, RolesGuard],
+  exports: [SupabaseTokenVerifier, SupabaseAuthGuard, RolesGuard],
 })
 export class AuthModule {}

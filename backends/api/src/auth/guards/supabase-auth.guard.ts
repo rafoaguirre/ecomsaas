@@ -1,11 +1,12 @@
 import {
   Injectable,
+  ServiceUnavailableException,
   UnauthorizedException,
   type CanActivate,
   type ExecutionContext,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { jwtVerify, errors as joseErrors } from 'jose';
+import { SupabaseTokenVerifier } from '../supabase-token-verifier';
+import { errors as joseErrors } from 'jose';
 import { UserRole } from '@ecomsaas/domain';
 import { extractBearerToken } from '../../common/auth/extract-bearer-token';
 import type { AuthUser } from '../types/auth-user';
@@ -17,17 +18,9 @@ interface RequestLike {
   user?: AuthUser;
 }
 
-interface SupabaseJwtPayload {
-  sub?: string;
-  email?: string;
-  app_metadata?: Record<string, unknown>;
-}
-
 @Injectable()
 export class SupabaseAuthGuard implements CanActivate {
-  private jwtSecret: Uint8Array | undefined;
-
-  constructor(private readonly config: ConfigService) {}
+  constructor(private readonly verifier: SupabaseTokenVerifier) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<RequestLike>();
@@ -38,16 +31,11 @@ export class SupabaseAuthGuard implements CanActivate {
     }
 
     try {
-      const secret = this.getJwtSecret();
-      const { payload } = await jwtVerify<SupabaseJwtPayload>(token, secret);
-
-      if (!payload.sub) {
-        throw new UnauthorizedException('Invalid token: missing subject');
-      }
+      const payload = await this.verifier.verify(token);
 
       request.user = {
         id: payload.sub,
-        email: payload.email ?? null,
+        email: typeof payload.email === 'string' ? payload.email : null,
         role: this.extractRole(payload.app_metadata) ?? UserRole.Customer,
       };
 
@@ -56,23 +44,15 @@ export class SupabaseAuthGuard implements CanActivate {
       if (err instanceof joseErrors.JWTExpired) {
         throw new UnauthorizedException('Token has expired');
       }
-      if (err instanceof UnauthorizedException) {
+      if (err instanceof UnauthorizedException || err instanceof ServiceUnavailableException) {
         throw err;
       }
       throw new UnauthorizedException('Invalid or expired token');
     }
   }
 
-  private getJwtSecret(): Uint8Array {
-    if (!this.jwtSecret) {
-      const secret = this.config.getOrThrow<string>('SUPABASE_JWT_SECRET');
-      this.jwtSecret = new TextEncoder().encode(secret);
-    }
-    return this.jwtSecret;
-  }
-
-  private extractRole(metadata: Record<string, unknown> | undefined): string | null {
-    if (!metadata) {
+  private extractRole(metadata: unknown): string | null {
+    if (!metadata || typeof metadata !== 'object' || !('role' in metadata)) {
       return null;
     }
 
