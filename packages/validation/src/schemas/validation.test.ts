@@ -189,3 +189,27 @@ it('aligns catalog currencies and exact checkout limits and rejects unsupported 
     ]).success
   ).toBe(false);
 });
+
+describe('store address', () => {
+  const store = { name: 'Shop', slug: 'shop', storeType: 'GENERAL' };
+  const address = {
+    street: 'Example',
+    city: 'Town',
+    province: 'NS',
+    postalCode: 'B1A1A1',
+    country: 'CA',
+  };
+  it('requires a full address and accepts omitted contacts', () => {
+    expect(CreateStoreRequestSchema.safeParse({ ...store, address }).success).toBe(true);
+    for (const invalid of [
+      undefined,
+      {},
+      { city: 'Town' },
+      ...Object.keys(address).map((key) => ({ ...address, [key]: '' })),
+    ]) {
+      expect(CreateStoreRequestSchema.safeParse({ ...store, address: invalid }).success).toBe(
+        false
+      );
+    }
+  });
+});

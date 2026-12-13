@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { requireVendorContext } from '@/lib/auth';
 import {
@@ -10,10 +11,8 @@ import {
 } from '@ecomsaas/ui/shadcn';
 
 export default async function DashboardPage() {
-  const { user, vendorProfile, store } = await requireVendorContext();
+  const { vendorProfile, store } = await requireVendorContext();
   const supabase = await createClient();
-
-  const businessName = (user.user_metadata?.business_name as string) ?? 'Your Store';
 
   // Count products
   const { count: productCount, error: productError } = await supabase
@@ -111,14 +110,24 @@ export default async function DashboardPage() {
   ];
 
   return (
-    <div className="space-y-8">
+    <div className="min-w-0 space-y-8 [overflow-wrap:anywhere]">
       {/* Welcome header */}
       <div>
         <h1 className="font-display text-2xl font-bold text-foreground">
-          Welcome back, {businessName}
+          Welcome back, {store.name}
         </h1>
         <p className="mt-1 text-sm text-muted">
-          Here&apos;s what&apos;s happening with your store today.
+          {store.is_active ? (
+            'Your store is active. Listings can take a short time to refresh.'
+          ) : (
+            <>
+              Your store is hidden. Activate it in{' '}
+              <Link href="/dashboard/settings" className="font-semibold text-brand-600 underline">
+                Store Settings
+              </Link>{' '}
+              to make it visible.
+            </>
+          )}
         </p>
       </div>
 
@@ -127,7 +136,7 @@ export default async function DashboardPage() {
         {stats.map((stat) => (
           <ShadcnCard key={stat.label}>
             <ShadcnCardContent className="p-6">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-medium text-muted">{stat.label}</p>
                   <p className="mt-1 text-2xl font-bold text-foreground">{stat.value}</p>
@@ -145,10 +154,10 @@ export default async function DashboardPage() {
       {/* Store info card */}
       <ShadcnCard>
         <ShadcnCardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <ShadcnCardTitle>{store.name}</ShadcnCardTitle>
-              <ShadcnCardDescription>ecomsaas.com/{store.slug}</ShadcnCardDescription>
+              <ShadcnCardDescription>Storefront path · /stores/{store.slug}</ShadcnCardDescription>
             </div>
             <div className="flex items-center gap-2">
               <ShadcnBadge variant={store.is_active ? 'success' : 'secondary'}>
