@@ -268,7 +268,12 @@ describe('CheckoutService', () => {
       vi.mocked(orderRepository.findById).mockResolvedValue(
         ok({
           ...order,
-          payment: { ...order.payment, provider: 'stripe', providerPaymentId: 'one' },
+          payment: {
+            ...order.payment,
+            method: PaymentMethod.Stripe,
+            provider: 'stripe',
+            providerPaymentId: 'one',
+          },
         })
       );
       return ok(order);
@@ -303,5 +308,43 @@ describe('CheckoutService', () => {
     ).rejects.toThrow('inputs changed');
     expect(placeOrder.execute).toHaveBeenCalledTimes(1);
     expect(orderRepository.save).not.toHaveBeenCalled();
+    // Explicit resume must never enter the new-order / new-intent branch.
+    vi.mocked(paymentRepository.attachIntent).mockClear();
+    await expect(
+      service.createCheckoutSession(body, 'store', user, first.orderId)
+    ).resolves.toMatchObject({ orderId: first.orderId, paymentIntentId: 'one' });
+    await expect(service.createCheckoutSession(body, 'store', user, 'another')).rejects.toThrow();
+    await expect(
+      service.createCheckoutSession(body, 'store', { id: 'another' } as AuthUser, first.orderId)
+    ).rejects.toThrow();
+    await expect(
+      service.createCheckoutSession({ ...body, attemptId: 'changed' }, 'store', user, first.orderId)
+    ).rejects.toThrow();
+    vi.mocked(orderRepository.findById).mockResolvedValueOnce(missing);
+    await expect(
+      service.createCheckoutSession(body, 'store', user, first.orderId)
+    ).rejects.toThrow();
+    vi.mocked(orderRepository.findById).mockResolvedValueOnce(
+      ok({
+        id: first.orderId,
+        payment: { method: PaymentMethod.Stripe, status: PaymentStatus.Pending },
+      } as never)
+    );
+    await expect(
+      service.createCheckoutSession(body, 'store', user, first.orderId)
+    ).rejects.toThrow();
+    expect(placeOrder.execute).toHaveBeenCalledTimes(1);
+    expect(paymentGateway.createPaymentIntent).toHaveBeenCalledTimes(3);
+    vi.mocked(paymentGateway.createPaymentIntent).mockResolvedValueOnce({
+      paymentIntentId: 'other',
+      providerData: {},
+      currency: 'CAD',
+      amount: { currency: 'CAD', amount: 100n },
+    });
+    await expect(service.createCheckoutSession(body, 'store', user, first.orderId)).rejects.toThrow(
+      'original payment changed'
+    );
+    expect(paymentRepository.attachIntent).not.toHaveBeenCalled();
+    expect(placeOrder.execute).toHaveBeenCalledTimes(1);
   });
 });

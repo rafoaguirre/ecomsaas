@@ -67,7 +67,8 @@ export class CheckoutService {
   async createCheckoutSession(
     body: CreateCheckoutSessionRequest,
     storeId: string,
-    user: AuthUser
+    user: AuthUser,
+    resumeOrderId?: string
   ): Promise<CheckoutSessionResponse> {
     if (body.payment.method !== PaymentMethod.Stripe) {
       throw new BadRequestException('Stripe checkout requires the STRIPE payment method');
@@ -83,6 +84,7 @@ export class CheckoutService {
       this.paymentRepository
     ).execute({
       checkoutId,
+      resumeOrderId,
       fingerprint,
       storeId,
       userId: user.id,

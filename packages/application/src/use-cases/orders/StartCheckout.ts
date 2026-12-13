@@ -9,9 +9,22 @@ export class StartCheckout {
     private readonly provider: Pick<PaymentGateway, 'provider' | 'createPaymentIntent'>,
     private readonly payments: Pick<PaymentRepository, 'attachIntent'>
   ) {}
-  async execute(input: PlaceOrderInput & { checkoutId: string; fingerprint: string }) {
-    const { fingerprint, ...request } = input;
+  async execute(
+    input: PlaceOrderInput & { checkoutId: string; fingerprint: string; resumeOrderId?: string }
+  ) {
+    const { fingerprint, resumeOrderId, ...request } = input;
     const existing = await this.orders.findById(input.checkoutId);
+    // Order history can only reopen an attached intent. Never place an order on a lookup failure.
+    if (
+      resumeOrderId !== undefined &&
+      (resumeOrderId !== input.checkoutId ||
+        existing.isErr() ||
+        existing.value.id !== resumeOrderId ||
+        existing.value.payment.method !== input.paymentMethod ||
+        !existing.value.payment.providerPaymentId)
+    ) {
+      throw new InvariantError('The original payment could not be verified. Review the order.');
+    }
     const result = existing.isOk()
       ? existing
       : await this.place.execute({
@@ -53,12 +66,15 @@ export class StartCheckout {
       currency: order.total.currency,
       existingIntentId,
     });
-    await this.payments.attachIntent(
-      order.id,
-      order.userId,
-      this.provider.provider,
-      intent.paymentIntentId
-    );
+    if (resumeOrderId !== undefined && intent.paymentIntentId !== existingIntentId)
+      throw new InvariantError('The original payment changed. Review the order.');
+    if (resumeOrderId === undefined)
+      await this.payments.attachIntent(
+        order.id,
+        order.userId,
+        this.provider.provider,
+        intent.paymentIntentId
+      );
     return {
       ...summary,
       paymentIntentId: intent.paymentIntentId,

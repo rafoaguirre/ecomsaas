@@ -66,4 +66,18 @@ export class CheckoutController {
   ): Promise<CheckoutSessionResponse> {
     return this.checkoutService.createCheckoutSession(body, storeId, user);
   }
+
+  @Post('stores/:storeId/checkout/:orderId/resume')
+  @Header('Cache-Control', 'private, no-store')
+  @Roles('Customer', 'Buyer', 'Admin')
+  @Throttle({ strict: { ttl: 60_000, limit: 5 } })
+  @ApiOperation({ summary: 'Resume the original payment for an existing reservation' })
+  resumeCheckoutSession(
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body(new ZodValidationPipe(CheckoutRequestSchema)) body: CreateCheckoutSessionRequest,
+    @CurrentUser() user: AuthUser
+  ): Promise<CheckoutSessionResponse> {
+    return this.checkoutService.createCheckoutSession(body, storeId, user, orderId);
+  }
 }
