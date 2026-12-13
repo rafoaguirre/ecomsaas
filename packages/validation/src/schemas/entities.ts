@@ -191,7 +191,7 @@ export const CustomerSubscriptionSchema = z.object({
 export const UserAccountSchema = z.object({
   id: IdSchema,
   email: EmailSchema,
-  fullName: z.string().min(1),
+  fullName: z.string().trim(),
   defaultLocale: z.string().min(2),
   accountTier: z.nativeEnum(AccountTier),
   accountStatus: z.nativeEnum(AccountStatus),

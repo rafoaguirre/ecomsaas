@@ -10,9 +10,23 @@ import {
   MoneySchema,
   ProductSchema,
   StoreSchema,
+  UserAccountSchema,
+  UpdateUserRequestSchema,
 } from './index';
 
 import { validateSchema, safeValidateSchema } from '../helpers';
+
+describe('account names', () => {
+  it('reads unnamed profiles but requires a real name for an explicit update', () => {
+    expect(UserAccountSchema.shape.fullName.parse('  ')).toBe('');
+    expect(UserAccountSchema.shape.fullName.safeParse(null).success).toBe(false);
+    expect(UpdateUserRequestSchema.safeParse({ fullName: '  ' }).success).toBe(false);
+    expect(UpdateUserRequestSchema.parse({ fullName: '  Alex  ' })).toEqual({ fullName: 'Alex' });
+    expect(
+      UpdateUserRequestSchema.safeParse({ preferences: { smsNotifications: true } }).success
+    ).toBe(true);
+  });
+});
 
 describe('value object schemas', () => {
   it('should validate Money and MoneyInput shapes', () => {

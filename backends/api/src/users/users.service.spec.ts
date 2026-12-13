@@ -47,6 +47,12 @@ describe('UsersService', () => {
     service = new UsersService(getUser, updateUser);
   });
 
+  it('keeps the missing name distinct from an order display fallback', async () => {
+    const profile = UserAccountModel.fromData({ ...baseUser, fullName: '' });
+    vi.mocked(getUser.execute).mockResolvedValue(ok(profile));
+    expect((await service.getById(baseUser.id)).fullName).toBe('');
+  });
+
   it('returns user profile by id', async () => {
     const user = UserAccountModel.fromData(baseUser);
     vi.mocked(getUser.execute).mockResolvedValue(ok(user));

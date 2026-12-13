@@ -73,6 +73,7 @@ An untested scale deployment is described as a reference, without capacity claim
 
 **Status** In progress. An attempt identifies one buyer, store and basket. Each store is paid independently.
 
+- [x] Allow verified orders to load when signup left the buyer name blank. The order label falls back to “Customer” without changing the profile or shipping recipient. Profile reads return an empty string until an explicit nonblank name update.
 - [x] Reuse a persisted browser attempt on retry. Derive a buyer- and store-scoped order ID, check the purchase fingerprint and recover the attached provider intent.
 - [x] Use stable provider keys, atomic intent and ledger attachment, and authenticated payment verification before removing paid quantities from the cart.
 - [x] Move checkout and normalized webhook handling into application use cases. Batch product reads and share checkout response types.

@@ -148,7 +148,7 @@ export const CreateSubscriptionRequestSchema = z.object({
 });
 
 export const UpdateUserRequestSchema = z.object({
-  fullName: z.string().min(1).optional(),
+  fullName: z.string().trim().min(1).optional(),
   defaultLocale: z.string().min(2).max(10).optional(),
   preferences: z
     .object({

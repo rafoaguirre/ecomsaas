@@ -45,6 +45,67 @@ describe('Users (e2e)', () => {
     resetFactories();
   });
 
+  describe('profiles created without a display name', () => {
+    it('reads the original account, changes preferences and lets the owner supply a name', async () => {
+      const user = buildUser({ id: USER_ID, fullName: '', metadata: { existing: true } });
+      const q = testApp.supabaseClient.__queryBuilder;
+      let row = toProfileRow(user);
+      const get = async () => {
+        q.maybeSingle.mockResolvedValueOnce({ data: row, error: null });
+        return request(testApp.app.getHttpServer())
+          .get('/api/v1/users/me')
+          .set('Authorization', authHeader(USER_ID, { role: 'Customer' }))
+          .expect(200);
+      };
+      const update = async (input: Record<string, unknown>) => {
+        q.maybeSingle.mockResolvedValueOnce({ data: row, error: null });
+        q.single.mockImplementationOnce(async () => {
+          row = q.upsert.mock.calls.at(-1)?.[0];
+          return { data: row, error: null };
+        });
+        return request(testApp.app.getHttpServer())
+          .put('/api/v1/users/me')
+          .set('Authorization', authHeader(USER_ID, { role: 'Customer' }))
+          .send(input)
+          .expect(200);
+      };
+      expect((await get()).body.fullName).toBe('');
+      expect((await update({ preferences: { smsNotifications: true } })).body).toMatchObject({
+        fullName: '',
+        preferences: { smsNotifications: true, emailNotifications: true },
+      });
+      await update({ fullName: '  Alex Smith  ', role: 'Admin', id: 'different' });
+      expect((await get()).body).toMatchObject({
+        id: USER_ID,
+        fullName: 'Alex Smith',
+        role: user.role,
+        accountStatus: user.accountStatus,
+        preferences: { smsNotifications: true },
+        metadata: { existing: true },
+      });
+      expect(row).toMatchObject({
+        id: USER_ID,
+        full_name: 'Alex Smith',
+        email: user.email,
+        role: user.role,
+        account_status: user.accountStatus,
+        created_at: user.createdAt.toISOString(),
+      });
+    });
+    it.each(['   ', null, 42])(
+      'rejects invalid explicit name %j before updating',
+      async (fullName) => {
+        const q = testApp.supabaseClient.__queryBuilder;
+        q.upsert.mockClear();
+        await request(testApp.app.getHttpServer())
+          .put('/api/v1/users/me')
+          .set('Authorization', authHeader(USER_ID))
+          .send({ fullName })
+          .expect(400);
+        expect(q.upsert).not.toHaveBeenCalled();
+      }
+    );
+  });
   // ── GET /api/v1/users/me ──────────────────────────────────────────
 
   describe('GET /api/v1/users/me', () => {

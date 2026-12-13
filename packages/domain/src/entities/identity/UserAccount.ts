@@ -7,6 +7,7 @@ import type { AccountTier, AccountStatus, UserRole, VerificationStatus } from '.
 export interface UserAccount {
   id: string;
   email: string;
+  /** Empty for a signup profile until the user supplies a name. */
   fullName: string;
   defaultLocale: string;
   accountTier: AccountTier;

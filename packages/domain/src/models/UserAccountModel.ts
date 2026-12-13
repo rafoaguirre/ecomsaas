@@ -1,5 +1,6 @@
 import type { UserAccount } from '../entities/identity/UserAccount';
 import { AccountTier, AccountStatus, type UserRole, VerificationStatus } from '../enums';
+import { ValidationError } from '../errors';
 import { AggregateRoot } from '../core';
 import { validateRequired, validateEmail } from './validation';
 
@@ -14,6 +15,14 @@ export interface CreateUserAccountInput {
   verificationStatus?: VerificationStatus;
   preferences?: UserAccount['preferences'];
   metadata?: Record<string, unknown>;
+}
+
+// Supabase signup creates a profile before a display name is supplied.
+function accountName(value: string, allowMissing = false): string {
+  if (typeof value !== 'string')
+    throw new ValidationError('User full name must be a string', { field: 'User full name' });
+  if (!allowMissing) validateRequired(value, 'User full name');
+  return value.trim();
 }
 
 export class UserAccountModel extends AggregateRoot<UserAccount> implements UserAccount {
@@ -69,6 +78,7 @@ export class UserAccountModel extends AggregateRoot<UserAccount> implements User
     const now = new Date();
     return new UserAccountModel({
       ...input,
+      fullName: accountName(input.fullName),
       defaultLocale: input.defaultLocale ?? 'en',
       accountTier: input.accountTier ?? AccountTier.GeneralUser,
       accountStatus: input.accountStatus ?? AccountStatus.Active,
@@ -89,13 +99,12 @@ export class UserAccountModel extends AggregateRoot<UserAccount> implements User
   }
 
   static fromData(data: UserAccount): UserAccountModel {
-    return new UserAccountModel(data);
+    return new UserAccountModel({ ...data, fullName: accountName(data.fullName, true) });
   }
 
   private validate(): void {
     validateRequired(this.email, 'User email');
     validateEmail(this.email, 'User email');
-    validateRequired(this.fullName, 'User full name');
   }
 
   editDetails(input: Partial<Pick<UserAccount, 'defaultLocale' | 'metadata'>>): UserAccountModel {
@@ -109,7 +118,7 @@ export class UserAccountModel extends AggregateRoot<UserAccount> implements User
   }
 
   updateFullName(fullName: string): UserAccountModel {
-    return this.withUpdates({ fullName });
+    return this.withUpdates({ fullName: accountName(fullName) });
   }
 
   updateRole(role: UserRole): UserAccountModel {

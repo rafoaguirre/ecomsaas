@@ -53,6 +53,34 @@ describe('UserAccountModel', () => {
   });
 
   describe('fromData', () => {
+    it.each(['', '   '])(
+      'allows a stored missing name %j and preserves other fields',
+      (fullName) => {
+        const persisted = UserAccountModel.create(validInput).toData();
+        const profile = UserAccountModel.fromData({ ...persisted, fullName });
+        expect(profile.fullName).toBe('');
+        const edited = profile
+          .updatePreferences({ smsNotifications: true })
+          .editDetails({ defaultLocale: 'fr' });
+        expect(edited.fullName).toBe('');
+        expect(edited.updateFullName('  Alex  ').fullName).toBe('Alex');
+        expect(profile.preferences.smsNotifications).toBe(false);
+        expect(() => profile.updateFullName(fullName)).toThrow('User full name is required');
+        expect(() => UserAccountModel.create({ ...validInput, fullName })).toThrow(
+          'User full name is required'
+        );
+      }
+    );
+    it('still rejects malformed stored profiles', () => {
+      const persisted = UserAccountModel.create(validInput).toData();
+      expect(() => UserAccountModel.fromData({ ...persisted, fullName: '', email: 'bad' })).toThrow(
+        'User email'
+      );
+      expect(() =>
+        UserAccountModel.fromData({ ...persisted, fullName: null as unknown as string })
+      ).toThrow('User full name must be a string');
+    });
+
     it('reconstitutes from persisted data', () => {
       const now = new Date();
       const user = UserAccountModel.fromData({
