@@ -1,6 +1,6 @@
 import { ConcurrencyError } from '@ecomsaas/domain';
-import { Inject, Injectable } from '@nestjs/common';
-import type { UserRepository } from '@ecomsaas/application/ports';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import type { CustomerNameReader, UserRepository } from '@ecomsaas/application/ports';
 import { NotFoundError, UserAccountModel, err, ok, type Result } from '@ecomsaas/domain';
 import type { SupabaseClient } from '@ecomsaas/infrastructure/database';
 import { SUPABASE_CLIENT } from '../../database';
@@ -25,8 +25,26 @@ type ProfileRow = {
 };
 
 @Injectable()
-export class SupabaseUserRepository implements UserRepository {
+export class SupabaseUserRepository implements UserRepository, CustomerNameReader {
+  private readonly logger = new Logger(SupabaseUserRepository.name);
+
   constructor(@Inject(SUPABASE_CLIENT) private readonly supabase: SupabaseClient) {}
+
+  async findDisplayName(userId: string): Promise<string | null> {
+    try {
+      const { data, error } = await this.supabase
+        .from('profiles')
+        .select('full_name')
+        .eq('id', userId)
+        .maybeSingle<Pick<ProfileRow, 'full_name'>>();
+
+      if (!error) return data?.full_name?.trim() || null;
+    } catch {
+      // The optional profile query may reject on transport errors.
+    }
+    this.logger.warn('Customer name lookup unavailable for order display');
+    return null;
+  }
 
   async findById(id: string): Promise<Result<UserAccountModel, NotFoundError>> {
     const { data, error } = await this.supabase

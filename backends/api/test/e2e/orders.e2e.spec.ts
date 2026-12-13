@@ -1,0 +1,138 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import request from 'supertest';
+import type { PersistedOrderRow } from '@ecomsaas/infrastructure/database';
+import { authHeader, createTestApp, type TestApp } from '../helpers';
+
+const orderId = crypto.randomUUID();
+const buyerId = crypto.randomUUID();
+const money = {
+  subtotal_amount: '1250',
+  subtotal_currency: 'CAD',
+  total_amount: '1250',
+  total_currency: 'CAD',
+  discount_amount: null,
+  discount_currency: null,
+};
+const row: PersistedOrderRow = {
+  ...money,
+  id: orderId,
+  user_id: buyerId,
+  store_id: crypto.randomUUID(),
+  reference_id: 'ORD-000001',
+  status: 'CONFIRMED',
+  tax_amount: null,
+  tax_currency: null,
+  delivery_fee_amount: null,
+  delivery_fee_currency: null,
+  payment: {
+    method: 'STRIPE',
+    provider: 'stripe',
+    providerPaymentId: 'intent-fixture',
+    status: 'PAID',
+    amount_value: '1250',
+    amount_currency: 'CAD',
+  },
+  fulfillment: { type: 'SHIPPING', recipientName: 'Gift recipient' },
+  order_items: [
+    {
+      ...money,
+      id: crypto.randomUUID(),
+      order_id: orderId,
+      product_id: crypto.randomUUID(),
+      product_name: 'Coffee',
+      quantity: 1,
+      unit_price_amount: '1250',
+      unit_price_currency: 'CAD',
+      variant_id: null,
+      variant_name: null,
+      metadata: {},
+    },
+  ],
+  notes: [],
+  metadata: {},
+  created_at: new Date().toISOString(),
+  updated_at: new Date().toISOString(),
+};
+
+describe('Paid order reads', () => {
+  let test: TestApp;
+  beforeAll(async () => {
+    test = await createTestApp();
+  });
+  afterAll(async () => {
+    await test?.close();
+  });
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+  function read(id = buyerId) {
+    return request(test.app.getHttpServer())
+      .get('/api/v1/orders/' + orderId)
+      .set('Authorization', authHeader(id, { role: 'Customer' }));
+  }
+  function loadOrder() {
+    const q = test.supabaseClient.__queryBuilder;
+    q.maybeSingle
+      .mockResolvedValueOnce({ data: row, error: null })
+      .mockResolvedValueOnce({ data: null, error: null });
+    return q;
+  }
+  it.each([
+    ['', 'Customer'],
+    ['   ', 'Customer'],
+    ['  Alex  ', 'Alex'],
+    [null, 'Customer'],
+  ])('renders an owned paid order with profile name %j', async (name, expected) => {
+    const q = loadOrder();
+    q.maybeSingle.mockResolvedValueOnce({
+      data: name === null ? null : { id: buyerId, email: 'buyer@example.test', full_name: name },
+      error: null,
+    });
+    const res = await read().expect(200);
+    expect(res.body).toMatchObject({
+      id: orderId,
+      userId: buyerId,
+      referenceId: row.reference_id,
+      status: 'CONFIRMED',
+      customerName: expected,
+      payment: { status: 'PAID', providerPaymentId: 'intent-fixture' },
+      items: [{ quantity: 1 }],
+      fulfillment: { recipientName: 'Gift recipient' },
+    });
+    expect(q.select).toHaveBeenLastCalledWith('full_name');
+    expect(q.eq).toHaveBeenLastCalledWith('id', buyerId);
+    expect(q.upsert).not.toHaveBeenCalled();
+  });
+  it.each(['response', 'transport'])(
+    'keeps receipts readable on optional profile %s failure',
+    async (kind) => {
+      const q = loadOrder();
+      if (kind === 'response')
+        q.maybeSingle.mockResolvedValueOnce({
+          error: { message: 'private database details' },
+          data: null,
+        });
+      else q.maybeSingle.mockRejectedValueOnce(new Error('private transport details'));
+      const res = await read().expect(200);
+      expect(res.body.customerName).toBe('Customer');
+      expect(res.body.payment.status).toBe('PAID');
+      expect(res.text).not.toContain('private');
+    }
+  );
+  it('denies another buyer before reading any profile', async () => {
+    test.supabaseClient.__queryBuilder.maybeSingle.mockResolvedValueOnce({
+      data: row,
+      error: null,
+    });
+    await read(crypto.randomUUID()).expect(403);
+    expect(test.supabaseClient.from.mock.calls).toEqual([['orders']]);
+  });
+  it('still returns 404 when the order itself is missing', async () => {
+    test.supabaseClient.__queryBuilder.maybeSingle.mockResolvedValueOnce({
+      data: null,
+      error: null,
+    });
+    await read().expect(404);
+    expect(test.supabaseClient.from.mock.calls).toEqual([['orders']]);
+  });
+});
