@@ -36,6 +36,11 @@
       "import": "./dist/shadcn/auth.js",
       "require": "./dist/shadcn/auth.cjs"
     },
+    "./mobile-menu": {
+      "types": "./dist/shadcn/mobile-menu.d.ts",
+      "import": "./dist/shadcn/mobile-menu.js",
+      "require": "./dist/shadcn/mobile-menu.cjs"
+    },
     "./shadcn": {
       "types": "./dist/shadcn/index.d.ts",
       "import": "./dist/shadcn/index.js",

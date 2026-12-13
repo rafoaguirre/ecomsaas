@@ -1,5 +1,6 @@
 'use server';
 
+import { ApiError } from '@ecomsaas/api-client';
 import { revalidatePath } from 'next/cache';
 import { getStoreIdForAction } from '@/lib/auth';
 import { serverApi } from '@/lib/server-api-client';
@@ -29,7 +30,14 @@ export async function updateOrderStatus(
       ...(carrier ? { carrier } : {}),
     });
   } catch (error) {
-    return { error: error instanceof Error ? error.message : 'Failed to update order status.' };
+    if (error instanceof ApiError && error.status === 429)
+      return { error: 'Too many updates. Wait a minute and try again.' };
+    return {
+      error:
+        error instanceof ApiError && error.status < 500
+          ? error.message
+          : 'Could not confirm this update. Refresh the order before retrying.',
+    };
   }
 
   revalidatePath(`/dashboard/orders/${orderId}`);

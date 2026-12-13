@@ -1,5 +1,6 @@
 'use client';
 
+import { MobileMenu } from '@ecomsaas/ui/mobile-menu';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@ecomsaas/ui/shadcn';
@@ -84,11 +85,46 @@ const NAV_ITEMS = [
   },
 ];
 
-export function Sidebar() {
+function VendorNav() {
   const pathname = usePathname();
-
   return (
-    <aside className="flex h-full w-64 flex-col border-r border-border bg-white">
+    <nav className="flex-1 space-y-1 px-3 py-4">
+      {NAV_ITEMS.map((item) => {
+        const isActive =
+          pathname === item.href ||
+          (item.href !== '/dashboard' && pathname.startsWith(item.href + '/'));
+        return (
+          <Link
+            key={item.href}
+            aria-current={isActive ? 'page' : undefined}
+            href={item.href}
+            className={cn(
+              'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+              isActive
+                ? 'bg-brand-50 text-brand-700'
+                : 'text-muted hover:bg-neutral-50 hover:text-foreground'
+            )}
+          >
+            {item.icon}
+            {item.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function VendorMobileMenu() {
+  return (
+    <MobileMenu className="shrink-0 lg:hidden" key={usePathname()}>
+      <VendorNav />
+    </MobileMenu>
+  );
+}
+
+export function Sidebar() {
+  return (
+    <aside className="hidden h-full lg:flex lg:w-64 lg:shrink-0 print:!hidden flex-col border-r border-border bg-white">
       {/* Brand */}
       <div className="flex h-16 items-center gap-2.5 border-b border-border px-6">
         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-500">
@@ -98,28 +134,7 @@ export function Sidebar() {
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 space-y-1 px-3 py-4">
-        {NAV_ITEMS.map((item) => {
-          const isActive =
-            pathname === item.href ||
-            (item.href !== '/dashboard' && pathname.startsWith(item.href));
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={cn(
-                'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
-                isActive
-                  ? 'bg-brand-50 text-brand-700'
-                  : 'text-muted hover:bg-neutral-50 hover:text-foreground'
-              )}
-            >
-              {item.icon}
-              {item.label}
-            </Link>
-          );
-        })}
-      </nav>
+      <VendorNav />
 
       {/* Footer */}
       <div className="border-t border-border p-4">

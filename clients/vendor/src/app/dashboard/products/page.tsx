@@ -1,6 +1,7 @@
+import { ListCell } from '@/components/list-cell';
 import Link from 'next/link';
 import {
-  ShadcnButton,
+  buttonVariants,
   ShadcnBadge,
   ShadcnCard,
   ShadcnCardContent,
@@ -26,24 +27,22 @@ export default async function ProductsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-gray-900">Products</h1>
           <p className="text-sm text-gray-500">Manage your product catalog</p>
         </div>
-        <Link href="/dashboard/products/new">
-          <ShadcnButton>
-            <svg
-              className="mr-2 h-4 w-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth="2"
-              stroke="currentColor"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-            </svg>
-            Add product
-          </ShadcnButton>
+        <Link href="/dashboard/products/new" className={buttonVariants()}>
+          <svg
+            className="mr-2 h-4 w-4"
+            fill="none"
+            viewBox="0 0 24 24"
+            strokeWidth="2"
+            stroke="currentColor"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+          </svg>
+          Add product
         </Link>
       </div>
 
@@ -69,8 +68,8 @@ export default async function ProductsPage() {
             <p className="mt-1 max-w-sm text-sm text-gray-500">
               Get started by adding your first product to your store.
             </p>
-            <Link href="/dashboard/products/new" className="mt-6">
-              <ShadcnButton>Add your first product</ShadcnButton>
+            <Link href="/dashboard/products/new" className={buttonVariants({ className: 'mt-6' })}>
+              Add your first product
             </Link>
           </ShadcnCardContent>
         </ShadcnCard>
@@ -82,9 +81,9 @@ export default async function ProductsPage() {
             </ShadcnCardTitle>
           </ShadcnCardHeader>
           <ShadcnCardContent className="p-0">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
+            <div className="overflow-x-auto" role="region" aria-label="Products" tabIndex={0}>
+              <table className="w-full text-sm max-sm:block">
+                <thead className="max-sm:sr-only">
                   <tr className="border-b border-gray-200 text-left text-gray-500">
                     <th className="px-6 py-3 font-medium">Product</th>
                     <th className="px-6 py-3 font-medium">Price</th>
@@ -93,10 +92,13 @@ export default async function ProductsPage() {
                     <th className="px-6 py-3 font-medium text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100">
+                <tbody className="divide-y divide-gray-100 max-sm:block">
                   {items.map((product) => (
-                    <tr key={product.id} className="hover:bg-gray-50">
-                      <td className="px-6 py-4">
+                    <tr
+                      key={product.id}
+                      className="hover:bg-gray-50 max-sm:grid max-sm:grid-cols-1 max-sm:gap-2 max-sm:p-4"
+                    >
+                      <ListCell label="Product">
                         <div>
                           <p className="font-medium text-gray-900">{product.name}</p>
                           {product.description && (
@@ -105,19 +107,19 @@ export default async function ProductsPage() {
                             </p>
                           )}
                         </div>
-                      </td>
-                      <td className="px-6 py-4 text-gray-700">
+                      </ListCell>
+                      <ListCell label="Price" className="text-gray-700">
                         {(product.price_amount / 100).toLocaleString('en-US', {
                           style: 'currency',
                           currency: product.price_currency || 'USD',
                         })}
-                      </td>
-                      <td className="px-6 py-4">
+                      </ListCell>
+                      <ListCell label="Status">
                         <ShadcnBadge variant={product.is_active ? 'success' : 'secondary'}>
                           {product.is_active ? 'Active' : 'Inactive'}
                         </ShadcnBadge>
-                      </td>
-                      <td className="px-6 py-4">
+                      </ListCell>
+                      <ListCell label="Availability">
                         <ShadcnBadge
                           variant={
                             product.availability === 'AVAILABLE'
@@ -129,17 +131,18 @@ export default async function ProductsPage() {
                         >
                           {product.availability.replace(/_/g, ' ')}
                         </ShadcnBadge>
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <Link href={`/dashboard/products/${product.id}`}>
-                            <ShadcnButton variant="ghost" size="sm">
-                              Edit
-                            </ShadcnButton>
+                      </ListCell>
+                      <ListCell className="text-right">
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          <Link
+                            href={`/dashboard/products/${product.id}`}
+                            className={buttonVariants({ variant: 'ghost', size: 'sm' })}
+                          >
+                            Edit
                           </Link>
                           <DeleteButton productId={product.id} productName={product.name} />
                         </div>
-                      </td>
+                      </ListCell>
                     </tr>
                   ))}
                 </tbody>

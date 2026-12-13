@@ -45,8 +45,16 @@ export function OrderStatusActions({ orderId, currentStatus, allowed }: OrderSta
     <div className="space-y-3">
       <h3 className="text-sm font-medium text-gray-700">Update Status</h3>
 
-      {state?.error && <p className="text-sm text-red-600">{state.error}</p>}
-      {state?.success && <p className="text-sm text-green-600">{state.success}</p>}
+      {state?.error && (
+        <p role="alert" className="text-sm text-red-600">
+          {state.error}
+        </p>
+      )}
+      {state?.success && (
+        <p role="status" className="text-sm text-green-600">
+          {state.success}
+        </p>
+      )}
 
       {/* Shipping form for IN_TRANSIT transition */}
       {showShippingForm && (
@@ -71,7 +79,7 @@ export function OrderStatusActions({ orderId, currentStatus, allowed }: OrderSta
               className="mt-1"
             />
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <ShadcnButton type="submit" disabled={isPending}>
               {isPending ? 'Updating…' : 'Ship Order'}
             </ShadcnButton>

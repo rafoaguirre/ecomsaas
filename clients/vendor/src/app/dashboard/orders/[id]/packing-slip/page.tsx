@@ -29,9 +29,9 @@ export default async function PackingSlipPage({ params }: PageProps) {
   const shipAddress = formatAddress(fulfillment.address ? { ...fulfillment.address } : undefined);
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-6 print:max-w-none print:px-0 print:py-0">
+    <div className="mx-auto max-w-3xl [overflow-wrap:anywhere] px-4 py-6 print:max-w-none print:px-0 print:py-0">
       {/* Actions — hidden on print */}
-      <div className="mb-6 flex items-center justify-between print:hidden">
+      <div className="mb-6 flex flex-wrap gap-3 items-center justify-between print:hidden">
         <Link
           href={`/dashboard/orders/${id}`}
           className="inline-flex items-center text-sm text-gray-500 hover:text-gray-700"
@@ -51,9 +51,9 @@ export default async function PackingSlipPage({ params }: PageProps) {
       </div>
 
       {/* Packing Slip document */}
-      <div className="rounded-lg border border-gray-200 bg-white p-8 print:rounded-none print:border-0 print:p-0">
+      <div className="rounded-lg border border-gray-200 bg-white p-3 sm:p-8 print:rounded-none print:border-0 print:p-0">
         {/* Header */}
-        <div className="flex items-start justify-between">
+        <div className="flex flex-wrap gap-2 items-start justify-between">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">PACKING SLIP</h1>
             <p className="mt-1 text-sm text-gray-500">Order #{order.reference_id}</p>
@@ -69,7 +69,7 @@ export default async function PackingSlipPage({ params }: PageProps) {
         <hr className="my-6 border-gray-200" />
 
         {/* Ship To / Customer */}
-        <div className="grid grid-cols-2 gap-6 text-sm">
+        <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-6 text-sm">
           <div>
             <p className="font-semibold text-gray-500">Ship To</p>
             <p className="mt-1 font-medium text-gray-900">
