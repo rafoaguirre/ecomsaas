@@ -4,12 +4,16 @@ import {
   ApiBearerAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiOperation,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { CreateStoreRequest, StoreResponse } from '@ecomsaas/contracts';
 import { CreateStoreRequestSchema } from '@ecomsaas/validation/schemas';
+import { vendorRoles } from '@ecomsaas/domain';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { RolesGuard } from '../auth/guards/roles.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { SupabaseAuthGuard } from '../auth/guards/supabase-auth.guard';
 import type { AuthUser } from '../auth/types/auth-user';
@@ -22,7 +26,9 @@ export class OnboardingController {
   constructor(private readonly onboardingService: OnboardingService) {}
 
   @Post('store')
-  @UseGuards(SupabaseAuthGuard)
+  @UseGuards(SupabaseAuthGuard, RolesGuard)
+  @Roles(...vendorRoles)
+  @ApiForbiddenResponse({ description: 'Vendor account required' })
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Onboard vendor: create vendor profile (if needed) and store' })
   @ApiCreatedResponse({ description: 'Store created and onboarding completed' })

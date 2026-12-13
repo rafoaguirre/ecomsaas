@@ -1,3 +1,4 @@
+import { canManageStore } from '@ecomsaas/domain';
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
@@ -13,6 +14,7 @@ export async function getAuthUser(): Promise<User> {
   } = await supabase.auth.getUser();
 
   if (!user) redirect('/login');
+  if (!canManageStore(user.app_metadata?.role)) redirect('/vendor-account');
   return user;
 }
 
@@ -52,6 +54,7 @@ export async function getStoreIdForAction(): Promise<{ storeId: string } | { err
     data: { user },
   } = await db.auth.getUser();
   if (!user) return { error: 'Not authenticated.' };
+  if (!canManageStore(user.app_metadata?.role)) return { error: 'Sign in with a vendor account.' };
   try {
     const context = await vendorContext(user.id);
     return context ? { storeId: context.store.id } : { error: 'Store not found.' };

@@ -27,6 +27,7 @@ docker() {
         [[ "$*" == *"--build-arg NEXT_PUBLIC_VENDOR_URL --build-arg NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY "* &&
            "$*" == *"CLIENT_PORT=3001 "* && "$*" == *"storefront:fixture-pair ." ]] || exit 24
       else
+        [[ "$NEXT_PUBLIC_STOREFRONT_URL" == "$STOREFRONT_URL" && "$*" == *"--build-arg NEXT_PUBLIC_STOREFRONT_URL "* ]] || exit 31
         [[ "$NEXT_PUBLIC_SITE_URL" == "$VENDOR_URL" && "$*" != *STRIPE* && "$*" != *NEXT_PUBLIC_VENDOR_URL* &&
            "$*" == *"CLIENT=vendor --build-arg CLIENT_PORT=3002 "* && "$*" == *"vendor:fixture-pair ." ]] || exit 25
       fi

@@ -108,7 +108,8 @@ for client in storefront vendor; do
   else
     port=3002
     marker="Vendor Login"
-    export NEXT_PUBLIC_SITE_URL="$VENDOR_URL"
+    export NEXT_PUBLIC_SITE_URL="$VENDOR_URL" NEXT_PUBLIC_STOREFRONT_URL="$STOREFRONT_URL"
+    args+=(--build-arg NEXT_PUBLIC_STOREFRONT_URL)
     unset NEXT_PUBLIC_VENDOR_URL NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
   fi
   echo "Building $client"

@@ -90,6 +90,17 @@ describe('SupabaseAuthGuard', () => {
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
+  it('preserves the customer fallback and ignores an editable vendor role', async () => {
+    const token = await signToken({
+      sub: 'user-2',
+      app_metadata: { role: 'unknown' },
+      user_metadata: { role: 'Vendor' },
+    });
+    const request = { headers: { authorization: 'Bearer ' + token } };
+    await createGuard().canActivate(createHttpExecutionContext(request));
+    expect(request).toMatchObject({ user: { role: 'Customer' } });
+  });
+
   it('defaults to Customer role when no role in metadata', async () => {
     const guard = createGuard();
     const token = await signToken({

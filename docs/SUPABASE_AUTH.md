@@ -13,6 +13,12 @@ Use the configured Supabase project origin for `SUPABASE_URL`. Its origin follow
 
 The verifier requires audience and database role `authenticated`. Application roles come from signed app metadata. Invalid sessions receive 401. A key service connection failure receives 503. Check API egress and the project URL before asking users to log in again.
 
+### Separate seller and customer accounts
+
+Use the signed application role for access decisions. The existing fallback for missing or invalid application roles is Customer. User-editable metadata never grants seller privileges. The [shared policy](../packages/domain/src/commerce-roles.ts) admits Vendor and Admin to vendor setup and profile creation. Checkout accepts Customer, Buyer and Admin. A vendor profile by itself cannot confer access.
+
+Test both wrong-account paths, including a direct visit and a refresh. Customer sessions in the vendor app should reach the account switch page, and vendor sessions in the storefront should stop before shipping. Verify that denied API calls return 403 without creating a profile, store or order. Review any pre-existing partial onboarding records privately before changing data.
+
 ## 2. Configure each browser origin
 
 Set each client's `NEXT_PUBLIC_SITE_URL` to its own origin, without a path. Set `NEXT_PUBLIC_API_URL` to the API. The two sites must be allowed by API CORS. In Supabase Authentication → URL Configuration, use the canonical storefront origin as Site URL. Add the following exact redirects for a local test project. For hosted deployments substitute the corresponding HTTPS origins. Keep developer origins out of unrelated shared projects.
@@ -26,7 +32,7 @@ Keep the API origin on port 3000 out of the email flow. Check both signup and re
 
 ## 3. Deploy and verify
 
-1. Configure the verifier before replacing the API. Portainer operators must review and install the updated Compose definition and mode variables together. The digest updater refuses a mismatched template. Rebuild both client images with their own public settings. The client build script derives the origins from `STOREFRONT_URL` and `VENDOR_URL`.
+1. Configure the verifier before replacing the API. Portainer operators must review and install the updated Compose definition and mode variables together. The digest updater refuses a mismatched template. Rebuild both client images with their own public settings. The client build script derives the origins from `STOREFRONT_URL` and `VENDOR_URL`. For manual builds set `NEXT_PUBLIC_STOREFRONT_URL` on the vendor app and `NEXT_PUBLIC_VENDOR_URL` on the storefront for the account switch links.
 2. Plan for one fresh login in each app. Separate cookie names prevent the two local clients from overwriting each other's session or code verifier. Request new email links for any flows still in progress at upgrade.
 3. With email confirmation enabled, register one customer and one vendor in the same browser. Verify each inbox page, correct app origin, refresh and role. The vendor should reach onboarding and be able to create a test store with a full business address. A customer must receive 403 on the vendor-only check. Test the immediate-session branch separately in an isolated environment.
 4. Exercise resend, a different browser, an expired link and a repeated link. A resend can confirm the address without returning a usable authorization code. The app discards implicit fragments and directs the customer to sign in. A code exchange requires the original browser. After a failed recovery, request a fresh email there.

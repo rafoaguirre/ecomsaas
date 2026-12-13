@@ -54,6 +54,14 @@ export function CartProvider({ initial, children }: { initial: CartScope; childr
       current = neutral;
       setView({ cart: neutral, status });
     }
+    function matches(scope: CartScope) {
+      return (
+        cartKey(scope) === current.key &&
+        (scope.kind !== 'buyer' ||
+          current.scope.kind !== 'buyer' ||
+          scope.restricted === current.scope.restricted)
+      );
+    }
     function storageError() {
       hide('storage');
     }
@@ -73,7 +81,7 @@ export function CartProvider({ initial, children }: { initial: CartScope; childr
         hide('auth');
         return;
       }
-      if (key === current.key && current.isActive()) return;
+      if (matches(scope) && current.isActive()) return;
       hide('loading');
       // Do not expose interactive checkout until the server layout agrees.
       // Otherwise its subsequent refresh can discard a newly started draft.
@@ -128,8 +136,8 @@ export function CartProvider({ initial, children }: { initial: CartScope; childr
       data: { subscription },
     } = auth.onAuthStateChange((event: AuthChangeEvent, session: Session | null) => {
       if (event === 'INITIAL_SESSION') return;
-      const changed = cartKey(shopper(session?.user ?? null, null)) !== current.key;
-      if (changed) {
+      const next = shopper(session?.user ?? null, null);
+      if (!matches(next)) {
         request++;
         hide('loading');
         // Supabase may still hold the auth lock during its callback.

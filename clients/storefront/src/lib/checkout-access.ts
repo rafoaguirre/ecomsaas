@@ -1,3 +1,4 @@
+import { canCheckout } from '@ecomsaas/domain';
 import { createClient } from './supabase/client';
 import type { CartApi } from './cart-store';
 export type CheckoutCart = Pick<
@@ -29,7 +30,8 @@ export function pendingKey(userId: string, intent: string) {
 export async function withCartLock<T>(
   cart: CheckoutCart,
   work: (access: CheckoutAccess) => Promise<T>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  mode: 'wait' | 'immediate' = 'wait'
 ): Promise<T> {
   if (cart.scope.kind !== 'buyer') throw new SignInRequired();
   if (!navigator.locks)
@@ -48,11 +50,21 @@ export async function withCartLock<T>(
     check();
     if (error && error.name !== 'AuthSessionMissingError' && error.status !== 401) throw error;
     if (!data.user || error || data.user.id !== user) throw new SignInRequired();
+    if (!canCheckout(data.user.app_metadata?.role))
+      throw new PaymentOutcomeError('Sign in with a customer account to check out.');
   }
-  return navigator.locks.request('ecomsaas.checkout', async () => {
+  async function run() {
     await confirm();
     return work({ user, cart, confirm, check });
-  });
+  }
+  if (mode === 'immediate') {
+    // Never queue a Pay click behind a confirmation or an unresolved receipt in another tab.
+    return navigator.locks.request('ecomsaas.checkout', { ifAvailable: true }, (lock) => {
+      if (!lock) throw new PaymentOutcomeError('Another checkout is active.');
+      return run();
+    });
+  }
+  return navigator.locks.request('ecomsaas.checkout', run);
 }
 export interface CheckoutAccess {
   user: string;

@@ -7,11 +7,9 @@ import {
 } from '@nestjs/common';
 import { SupabaseTokenVerifier } from '../supabase-token-verifier';
 import { errors as joseErrors } from 'jose';
-import { UserRole } from '@ecomsaas/domain';
+import { accountRole } from '@ecomsaas/domain';
 import { extractBearerToken } from '../../common/auth/extract-bearer-token';
 import type { AuthUser } from '../types/auth-user';
-
-const VALID_ROLES = new Set<string>(Object.values(UserRole));
 
 interface RequestLike {
   headers?: Record<string, string | string[] | undefined>;
@@ -33,10 +31,14 @@ export class SupabaseAuthGuard implements CanActivate {
     try {
       const payload = await this.verifier.verify(token);
 
+      const metadata = payload.app_metadata;
+      const role = accountRole(
+        metadata && typeof metadata === 'object' && 'role' in metadata ? metadata.role : undefined
+      );
       request.user = {
         id: payload.sub,
         email: typeof payload.email === 'string' ? payload.email : null,
-        role: this.extractRole(payload.app_metadata) ?? UserRole.Customer,
+        role,
       };
 
       return true;
@@ -49,17 +51,5 @@ export class SupabaseAuthGuard implements CanActivate {
       }
       throw new UnauthorizedException('Invalid or expired token');
     }
-  }
-
-  private extractRole(metadata: unknown): string | null {
-    if (!metadata || typeof metadata !== 'object' || !('role' in metadata)) {
-      return null;
-    }
-
-    const role = metadata['role'];
-    if (typeof role !== 'string' || !VALID_ROLES.has(role)) {
-      return null;
-    }
-    return role;
   }
 }

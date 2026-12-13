@@ -18,6 +18,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { checkoutRoles } from '@ecomsaas/domain';
 import { Throttle } from '@nestjs/throttler';
 import type { CreateCheckoutSessionRequest, CheckoutSessionResponse } from '@ecomsaas/contracts';
 import { CheckoutRequestSchema } from '@ecomsaas/validation/schemas';
@@ -38,7 +39,7 @@ export class CheckoutController {
   constructor(private readonly checkoutService: CheckoutService) {}
 
   @Get('stores/:storeId/checkout/:attemptId')
-  @Roles('Customer', 'Buyer', 'Admin')
+  @Roles(...checkoutRoles)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Find the current buyer’s order after an interrupted checkout' })
   @ApiNotFoundResponse({ description: 'No checkout attempt for this buyer and store' })
@@ -52,7 +53,7 @@ export class CheckoutController {
 
   @Post('stores/:storeId/checkout')
   @Header('Cache-Control', 'private, no-store')
-  @Roles('Customer', 'Buyer', 'Admin')
+  @Roles(...checkoutRoles)
   @Throttle({ strict: { ttl: 60_000, limit: 5 } })
   @ApiOperation({ summary: 'Create a checkout session' })
   @ApiCreatedResponse({ description: 'Checkout session created' })
@@ -69,7 +70,7 @@ export class CheckoutController {
 
   @Post('stores/:storeId/checkout/:orderId/resume')
   @Header('Cache-Control', 'private, no-store')
-  @Roles('Customer', 'Buyer', 'Admin')
+  @Roles(...checkoutRoles)
   @Throttle({ strict: { ttl: 60_000, limit: 5 } })
   @ApiOperation({ summary: 'Resume the original payment for an existing reservation' })
   resumeCheckoutSession(
