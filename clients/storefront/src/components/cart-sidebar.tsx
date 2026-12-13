@@ -6,7 +6,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ShadcnButton, ShadcnSeparator } from '@ecomsaas/ui/shadcn';
-import { useCartStore } from '@/lib/cart-store';
+import { useCartStore } from '@/lib/cart-provider';
 import { formatPrice } from '@/lib/formatting';
 
 interface CartSidebarProps {

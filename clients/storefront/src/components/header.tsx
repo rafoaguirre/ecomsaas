@@ -1,16 +1,10 @@
-import { createClient } from '@/lib/supabase/server';
 import { ShadcnButton } from '@ecomsaas/ui/shadcn';
 import Link from 'next/link';
 import { logout } from '@/app/(auth)/actions';
 import { Logo } from '@/components/logo';
 import { CartButton } from '@/components/cart-button';
 
-export async function Header() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
+export function Header({ user }: { user: { email?: string } | null }) {
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">

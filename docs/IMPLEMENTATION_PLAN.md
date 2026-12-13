@@ -73,6 +73,9 @@ An untested scale deployment is described as a reference, without capacity claim
 
 **Status** In progress. An attempt identifies one buyer, store and basket. Each store is paid independently.
 
+- [x] Isolate guest and buyer carts in the storefront. Move reviewed guest items only into an empty buyer cart under the checkout lock. Older shared carts must be rebuilt. Check My Orders first and preserve earlier recovery records.
+- [x] Keep shipping drafts in memory during checkout and confirm the address before placement. Existing reservations keep their original shipping details.
+- [x] Verify saved lines against authenticated orders and persist receipt consumption with cart updates. Inline and return-page status checks are read-only and link verified order references. See `clients/storefront/src/lib/checkout-receipt.ts` and `components/payment-check.tsx`.
 - [x] Allow verified orders to load when signup left the buyer name blank. The order label falls back to “Customer” without changing the profile or shipping recipient. Profile reads return an empty string until an explicit nonblank name update.
 - [x] Reuse a persisted browser attempt on retry. Derive a buyer- and store-scoped order ID, check the purchase fingerprint and recover the attached provider intent.
 - [x] Use stable provider keys, atomic intent and ledger attachment, and authenticated payment verification before removing paid quantities from the cart.

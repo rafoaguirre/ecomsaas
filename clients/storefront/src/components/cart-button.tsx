@@ -1,18 +1,17 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { useCartStore } from '@/lib/cart-store';
+import { useState } from 'react';
+import { useCartReady, useCartApi, useCartStore } from '@/lib/cart-provider';
 import { CartSidebar } from '@/components/cart-sidebar';
 
 export function CartButton() {
+  return <CartControl key={useCartApi().generation} />;
+}
+function CartControl() {
   const count = useCartStore((s) => s.items.reduce((sum, i) => sum + i.quantity, 0));
   const [open, setOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
-
-  // Avoid hydration mismatch — localStorage cart loads after mount
-  useEffect(() => setMounted(true), []);
-
-  const displayCount = mounted ? count : 0;
+  const ready = useCartReady();
+  const displayCount = ready ? count : 0;
 
   return (
     <>
@@ -20,7 +19,8 @@ export function CartButton() {
         type="button"
         onClick={() => setOpen(true)}
         className="relative rounded-md p-2 text-muted transition-colors hover:text-foreground"
-        aria-label={`Shopping cart, ${displayCount} items`}
+        disabled={!ready}
+        aria-label={!ready ? 'Loading cart' : `Shopping cart, ${displayCount} items`}
       >
         <svg
           className="h-5 w-5"

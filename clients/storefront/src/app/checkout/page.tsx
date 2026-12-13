@@ -1,22 +1,35 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { ShadcnButton, ShadcnSeparator } from '@ecomsaas/ui/shadcn';
-import { useCartStore } from '@/lib/cart-store';
+import { CartBoundary, useCartApi, useCartStore } from '@/lib/cart-provider';
+import { GuestItems } from '@/components/guest-items';
+import { PaymentCheck, OrderSummary as Confirmation } from '@/components/payment-check';
 import { formatPrice } from '@/lib/formatting';
 
-import { ShippingForm, type ShippingInfo } from '@/components/shipping-form';
+import { ShippingForm, emptyShipping } from '@/components/shipping-form';
 import { StripeProvider } from '@/components/stripe-provider';
 import { PaymentForm } from '@/components/payment-form';
 
-import { prepareCheckout, verifyPurchase } from '@/lib/checkout';
+import { prepareCheckout, type Receipt } from '@/lib/checkout';
 
-type Step = 'review' | 'shipping' | 'payment' | 'success';
+type Step = 'review' | 'shipping' | 'payment' | 'success' | 'verify' | 'address';
 type CheckoutSessionResponse = Awaited<ReturnType<typeof prepareCheckout>>['sessions'][number];
 export default function CheckoutPage() {
+  return (
+    <CartBoundary>
+      <Checkout />
+    </CartBoundary>
+  );
+}
+function Checkout() {
+  const cart = useCartApi();
+  const [shipping, setShipping] = useState(emptyShipping);
+  const [uncertain, setUncertain] = useState(false);
+  const [problem, setProblem] = useState('');
   const items = useCartStore((s) => s.items);
   const groupedByStore = useCartStore((s) => s.groupedByStore);
   const updateQuantity = useCartStore((s) => s.updateQuantity);
@@ -28,14 +41,51 @@ export default function CheckoutPage() {
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
   const [checkoutSessions, setCheckoutSessions] = useState<CheckoutSessionResponse[]>([]);
   const [currentSessionIndex, setCurrentSessionIndex] = useState(0);
-  const [completedOrderIds, setCompletedOrderIds] = useState<string[]>([]);
+  const [completed, setCompleted] = useState<Receipt[]>([]);
 
+  useEffect(() => {
+    if (items.length === 0 && !isCreatingOrder && (step === 'address' || step === 'shipping')) {
+      setShipping(emptyShipping);
+      setStep('review');
+      setProblem('');
+    }
+  }, [items.length, isCreatingOrder, step]);
   const groups = groupedByStore();
   const subtotals = subtotalsByCurrency();
 
-  if (items.length === 0 && step !== 'success') {
+  const currentSession = checkoutSessions[currentSessionIndex];
+  const onPaid = useCallback(
+    (receipt: Receipt) => {
+      setCompleted((previous) => [...previous, receipt]);
+      if (currentSessionIndex + 1 < checkoutSessions.length) {
+        setCurrentSessionIndex(currentSessionIndex + 1);
+        setStep('payment');
+      } else {
+        setShipping(emptyShipping);
+        setCheckoutSessions([]);
+        setStep('success');
+      }
+    },
+    [currentSessionIndex, checkoutSessions.length]
+  );
+  if (step === 'verify' && currentSession)
+    return (
+      <PaymentCheck
+        key={currentSessionIndex}
+        intent={currentSession.paymentIntentId}
+        uncertain={uncertain}
+        onPaid={onPaid}
+      />
+    );
+  if (step === 'success')
+    return (
+      <Confirmation orders={completed} deferred={deferred} onRemaining={() => setStep('review')} />
+    );
+  const signedIn = cart.scope.kind === 'buyer';
+  if (items.length === 0 && step !== 'payment' && !isCreatingOrder) {
     return (
       <section className="mx-auto max-w-3xl px-4 py-20 text-center sm:px-6">
+        {signedIn && <GuestItems />}
         <h1 className="font-display text-2xl font-bold text-foreground">Your cart is empty</h1>
         <p className="mt-2 text-muted">Add some products before checking out.</p>
         <Link href="/">
@@ -47,89 +97,30 @@ export default function CheckoutPage() {
     );
   }
 
-  // After successful payment
-  if (step === 'success') {
-    return (
-      <section className="mx-auto max-w-3xl px-4 py-20 text-center sm:px-6">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-100">
-          <svg
-            className="h-8 w-8 text-green-600"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2}
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-          </svg>
-        </div>
-        <h1 className="font-display mt-4 text-2xl font-bold text-foreground">Order Confirmed!</h1>
-        <p className="mt-2 text-muted">Your payment has been verified.</p>
-        {completedOrderIds.length > 0 && (
-          <div className="mt-4 space-y-1">
-            {completedOrderIds.map((id) => (
-              <p key={id} className="text-sm text-muted">
-                Order ID: <code className="rounded bg-neutral-100 px-1 py-0.5 text-xs">{id}</code>
-              </p>
-            ))}
-          </div>
-        )}
-        {items.length ? (
-          <>
-            <p className="mt-4 text-muted">
-              Unpaid items remain in your cart. {deferred && 'Wait a minute before continuing.'}
-            </p>
-            <ShadcnButton variant="primary" className="mt-6" onClick={() => setStep('review')}>
-              Review remaining items
-            </ShadcnButton>
-          </>
-        ) : (
-          <Link href="/">
-            <ShadcnButton variant="primary" className="mt-6">
-              Continue Shopping
-            </ShadcnButton>
-          </Link>
-        )}
-      </section>
-    );
-  }
-
-  const handleShippingSubmit = async (shipping: ShippingInfo) => {
+  const createOrders = async () => {
+    if (isCreatingOrder) return;
+    setProblem('');
     setIsCreatingOrder(true);
     try {
-      const { sessions, paid, deferred } = await prepareCheckout(groups, shipping);
+      const { sessions, paid, deferred } = await prepareCheckout(cart, groups, shipping);
       setDeferred(deferred);
-      setCompletedOrderIds(paid);
+      setCompleted(paid);
+      if (!sessions.length) setShipping(emptyShipping);
       setCheckoutSessions(sessions);
       setCurrentSessionIndex(0);
       setStep(sessions.length ? 'payment' : 'success');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to create checkout session';
-      toast.error(message);
+      if (cart.isActive()) setProblem(message);
     } finally {
       setIsCreatingOrder(false);
     }
   };
 
-  const handlePaymentSuccess = async () => {
-    const session = checkoutSessions[currentSessionIndex];
-    if (!session) return;
-    const confirmed = await verifyPurchase(session.paymentIntentId).catch(() => false);
-    if (!confirmed) {
-      window.location.assign(
-        '/checkout/confirmation?payment_intent=' + encodeURIComponent(session.paymentIntentId)
-      );
-      return;
-    }
-    setCompletedOrderIds((ids) => [...ids, session.orderId]);
-    if (currentSessionIndex + 1 < checkoutSessions.length)
-      setCurrentSessionIndex(currentSessionIndex + 1);
-    else setStep('success');
-  };
-  const handlePaymentError = (message: string) => {
-    toast.error(message);
-  };
-
-  const currentSession = checkoutSessions[currentSessionIndex];
+  function verify(unknown: boolean) {
+    setUncertain(unknown);
+    setStep('verify');
+  }
 
   return (
     <section className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
@@ -141,7 +132,7 @@ export default function CheckoutPage() {
           <StepDivider />
           <StepIndicator
             label="Shipping"
-            active={step === 'shipping'}
+            active={step === 'shipping' || step === 'address'}
             completed={step === 'payment'}
           />
           <StepDivider />
@@ -152,6 +143,7 @@ export default function CheckoutPage() {
       {/* Step: Review */}
       {step === 'review' && (
         <>
+          {signedIn && <GuestItems />}
           <div className="space-y-8">
             {groups.map((group) => (
               <div
@@ -261,14 +253,23 @@ export default function CheckoutPage() {
 
           <OrderSummary subtotals={subtotals} />
 
-          <ShadcnButton
-            variant="primary"
-            className="mt-6 w-full"
-            size="lg"
-            onClick={() => setStep('shipping')}
-          >
-            Continue to Shipping
-          </ShadcnButton>
+          {!signedIn ? (
+            <Link
+              className="mt-6 block rounded-lg bg-brand-600 p-3 text-center font-semibold text-white"
+              href="/login?next=/checkout"
+            >
+              Sign in to continue checkout
+            </Link>
+          ) : (
+            <ShadcnButton
+              variant="primary"
+              className="mt-6 w-full"
+              size="lg"
+              onClick={() => setStep('shipping')}
+            >
+              Continue to Shipping
+            </ShadcnButton>
+          )}
         </>
       )}
 
@@ -277,10 +278,19 @@ export default function CheckoutPage() {
         <div className="space-y-6">
           <OrderSummary subtotals={subtotals} compact />
           <div className="rounded-lg border border-border bg-white p-4 sm:p-6">
-            <ShippingForm onSubmit={handleShippingSubmit} isLoading={isCreatingOrder} />
+            <ShippingForm
+              value={shipping}
+              onChange={setShipping}
+              onSubmit={() => {
+                setProblem('');
+                setStep('address');
+              }}
+              isLoading={isCreatingOrder}
+            />
           </div>
           <button
             type="button"
+            disabled={isCreatingOrder}
             onClick={() => setStep('review')}
             className="text-sm text-muted hover:text-foreground"
           >
@@ -289,6 +299,55 @@ export default function CheckoutPage() {
         </div>
       )}
 
+      {step === 'address' && (
+        <div className="space-y-5">
+          <OrderSummary subtotals={subtotals} compact />
+          <section className="space-y-3 rounded-lg border border-border bg-white p-5">
+            <h2 className="font-display text-lg font-semibold">Confirm shipping address</h2>
+            <address className="break-words not-italic">
+              {shipping.fullName}
+              <br />
+              {shipping.street}
+              <br />
+              {shipping.city}, {shipping.state} {shipping.postalCode}
+              <br />
+              {shipping.country}
+            </address>
+            <button
+              disabled={isCreatingOrder}
+              className="text-brand-600 underline"
+              onClick={() => setStep('shipping')}
+            >
+              Edit address
+            </button>
+            <p className="text-sm">
+              This address applies to new orders. Existing reservations keep the original address.
+              Check{' '}
+              <Link className="underline" href="/orders">
+                My Orders
+              </Link>{' '}
+              before resuming an earlier checkout.
+            </p>
+          </section>
+          {problem && (
+            <p role="alert" className="text-red-700">
+              {problem}{' '}
+              <Link className="underline" href="/orders">
+                My Orders
+              </Link>
+            </p>
+          )}
+          <ShadcnButton
+            variant="primary"
+            className="w-full"
+            size="lg"
+            disabled={isCreatingOrder}
+            onClick={createOrders}
+          >
+            {isCreatingOrder ? 'Creating order…' : 'Continue to Payment'}
+          </ShadcnButton>
+        </div>
+      )}
       {/* Step: Payment */}
       {step === 'payment' && currentSession && (
         <div className="space-y-6">
@@ -317,19 +376,22 @@ export default function CheckoutPage() {
                 })}
               </span>
             </div>
-            <StripeProvider
-              key={currentSession.clientSecret}
-              clientSecret={currentSession.clientSecret}
-            >
-              <PaymentForm onSuccess={handlePaymentSuccess} onError={handlePaymentError} />
+            <StripeProvider key={currentSessionIndex} clientSecret={currentSession.clientSecret}>
+              <PaymentForm
+                onSuccess={() => verify(false)}
+                onUncertain={() => verify(true)}
+                onError={(message) => toast.error(message)}
+              />
             </StripeProvider>
           </div>
 
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-700">
-            <strong>Test Mode:</strong> Use card number{' '}
-            <code className="rounded bg-amber-100 px-1 py-0.5 text-xs">4242 4242 4242 4242</code>{' '}
-            with any future expiry and any CVC.
-          </div>
+          {process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.startsWith('pk_test_') && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-700">
+              <strong>Test Mode:</strong> Use card number{' '}
+              <code className="rounded bg-amber-100 px-1 py-0.5 text-xs">4242 4242 4242 4242</code>{' '}
+              with any future expiry and any CVC.
+            </div>
+          )}
         </div>
       )}
 

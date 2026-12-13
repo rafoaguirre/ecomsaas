@@ -6,10 +6,11 @@ import { ShadcnButton } from '@ecomsaas/ui/shadcn';
 
 interface PaymentFormProps {
   onSuccess: () => void;
+  onUncertain: () => void;
   onError: (message: string) => void;
 }
 
-export function PaymentForm({ onSuccess, onError }: PaymentFormProps) {
+export function PaymentForm({ onSuccess, onError, onUncertain }: PaymentFormProps) {
   const stripe = useStripe();
   const elements = useElements();
   const [isProcessing, setIsProcessing] = useState(false);
@@ -17,23 +18,26 @@ export function PaymentForm({ onSuccess, onError }: PaymentFormProps) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!stripe || !elements) return;
+    if (!stripe || !elements || isProcessing) return;
 
     setIsProcessing(true);
 
-    const { error } = await stripe.confirmPayment({
-      elements,
-      confirmParams: {
-        return_url: `${window.location.origin}/checkout/confirmation`,
-      },
-      redirect: 'if_required',
-    });
+    try {
+      const { error, paymentIntent } = await stripe.confirmPayment({
+        elements,
+        confirmParams: {
+          return_url: `${window.location.origin}/checkout/confirmation`,
+        },
+        redirect: 'if_required',
+      });
 
-    if (error) {
-      onError(error.message ?? 'Payment failed. Please try again.');
-      setIsProcessing(false);
-    } else {
-      onSuccess();
+      if (error && ['card_error', 'validation_error'].includes(error.type)) {
+        onError(error.message ?? 'Payment failed. Please try again.');
+        setIsProcessing(false);
+      } else if (error || !paymentIntent) onUncertain();
+      else onSuccess();
+    } catch {
+      onUncertain();
     }
   };
 

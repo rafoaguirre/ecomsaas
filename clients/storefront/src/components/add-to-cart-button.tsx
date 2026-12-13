@@ -1,7 +1,7 @@
 'use client';
 
 import { ShadcnButton } from '@ecomsaas/ui/shadcn';
-import { useCartStore } from '@/lib/cart-store';
+import { useCartReady, useCartStore } from '@/lib/cart-provider';
 import { toast } from 'sonner';
 import { useState, useRef, useEffect } from 'react';
 
@@ -23,6 +23,7 @@ interface AddToCartButtonProps {
 }
 
 export function AddToCartButton({ product, store, disabled, disabledLabel }: AddToCartButtonProps) {
+  const ready = useCartReady();
   const addItem = useCartStore((s) => s.addItem);
   const inCart = useCartStore(
     (s) => s.items.find((i) => i.productId === product.id)?.quantity ?? 0
@@ -37,7 +38,7 @@ export function AddToCartButton({ product, store, disabled, disabledLabel }: Add
   }, []);
 
   function handleClick() {
-    addItem({
+    const saved = addItem({
       productId: product.id,
       productName: product.name,
       productSlug: product.slug,
@@ -48,12 +49,19 @@ export function AddToCartButton({ product, store, disabled, disabledLabel }: Add
       image: product.image,
     });
 
+    if (!saved) return;
     setAdded(true);
     toast.success(`${product.name} added to cart`);
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => setAdded(false), 1500);
   }
 
+  if (!ready)
+    return (
+      <ShadcnButton variant="primary" size="lg" disabled>
+        Loading cart…
+      </ShadcnButton>
+    );
   if (disabled) {
     return (
       <ShadcnButton variant="primary" size="lg" className="w-full sm:w-auto" disabled>

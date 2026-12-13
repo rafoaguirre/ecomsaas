@@ -1,126 +1,52 @@
 import { supportsCheckoutCurrency } from '@ecomsaas/domain';
-import type { CheckoutSessionResponse, OrderResponse } from '@ecomsaas/contracts';
+import type { CheckoutSessionResponse } from '@ecomsaas/contracts';
 import type { ShippingInfo } from '@/components/shipping-form';
-import { api, ApiError } from './api-client';
-import { createClient } from './supabase/client';
-import { useCartStore, type StoreGroup } from './cart-store';
-
+import { checkoutClient, ApiError } from './api-client';
+import type { StoreGroup } from './cart-store';
+import {
+  attemptKey,
+  pendingKey,
+  withCartLock,
+  PaymentOutcomeError,
+  type CheckoutCart,
+} from './checkout-access';
+import {
+  readAttempt,
+  readOrder,
+  lines,
+  reconcile,
+  receipt,
+  type Receipt,
+  type Attempt,
+} from './checkout-receipt';
+export { verifyPurchase, type Receipt, type Verification } from './checkout-receipt';
 type Session = CheckoutSessionResponse & { clientSecret: string; storeName: string };
-type Attempt = { basket: string; attemptId: string; orderId?: string; intent?: string };
 
-export class PaymentOutcomeError extends Error {}
-
-async function buyer() {
-  const {
-    data: { user },
-    error,
-  } = await createClient().auth.getUser();
-  if (error || !user) throw new Error('Sign in to resume checkout.');
-  return user.id;
+function fulfillment(shipping: ShippingInfo) {
+  return {
+    type: 'SHIPPING',
+    recipientName: shipping.fullName.trim(),
+    address: {
+      street: shipping.street,
+      city: shipping.city,
+      province: shipping.state,
+      postalCode: shipping.postalCode,
+      country: shipping.country,
+    },
+  };
 }
-function pendingKey(userId: string, intent: string) {
-  return 'ecom.pending.' + userId + '.' + intent;
-}
-function attemptKey(userId: string, storeId: string) {
-  return 'ecom.checkout.' + userId + '.' + storeId;
-}
-function readAttempt(key: string): Attempt | undefined {
-  const saved = localStorage.getItem(key);
-  return saved ? JSON.parse(saved) : undefined;
-}
-function lines(group: StoreGroup) {
-  return group.items
-    .map(({ productId, quantity }) => ({ productId, quantity }))
-    .sort((a, b) => a.productId.localeCompare(b.productId));
-}
-
-// All tabs share one persisted cart. Serialize selecting an attempt and consuming a receipt.
-async function withCartLock<T>(work: (user: string) => Promise<T>): Promise<T> {
-  if (!navigator.locks) throw new Error('Checkout requires a browser with Web Locks over HTTPS.');
-  return navigator.locks.request('ecomsaas.checkout', async () => work(await buyer()));
-}
-
-async function readOrder(user: string, storeId: string, attempt: Attempt) {
-  let orderId = attempt.orderId;
-  if (!orderId) {
-    // A lost POST reply may still have reserved stock. Recover the original order before
-    // deciding whether to resume it. A concurrent request can still be in flight on a 404.
-    try {
-      const found = await api.get<{ orderId: string }>(
-        '/api/v1/stores/' +
-          encodeURIComponent(storeId) +
-          '/checkout/' +
-          encodeURIComponent(attempt.attemptId),
-        { cache: 'no-store' }
-      );
-      orderId = found.orderId;
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404) return undefined;
-      throw error;
-    }
-  }
-  const order = await api.get<OrderResponse>('/api/v1/orders/' + encodeURIComponent(orderId), {
-    cache: 'no-store',
-  });
-  if (
-    order.userId !== user ||
-    order.storeId !== storeId ||
-    order.id !== orderId ||
-    order.payment.method !== 'STRIPE' ||
-    (order.payment.providerPaymentId && order.payment.provider !== 'stripe') ||
-    (attempt.intent && order.payment.providerPaymentId !== attempt.intent)
-  )
-    throw new PaymentOutcomeError('Payment details do not match. Check your orders.');
-  return order;
-}
-
-function retire(user: string, storeId: string, attempt: Attempt) {
-  if (attempt.intent) localStorage.removeItem(pendingKey(user, attempt.intent));
-  localStorage.removeItem(attemptKey(user, storeId));
-}
-
-async function reconcile(user: string, attempt: Attempt, order: OrderResponse) {
-  const status = order.payment.status;
-  if (status === 'CANCELLED' && order.status === 'CANCELLED') {
-    retire(user, order.storeId, attempt);
-    return 'cancelled';
-  }
-  if (status === 'REVIEW_REQUIRED')
-    throw new PaymentOutcomeError(
-      'Payment needs review. Check your orders and contact support before paying again.'
-    );
-  if (['FAILED', 'CANCELLED'].includes(status))
-    throw new PaymentOutcomeError(
-      'Payment failed or was cancelled. Check your orders before retrying.'
-    );
-  if (status !== 'PAID') return 'pending';
-  if (
-    !order.payment.providerPaymentId ||
-    ['CANCELLED', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(order.status)
-  )
-    throw new PaymentOutcomeError('Payment needs review. Check your orders.');
-  if ((await buyer()) !== user)
-    throw new PaymentOutcomeError('Sign in to the original account to verify this order.');
-  // Refresh before subtracting purchased quantities so another tab's additions survive.
-  await useCartStore.persist.rehydrate();
-  const bought = new Map<string, number>();
-  for (const line of order.items)
-    bought.set(line.productId, (bought.get(line.productId) ?? 0) + line.quantity);
-  useCartStore.setState((state) => ({
-    items: state.items.flatMap((item) => {
-      if (item.storeId !== order.storeId || !bought.has(item.productId)) return [item];
-      const quantity = item.quantity - (bought.get(item.productId) ?? 0);
-      return quantity > 0 ? [{ ...item, quantity }] : [];
-    }),
-  }));
-  retire(user, order.storeId, attempt);
-  return 'paid';
-}
-
-export async function prepareCheckout(groups: StoreGroup[], shipping: ShippingInfo) {
-  return withCartLock(async (user) => {
-    await useCartStore.persist.rehydrate();
-    const current = useCartStore.getState().groupedByStore();
+export async function prepareCheckout(
+  cart: CheckoutCart,
+  groups: StoreGroup[],
+  shipping: ShippingInfo
+) {
+  return withCartLock(cart, async (access) => {
+    const { user, check, confirm } = access;
+    if (!groups.length) throw new Error('Review your cart before checkout.');
+    const api = checkoutClient(user, check);
+    await cart.persist.rehydrate();
+    check();
+    const current = cart.getState().groupedByStore();
     for (const group of groups) {
       const currencies = new Set(group.items.map((item) => item.price.currency));
       if (currencies.size !== 1 || !supportsCheckoutCurrency(group.items[0]?.price.currency ?? ''))
@@ -131,7 +57,7 @@ export async function prepareCheckout(groups: StoreGroup[], shipping: ShippingIn
     }
 
     const sessions: Session[] = [];
-    const paid: string[] = [];
+    const paid: Receipt[] = [];
     const pending: StoreGroup[] = [];
     // Resolve all older attempts before reserving anything for a new purchase.
     for (const group of groups) {
@@ -139,11 +65,23 @@ export async function prepareCheckout(groups: StoreGroup[], shipping: ShippingIn
       if (previous) {
         const changed = previous.basket !== JSON.stringify(lines(group));
         const order = await readOrder(user, group.storeId, previous);
-        const state = order && (await reconcile(user, previous, order));
+        check();
+        const outcome = order && (await reconcile(access, previous, order));
+        const state = outcome?.kind;
+        if (
+          state === 'failed' ||
+          state === 'review' ||
+          (state === 'cancelled' && order?.status !== 'CANCELLED')
+        )
+          throw new PaymentOutcomeError(
+            state === 'cancelled'
+              ? 'Payment was cancelled. Check My Orders.'
+              : 'Check My Orders before paying again. This payment needs review.'
+          );
         if (order && state === 'paid') {
           if (changed)
             throw new Error('An earlier payment was verified. Review the remaining items.');
-          paid.push(order.id);
+          paid.push(receipt(order));
           continue;
         }
         if (state !== 'cancelled') {
@@ -164,7 +102,25 @@ export async function prepareCheckout(groups: StoreGroup[], shipping: ShippingIn
       const items = lines(group);
       const key = attemptKey(user, group.storeId);
       const previous = readAttempt(key);
-      const attempt = previous ?? { basket: JSON.stringify(items), attemptId: crypto.randomUUID() };
+      const attempt: Attempt = previous ?? {
+        cartVersion: 2,
+        lineIds: Object.fromEntries(group.items.map((i) => [i.productId, i.lineId ?? null])),
+        basket: JSON.stringify(items),
+        attemptId: crypto.randomUUID(),
+      };
+      await confirm();
+      await cart.persist.rehydrate();
+      check();
+      const fresh = cart
+        .getState()
+        .groupedByStore()
+        .find((g) => g.storeId === group.storeId);
+      if (
+        !fresh ||
+        JSON.stringify(lines(fresh)) !== attempt.basket ||
+        fresh.items.some((i) => attempt.lineIds[i.productId] !== (i.lineId ?? null))
+      )
+        throw new Error('Your cart changed in another tab. Review it before continuing.');
       localStorage.setItem(key, JSON.stringify(attempt));
       let session: CheckoutSessionResponse;
       try {
@@ -174,20 +130,11 @@ export async function prepareCheckout(groups: StoreGroup[], shipping: ShippingIn
             attemptId: attempt.attemptId,
             items,
             payment: { method: 'STRIPE' },
-            fulfillment: {
-              type: 'SHIPPING',
-              recipientName: shipping.fullName.trim(),
-              address: {
-                street: shipping.street,
-                city: shipping.city,
-                province: shipping.state,
-                postalCode: shipping.postalCode,
-                country: shipping.country,
-              },
-            },
+            fulfillment: fulfillment(shipping),
           }
         );
       } catch (error) {
+        check();
         // Only an unambiguous rejection of the first request can release an unused key.
         if (
           !previous &&
@@ -203,6 +150,7 @@ export async function prepareCheckout(groups: StoreGroup[], shipping: ShippingIn
         }
         throw error;
       }
+      check();
       if (
         !session.orderId ||
         !session.paymentIntentId ||
@@ -224,9 +172,9 @@ export async function prepareCheckout(groups: StoreGroup[], shipping: ShippingIn
       );
       if (session.paid) {
         const order = await readOrder(user, group.storeId, linked);
-        if (!order || (await reconcile(user, linked, order)) !== 'paid')
+        if (!order || (await reconcile(access, linked, order)).kind !== 'paid')
           throw new Error('Check your existing order before continuing.');
-        paid.push(session.orderId);
+        paid.push(receipt(order));
         continue;
       }
       const secret = session.providerData?.clientSecret;
@@ -234,37 +182,5 @@ export async function prepareCheckout(groups: StoreGroup[], shipping: ShippingIn
       sessions.push({ ...session, clientSecret: secret, storeName: group.storeName });
     }
     return { sessions, paid, deferred: false };
-  });
-}
-
-// A redirect is a hint to refresh the authenticated order, never a receipt.
-export async function verifyPurchase(intent: string, signal?: AbortSignal) {
-  return withCartLock(async (user) => {
-    if (signal?.aborted) return false;
-    const raw = localStorage.getItem(pendingKey(user, intent));
-    if (!raw) return false;
-    const { orderId, storeId, attemptId } = JSON.parse(raw);
-    const saved = readAttempt(attemptKey(user, storeId));
-    if (
-      !saved ||
-      saved.attemptId !== attemptId ||
-      saved.orderId !== orderId ||
-      saved.intent !== intent
-    )
-      return false;
-    // Both an inline confirmation and its redirect can run in the same rate-limit window.
-    for (const waitMs of [0, 1000, 2000, 4000]) {
-      if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
-      if (signal?.aborted) return false;
-      const order = await readOrder(user, storeId, saved);
-      if (!order || signal?.aborted) return false;
-      const state = await reconcile(user, saved, order);
-      if (state === 'paid') return true;
-      if (state === 'cancelled')
-        throw new PaymentOutcomeError(
-          'Payment was cancelled. You can review your cart and try again.'
-        );
-    }
-    return false;
   });
 }

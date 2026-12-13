@@ -1,140 +1,81 @@
 'use client';
-
 import { useState } from 'react';
 import { ShadcnButton, ShadcnInput } from '@ecomsaas/ui/shadcn';
 
-export interface ShippingInfo {
-  fullName: string;
-  street: string;
-  city: string;
-  state: string;
-  postalCode: string;
-  country: string;
-}
-
+export const emptyShipping = {
+  fullName: '',
+  street: '',
+  city: '',
+  state: '',
+  postalCode: '',
+  country: 'CA',
+};
+export type ShippingInfo = typeof emptyShipping;
+const fields = [
+  ['fullName', 'Full Name', 'name'],
+  ['street', 'Street Address', 'street-address'],
+  ['city', 'City', 'address-level2'],
+  ['state', 'Province / State', 'address-level1'],
+  ['postalCode', 'Postal / Zip Code', 'postal-code'],
+  ['country', 'Country', 'country-name'],
+] as const;
 interface ShippingFormProps {
-  onSubmit: (info: ShippingInfo) => void;
-  isLoading?: boolean;
+  value: ShippingInfo;
+  onChange: (value: ShippingInfo) => void;
+  onSubmit: () => void;
+  isLoading: boolean;
 }
-
-export function ShippingForm({ onSubmit, isLoading }: ShippingFormProps) {
-  const [form, setForm] = useState<ShippingInfo>({
-    fullName: '',
-    street: '',
-    city: '',
-    state: '',
-    postalCode: '',
-    country: 'CA',
-  });
-
-  const update = (field: keyof ShippingInfo, value: string) =>
-    setForm((prev) => ({ ...prev, [field]: value }));
-
-  const handleSubmit = (e: React.FormEvent) => {
+export function ShippingForm({ value, onChange, onSubmit, isLoading }: ShippingFormProps) {
+  const [checked, setChecked] = useState(false);
+  function validate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    onSubmit(form);
-  };
-
-  const isValid =
-    form.fullName.trim() &&
-    form.street.trim() &&
-    form.city.trim() &&
-    form.state.trim() &&
-    form.postalCode.trim() &&
-    form.country.trim();
-
+    setChecked(true);
+    const missing = fields.find(([id]) => !value[id].trim());
+    if (missing) {
+      document.getElementById(missing[0])?.focus();
+      return;
+    }
+    onSubmit();
+  }
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <h3 className="font-display text-lg font-semibold text-foreground">Shipping Address</h3>
-
-      <div>
-        <label htmlFor="fullName" className="mb-1 block text-sm font-medium text-foreground">
-          Full Name
-        </label>
-        <ShadcnInput
-          id="fullName"
-          value={form.fullName}
-          onChange={(e) => update('fullName', e.target.value)}
-          placeholder="John Doe"
-          required
-        />
-      </div>
-
-      <div>
-        <label htmlFor="street" className="mb-1 block text-sm font-medium text-foreground">
-          Street Address
-        </label>
-        <ShadcnInput
-          id="street"
-          value={form.street}
-          onChange={(e) => update('street', e.target.value)}
-          placeholder="123 Main St"
-          required
-        />
-      </div>
-
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label htmlFor="city" className="mb-1 block text-sm font-medium text-foreground">
-            City
-          </label>
-          <ShadcnInput
-            id="city"
-            value={form.city}
-            onChange={(e) => update('city', e.target.value)}
-            placeholder="Toronto"
-            required
-          />
-        </div>
-        <div>
-          <label htmlFor="state" className="mb-1 block text-sm font-medium text-foreground">
-            Province / State
-          </label>
-          <ShadcnInput
-            id="state"
-            value={form.state}
-            onChange={(e) => update('state', e.target.value)}
-            placeholder="ON"
-            required
-          />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label htmlFor="postalCode" className="mb-1 block text-sm font-medium text-foreground">
-            Postal / Zip Code
-          </label>
-          <ShadcnInput
-            id="postalCode"
-            value={form.postalCode}
-            onChange={(e) => update('postalCode', e.target.value)}
-            placeholder="M5V 2T6"
-            required
-          />
-        </div>
-        <div>
-          <label htmlFor="country" className="mb-1 block text-sm font-medium text-foreground">
-            Country
-          </label>
-          <ShadcnInput
-            id="country"
-            value={form.country}
-            onChange={(e) => update('country', e.target.value)}
-            placeholder="CA"
-            required
-          />
-        </div>
-      </div>
-
+    <form noValidate onSubmit={validate} className="grid grid-cols-2 gap-4">
+      <h2 className="col-span-2 font-display text-lg font-semibold text-foreground">
+        Shipping Address
+      </h2>
+      {fields.map(([id, label, autocomplete], index) => {
+        const invalid = checked && !value[id].trim();
+        return (
+          <div className={index < 2 ? 'col-span-2' : ''} key={id}>
+            <label htmlFor={id} className="mb-1 block text-sm font-medium text-foreground">
+              {label}
+            </label>
+            <ShadcnInput
+              id={id}
+              maxLength={id === 'fullName' ? 160 : undefined}
+              required
+              disabled={isLoading}
+              value={value[id]}
+              autoComplete={'shipping ' + autocomplete}
+              aria-invalid={invalid}
+              aria-describedby={invalid ? id + '-error' : undefined}
+              onChange={(e) => onChange({ ...value, [id]: e.target.value })}
+            />
+            {invalid && (
+              <p id={id + '-error'} role="alert" className="mt-1 text-sm text-red-700">
+                Enter {label.toLowerCase()}.
+              </p>
+            )}
+          </div>
+        );
+      })}
       <ShadcnButton
         type="submit"
-        variant="primary"
-        className="mt-2 w-full"
+        className="col-span-2"
         size="lg"
-        disabled={!isValid || isLoading}
+        variant="primary"
+        disabled={isLoading}
       >
-        {isLoading ? 'Creating order…' : 'Continue to Payment'}
+        Review shipping address
       </ShadcnButton>
     </form>
   );

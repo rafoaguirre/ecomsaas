@@ -46,7 +46,7 @@ flowchart LR
 
 - **Multi-Tenant Stores**: Vendors manage stores accessible through `/stores/[slug]`; custom subdomain routing remains planned
 - **Marketplace**: Central discovery platform for all vendor stores
-- **Multi-Vendor Cart**: Customers shop across stores, with a separate order and payment per store
+- **Multi-Vendor Cart**: Customers shop across stores, with a separate order and payment per store. Each buyer has a separate browser cart and can review guest items before moving them into an empty cart
 - **Stripe Payments**: Payment processing with provider-neutral gateway abstraction
 - **Clean Architecture**: Shared domain and application layers with ports & adapters
 - **Security Hardening**: Auth guards, ownership verification, body size limits, config validation
