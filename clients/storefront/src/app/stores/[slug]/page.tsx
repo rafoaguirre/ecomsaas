@@ -50,7 +50,7 @@ export default async function StorePage({ params }: PageProps) {
       {/* Breadcrumb */}
       <div className="border-b border-border bg-white">
         <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6">
-          <nav className="flex items-center gap-2 text-sm text-muted">
+          <nav className="flex flex-wrap items-center gap-2 text-sm text-muted">
             <Link href="/" className="hover:text-foreground">
               Marketplace
             </Link>
@@ -110,7 +110,7 @@ export default async function StorePage({ params }: PageProps) {
         </div>
 
         {products.products.length > 0 ? (
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {products.products.map((product) => (
               <ProductCard key={product.id} product={product} storeSlug={slug} />
             ))}

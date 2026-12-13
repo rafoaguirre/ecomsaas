@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useCartReady, useCartApi, useCartStore } from '@/lib/cart-provider';
 import { CartSidebar } from '@/components/cart-sidebar';
 
@@ -9,6 +9,7 @@ export function CartButton() {
 }
 function CartControl() {
   const count = useCartStore((s) => s.items.reduce((sum, i) => sum + i.quantity, 0));
+  const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const ready = useCartReady();
   const displayCount = ready ? count : 0;
@@ -17,6 +18,7 @@ function CartControl() {
     <>
       <button
         type="button"
+        ref={trigger}
         onClick={() => setOpen(true)}
         className="relative rounded-md p-2 text-muted transition-colors hover:text-foreground"
         disabled={!ready}
@@ -42,7 +44,13 @@ function CartControl() {
         )}
       </button>
 
-      <CartSidebar open={open} onClose={() => setOpen(false)} />
+      <CartSidebar
+        open={open}
+        onClose={() => {
+          setOpen(false);
+          requestAnimationFrame(() => trigger.current?.focus());
+        }}
+      />
     </>
   );
 }

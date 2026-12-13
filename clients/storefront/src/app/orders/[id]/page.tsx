@@ -73,7 +73,7 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
           </svg>
           Back to Orders
         </Link>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 [overflow-wrap:anywhere]">
           <h1 className="font-display text-2xl font-bold text-foreground">
             Order {order.reference_id}
           </h1>
@@ -102,7 +102,7 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
             />
           </CartBoundary>
         )}
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-3 [&>*]:min-w-0 [overflow-wrap:anywhere]">
         {/* Main content — 2 cols */}
         <div className="space-y-6 lg:col-span-2">
           {/* Order Items */}
@@ -111,30 +111,30 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
               <ShadcnCardTitle className="text-base">Items ({items.length})</ShadcnCardTitle>
             </ShadcnCardHeader>
             <ShadcnCardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+              <div className="overflow-x-auto" role="region" aria-label="Order items" tabIndex={0}>
+                <table className="w-full min-w-72 text-sm">
                   <thead>
                     <tr className="border-b border-neutral-200 text-left text-muted">
-                      <th className="px-6 py-3 font-medium">Product</th>
-                      <th className="px-6 py-3 font-medium text-right">Qty</th>
-                      <th className="px-6 py-3 font-medium text-right">Unit Price</th>
-                      <th className="px-6 py-3 font-medium text-right">Total</th>
+                      <th className="px-2 sm:px-6 py-3 font-medium">Product</th>
+                      <th className="px-2 sm:px-6 py-3 font-medium text-right">Qty</th>
+                      <th className="px-2 sm:px-6 py-3 font-medium text-right">Unit Price</th>
+                      <th className="px-2 sm:px-6 py-3 font-medium text-right">Total</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-100">
                     {items.map((item) => (
                       <tr key={item.id}>
-                        <td className="px-6 py-4">
+                        <td className="px-2 sm:px-6 py-4">
                           <p className="font-medium text-foreground">{item.product_name}</p>
                           {item.variant_name && (
                             <p className="text-xs text-muted">{item.variant_name}</p>
                           )}
                         </td>
-                        <td className="px-6 py-4 text-right">{item.quantity}</td>
-                        <td className="px-6 py-4 text-right">
+                        <td className="px-2 sm:px-6 py-4 text-right">{item.quantity}</td>
+                        <td className="px-2 sm:px-6 py-4 text-right">
                           {formatMoney(item.unit_price_amount, item.unit_price_currency)}
                         </td>
-                        <td className="px-6 py-4 text-right font-medium text-foreground">
+                        <td className="px-2 sm:px-6 py-4 text-right font-medium text-foreground">
                           {formatMoney(item.total_amount, item.total_currency)}
                         </td>
                       </tr>

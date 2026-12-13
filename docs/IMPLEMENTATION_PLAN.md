@@ -105,7 +105,12 @@ instrumentation only when it answers an operational question.
 
 ### M4 — Polished commerce demo and bounded read-only copilot
 
-**Status:** Planned. Commerce polish precedes the first assistant slice.
+**Status** Commerce polish is in progress. The assistant slice remains planned.
+
+- [x] Preserve store setup and settings entries on validation errors and explain address visibility. Local browser tests covered a duplicate slug and a lost response after successful creation.
+- [x] Check mobile navigation, cart actions, checkout, order detail and vendor fulfillment in Chrome at 320, 375, 430, 768 and 1280 CSS pixels. Local fixtures included a CAD 12.50 Stripe test order and separate fulfillment checks at every width.
+- [ ] Before onboarding real sellers, approve the public business address policy. The public store API and invoice include the full address. If only locality should be public, revise the public contract, mapper and database read policies, then verify invoices separately.
+- [ ] Obtain approved Privacy Policy and Terms of Service content or destinations. Restore the footer links and verify both while signed out.
 
 - [ ] Finish one product-image upload/display journey using the existing storage adapter and verify it in the selected environment.
 - [ ] Add date filters and trends to the store-scoped, currency-aware paid totals.

@@ -3,9 +3,9 @@ import { Logo } from '@/components/logo';
 
 export function Footer() {
   return (
-    <footer className="border-t border-border bg-neutral-50">
+    <footer className="print:hidden border-t border-border bg-neutral-50">
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
-        <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
           {/* Brand */}
           <div>
             <Logo />
@@ -50,19 +50,6 @@ export function Footer() {
                 >
                   Become a Vendor
                 </a>
-              </li>
-            </ul>
-          </div>
-
-          {/* Legal */}
-          <div>
-            <h3 className="text-sm font-semibold text-foreground">Legal</h3>
-            <ul className="mt-3 space-y-2">
-              <li>
-                <span className="text-sm text-muted">Privacy Policy</span>
-              </li>
-              <li>
-                <span className="text-sm text-muted">Terms of Service</span>
               </li>
             </ul>
           </div>

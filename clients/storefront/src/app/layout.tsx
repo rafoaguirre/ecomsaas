@@ -26,7 +26,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <QueryProvider>
           <CartProvider key={cartKey(scope)} initial={scope}>
             <Header user={user ? { email: user.email } : null} />
-            <main className="flex-1">{children}</main>
+            <main className="min-w-0 flex-1 [overflow-wrap:anywhere]">{children}</main>
           </CartProvider>
           <Footer />
         </QueryProvider>
