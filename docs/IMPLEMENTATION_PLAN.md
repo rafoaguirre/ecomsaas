@@ -80,6 +80,8 @@ An untested scale deployment is described as a reference, without capacity claim
 - [x] Reuse a persisted browser attempt on retry. Derive a buyer- and store-scoped order ID, check the purchase fingerprint and recover the attached provider intent.
 - [x] Use stable provider keys, atomic intent and ledger attachment, and authenticated payment verification before removing paid quantities from the cart.
 - [x] Move checkout and normalized webhook handling into application use cases. Batch product reads and share checkout response types.
+- [x] Show fulfillment and payment separately in buyer and vendor history. The printable invoice displays the payment status. In My Orders, resume a pending Stripe reservation only in the original browser with matching buyer, store, saved attempt, cart lines and shipping. A paid return can verify the receipt without another payment submission.
+- [x] Exercise interrupted same-browser checkout locally with Stripe test mode. The stock API handled a decline and retry, signed success delivery, duplicate delivery, delayed delivery and fulfillment. One paid ledger entry and one stock deduction were observed per completed order. Deploy the API with `POST /api/v1/stores/:storeId/checkout/:orderId/resume` before the matching storefront. The resume route requires an existing order and attached intent.
 - [ ] Support recovery after loss of browser storage. Define self-service handling for edited shipping inputs and expired or ambiguous attempts. These require review today.
 - [ ] Exercise concurrent tabs, later-store failure, interrupted redirects, provider timeout, delayed or replayed webhooks and cross-user isolation in the deployed browser flow.
 

@@ -68,10 +68,14 @@ const messages = {
 export function PaymentCheck({
   intent,
   uncertain = false,
+  alreadyPaid = false,
+  expectedOrderId,
   onPaid,
 }: {
   intent: string | null;
   uncertain?: boolean;
+  alreadyPaid?: boolean;
+  expectedOrderId?: string;
   onPaid?: (receipt: Receipt) => void;
 }) {
   const cart = useCartApi();
@@ -84,7 +88,7 @@ export function PaymentCheck({
     if (!run) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    void verifyPurchase(cart, intent, controller.signal).then((value) => {
+    void verifyPurchase(cart, intent, controller.signal, expectedOrderId).then((value) => {
       if (controller.signal.aborted || !cart.isActive() || value.kind === 'aborted') return;
       if (value.kind === 'paid' && onPaid) {
         onPaid(value.order);
@@ -100,7 +104,7 @@ export function PaymentCheck({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [cart, intent, run, onPaid]);
+  }, [cart, intent, run, onPaid, expectedOrderId]);
   if (!result || result.kind === 'aborted')
     return (
       <p role="status" className="p-10 text-center">
@@ -112,9 +116,11 @@ export function PaymentCheck({
     <section className="mx-auto max-w-xl space-y-5 px-4 py-16 text-center">
       <h1 className="font-display text-2xl font-bold">Payment status</h1>
       <p role="status">
-        {!run
-          ? 'The payment connection was interrupted. Check the status before trying another payment.'
-          : messages[result.kind]}
+        {alreadyPaid && result.kind === 'unavailable'
+          ? 'Your order is paid. We couldn’t update this cart yet. Check again to finish without another payment.'
+          : !run
+            ? 'The payment connection was interrupted. Check the status before trying another payment.'
+            : messages[result.kind]}
       </p>
       {waiting && <p>Please wait a minute before checking again.</p>}
       <div className="flex flex-wrap items-center justify-center gap-5">

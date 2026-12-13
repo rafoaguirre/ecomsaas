@@ -3,7 +3,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { toast } from 'sonner';
 import { ShadcnButton, ShadcnSeparator } from '@ecomsaas/ui/shadcn';
 import { CartBoundary, useCartApi, useCartStore } from '@/lib/cart-provider';
 import { GuestItems } from '@/components/guest-items';
@@ -377,11 +376,7 @@ function Checkout() {
               </span>
             </div>
             <StripeProvider key={currentSessionIndex} clientSecret={currentSession.clientSecret}>
-              <PaymentForm
-                onSuccess={() => verify(false)}
-                onUncertain={() => verify(true)}
-                onError={(message) => toast.error(message)}
-              />
+              <PaymentForm onSuccess={() => verify(false)} onUncertain={() => verify(true)} />
             </StripeProvider>
           </div>
 

@@ -1,3 +1,5 @@
+import { OrderRecovery } from './order-recovery';
+import { CartBoundary } from '@/lib/cart-provider';
 import Link from 'next/link';
 
 import {
@@ -87,6 +89,19 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
         </p>
       </div>
 
+      {payment.method === 'STRIPE' &&
+        (payment.status === 'PAID' ||
+          (payment.status === 'PENDING' && order.status === 'PLACED')) && (
+          <CartBoundary>
+            <OrderRecovery
+              key={order.id}
+              id={order.id}
+              referenceId={order.reference_id}
+              storeId={order.store_id}
+              paid={payment.status === 'PAID'}
+            />
+          </CartBoundary>
+        )}
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Main content — 2 cols */}
         <div className="space-y-6 lg:col-span-2">

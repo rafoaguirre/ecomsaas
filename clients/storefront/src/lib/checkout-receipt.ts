@@ -185,7 +185,7 @@ export async function reconcile(
   cart.setState({ receipts: receipts.filter((r) => r !== marker) });
   return { kind: 'paid', order: receipt(order) };
 }
-function linkedAttempt(user: string, intent: string) {
+export function linkedAttempt(user: string, intent: string) {
   const raw = localStorage.getItem(pendingKey(user, intent));
   if (!raw) throw new Unlinked();
   const link = parse(raw);
@@ -204,7 +204,8 @@ function linkedAttempt(user: string, intent: string) {
 export async function verifyPurchase(
   cart: CheckoutCart,
   intent: string | null,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  expectedOrderId?: string
 ): Promise<Verification> {
   if (!intent) return { kind: 'unlinked' };
   try {
@@ -213,6 +214,7 @@ export async function verifyPurchase(
       async (access) => {
         const { user, check } = access;
         const { storeId, attempt } = linkedAttempt(user, intent);
+        if (expectedOrderId && attempt.orderId !== expectedOrderId) return { kind: 'unlinked' };
         for (const delay of [0, 1000, 2000, 4000]) {
           check();
           if (delay)

@@ -1,3 +1,4 @@
+import { purchase, sameBasket } from './checkout-request';
 import { supportsCheckoutCurrency } from '@ecomsaas/domain';
 import type { CheckoutSessionResponse } from '@ecomsaas/contracts';
 import type { ShippingInfo } from '@/components/shipping-form';
@@ -22,19 +23,6 @@ import {
 export { verifyPurchase, type Receipt, type Verification } from './checkout-receipt';
 type Session = CheckoutSessionResponse & { clientSecret: string; storeName: string };
 
-function fulfillment(shipping: ShippingInfo) {
-  return {
-    type: 'SHIPPING',
-    recipientName: shipping.fullName.trim(),
-    address: {
-      street: shipping.street,
-      city: shipping.city,
-      province: shipping.state,
-      postalCode: shipping.postalCode,
-      country: shipping.country,
-    },
-  };
-}
 export async function prepareCheckout(
   cart: CheckoutCart,
   groups: StoreGroup[],
@@ -115,11 +103,7 @@ export async function prepareCheckout(
         .getState()
         .groupedByStore()
         .find((g) => g.storeId === group.storeId);
-      if (
-        !fresh ||
-        JSON.stringify(lines(fresh)) !== attempt.basket ||
-        fresh.items.some((i) => attempt.lineIds[i.productId] !== (i.lineId ?? null))
-      )
+      if (!sameBasket(fresh, attempt))
         throw new Error('Your cart changed in another tab. Review it before continuing.');
       localStorage.setItem(key, JSON.stringify(attempt));
       let session: CheckoutSessionResponse;
@@ -128,9 +112,7 @@ export async function prepareCheckout(
           '/api/v1/stores/' + group.storeId + '/checkout',
           {
             attemptId: attempt.attemptId,
-            items,
-            payment: { method: 'STRIPE' },
-            fulfillment: fulfillment(shipping),
+            ...purchase(items, shipping),
           }
         );
       } catch (error) {

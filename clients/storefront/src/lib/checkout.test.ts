@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { inspectRecovery, resumeCheckout } from './order-recovery';
 import { guestSnapshot, transferGuest } from './guest-transfer';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { prepareCheckout, verifyPurchase } from './checkout';
@@ -464,5 +466,160 @@ describe('checkout recovery', () => {
     expect(result.paid).toEqual([{ id: 'first', referenceId: 'ORD-1' }]);
     expect(result.sessions).toEqual([]);
     expect(cart.getState().totalItems()).toBe(2);
+  });
+  describe('order detail recovery', () => {
+    const target = { id: 'first', storeId: 'a', referenceId: 'ORD-1' };
+    async function linked() {
+      await prepareCheckout(cart, [group('a')], shipping);
+      const original = post.mock.calls[0]![1];
+      post.mockClear();
+      const address = {
+        street: shipping.street,
+        city: shipping.city,
+        province: shipping.state,
+        country: shipping.country,
+        postalCode: shipping.postalCode,
+      };
+      const fulfillment = { type: 'SHIPPING', recipientName: shipping.fullName, address };
+      const normalized = { items: original.items, payment: { method: 'STRIPE' }, fulfillment };
+      const fingerprint = createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
+      const stored = {
+        ...order(),
+        fulfillment,
+        metadata: { paymentSetup: 'started', fingerprint },
+        total: { amount: '200', currency: 'CAD' },
+      };
+      get.mockResolvedValue(stored);
+      post.mockResolvedValue({ ...session, ...stored.total });
+      return { stored, original };
+    }
+    async function review() {
+      const state = await inspectRecovery(cart, target);
+      if (state.kind !== 'resume') throw new Error('Missing resume');
+      return state;
+    }
+    it('opens the original single store and exactly replays its request on explicit approval', async () => {
+      const { original } = await linked();
+      const ready = await review();
+      expect(ready.shipping).toEqual(shipping);
+      expect(post).not.toHaveBeenCalled();
+      const result = await resumeCheckout(cart, ready);
+      expect(result).toMatchObject({ kind: 'payment', intent: 'one', clientSecret: 'example' });
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(post.mock.calls[0]?.[0]).toBe('/api/v1/stores/a/checkout/first/resume');
+      expect(JSON.stringify(post.mock.calls[0]?.[1])).toBe(JSON.stringify(original));
+      expect(cart.getState().totalItems()).toBe(4);
+    });
+    it.each(['ecom.checkout.buyer.a', 'ecom.pending.buyer.one'])(
+      'stops when %s disappears during review',
+      async (key) => {
+        await linked();
+        const ready = await review();
+        localStorage.removeItem(key);
+        await expect(resumeCheckout(cart, ready)).rejects.toThrow();
+        expect(post).not.toHaveBeenCalled();
+      }
+    );
+    it.each([
+      'basket',
+      'buyer',
+      'replace',
+      'intent',
+      'fulfillment',
+      'unknown',
+      'cash',
+      'fingerprint',
+      'amount',
+      'stale id',
+    ])('blocks a changed %s between review and resume', async (change) => {
+      const { stored } = await linked();
+      const ready = await review();
+      switch (change) {
+        case 'basket':
+          cart.getState().updateQuantity('a', 3);
+          break;
+        case 'buyer':
+          getUser.mockResolvedValue({ data: { user: { id: 'another' } } });
+          break;
+        case 'replace':
+          cart.getState().removeItem('a');
+          cart.getState().addItem(group('a').items[0]!, 2);
+          break;
+        case 'intent':
+          stored.payment.providerPaymentId = 'other';
+          break;
+        case 'fulfillment':
+          stored.fulfillment.address.city = 'Edited';
+          break;
+        case 'unknown':
+          stored.payment.status = 'PROCESSING';
+          break;
+        case 'cash':
+          stored.payment.method = 'CASH';
+          break;
+        case 'fingerprint':
+          stored.metadata.fingerprint = 'changed';
+          break;
+        case 'amount':
+          stored.total.amount = '999';
+          break;
+        case 'stale id':
+          stored.id = 'other';
+          break;
+      }
+      await expect(resumeCheckout(cart, ready)).rejects.toThrow();
+      expect(post).not.toHaveBeenCalled();
+    });
+    it('defers the receipt GET on an already paid page until verification and pins its order', async () => {
+      await linked();
+      get.mockResolvedValue(order('PAID'));
+      expect(await inspectRecovery(cart, { ...target, paid: true })).toEqual({
+        kind: 'verify',
+        intent: 'one',
+      });
+      expect(await verifyPurchase(cart, 'one', undefined, 'different')).toEqual({
+        kind: 'unlinked',
+      });
+      expect(get).not.toHaveBeenCalled();
+      expect(cart.getState().totalItems()).toBe(4);
+      expect(await verifyPurchase(cart, 'one', undefined, target.id)).toMatchObject({
+        kind: 'paid',
+      });
+      expect(get).toHaveBeenCalledTimes(1);
+      expect(cart.getState().totalItems()).toBe(2);
+      expect(post).not.toHaveBeenCalled();
+    });
+    it('offers only verification when payment settled during review', async () => {
+      await linked();
+      const ready = await review();
+      get.mockResolvedValue(order('PAID'));
+      expect(await resumeCheckout(cart, ready)).toMatchObject({ kind: 'verify', intent: 'one' });
+      expect(cart.getState().totalItems()).toBe(4);
+      expect(await verifyPurchase(cart, 'one')).toMatchObject({ kind: 'paid' });
+      expect(await inspectRecovery(cart, target)).toEqual({ kind: 'unlinked' });
+      expect(cart.getState().totalItems()).toBe(2);
+      expect(post).not.toHaveBeenCalled();
+    });
+    it.each(['provider', 'order', 'intent', 'amount', 'missing secret'])(
+      'does not replace a reservation after %s refusal or mismatch',
+      async (failure) => {
+        await linked();
+        const ready = await review();
+        if (failure === 'provider') post.mockRejectedValueOnce(new ApiError(409, 'refused'));
+        else
+          post.mockResolvedValueOnce({
+            ...session,
+            amount: failure === 'amount' ? '0' : '200',
+            currency: 'CAD',
+            providerData: failure === 'missing secret' ? {} : session.providerData,
+            orderId: failure === 'order' ? 'other' : 'first',
+            paymentIntentId: failure === 'intent' ? 'other' : 'one',
+          });
+        await expect(resumeCheckout(cart, ready)).rejects.toThrow();
+        expect(post).toHaveBeenCalledTimes(1);
+        expect(localStorage.getItem('ecom.checkout.buyer.a')).toBeTruthy();
+        expect(cart.getState().totalItems()).toBe(4);
+      }
+    );
   });
 });

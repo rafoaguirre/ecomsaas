@@ -46,6 +46,7 @@ flowchart LR
 
 - **Multi-Tenant Stores**: Vendors manage stores accessible through `/stores/[slug]`; custom subdomain routing remains planned
 - **Marketplace**: Central discovery platform for all vendor stores
+- **Order recovery** — Buyers can review and resume a matching pending Stripe checkout from My Orders in the original browser. Existing reservations retain their shipping address. Buyers and vendors see payment and fulfillment separately, and printable invoices show payment status.
 - **Multi-Vendor Cart**: Customers shop across stores, with a separate order and payment per store. Each buyer has a separate browser cart and can review guest items before moving them into an empty cart
 - **Stripe Payments**: Payment processing with provider-neutral gateway abstraction
 - **Clean Architecture**: Shared domain and application layers with ports & adapters
