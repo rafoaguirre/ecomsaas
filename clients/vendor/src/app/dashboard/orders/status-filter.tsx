@@ -13,6 +13,7 @@ export function StatusFilter({ currentStatus }: StatusFilterProps) {
     <div className="flex flex-wrap gap-2">
       <Link
         href="/dashboard/orders"
+        aria-current={!currentStatus ? 'page' : undefined}
         className={cn(
           'rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
           !currentStatus ? 'bg-brand-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
@@ -25,6 +26,7 @@ export function StatusFilter({ currentStatus }: StatusFilterProps) {
         return (
           <Link
             key={value}
+            aria-current={isActive ? 'page' : undefined}
             href={`?status=${value}`}
             className={cn(
               'rounded-full px-3 py-1.5 text-xs font-medium transition-colors',

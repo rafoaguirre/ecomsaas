@@ -46,7 +46,9 @@ flowchart LR
 
 - **Multi-Tenant Stores**: Vendors manage stores accessible through `/stores/[slug]`; custom subdomain routing remains planned
 - **Marketplace**: Central discovery platform for all vendor stores
-- **Multi-Vendor Cart**: Customers shop across stores, with a separate order and payment per store
+- **Account access** — Customers shop and vendors manage stores with separate accounts. Both apps offer a way to switch accounts before entering shipping or store details.
+- **Order recovery** — Buyers can review a matching reservation from My Orders after an interrupted checkout in the original browser. Existing orders retain the original shipping address. Payment forms recheck the cart, order and Stripe status before approval. [Recovery instructions](docs/STRIPE_SETUP.md#interrupted-payments-and-upgrades) cover lost responses, earlier purchases and uncertain outcomes.
+- **Multi-Vendor Cart**: Customers shop across stores, with a separate order and payment per store. Each buyer has a separate browser cart and can review guest items before moving them into an empty cart
 - **Stripe Payments**: Payment processing with provider-neutral gateway abstraction
 - **Clean Architecture**: Shared domain and application layers with ports & adapters
 - **Security Hardening**: Auth guards, ownership verification, body size limits, config validation
@@ -58,21 +60,21 @@ flowchart LR
 
 ### ✅ Implemented Core Slices
 
-| Phase                         | Description                                         | Highlights                                                                                                                                                                                                                                               |
-| ----------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **0 — Foundation**            | Shared packages, domain models, infrastructure      | DDD entities (Store, Product, Order, Subscription), value objects (Money, Address), domain regression tests, shared validation (Zod), infrastructure adapters (cache, queue, storage, logger), shared UI library (shadcn + Tailwind)                     |
-| **1 — API Foundation**        | NestJS API with Supabase auth & database            | Supabase JWT auth, repository pattern, service-role Supabase access, stores slug endpoint, e2e test framework                                                                                                                                            |
-| **2 — Core Backend**          | Full CRUD APIs for stores, products, users, vendors | Store management, product catalog, user/vendor management, search & filtering, S3 storage adapter, security hardening (CORS, Helmet, rate limiting)                                                                                                      |
-| **3 — Frontend Auth**         | Supabase SSR auth for both frontends                | Login/register (vendor + storefront), session middleware, API client with token injection, shared UI components wired in                                                                                                                                 |
-| **4 — Vendor Dashboard**      | Full vendor management experience                   | 2-step onboarding wizard, dashboard with stats, product CRUD (create/edit/delete), store settings (general/contact/address), shared TagInput component                                                                                                   |
-| **5 — Marketplace**           | Storefront discovery and shopping                   | Store listing & detail pages, product catalog with search, product detail, multi-vendor cart with Zustand                                                                                                                                                |
-| **6 — Orders & Payments**     | Checkout flow with Stripe                           | Multi-step checkout (review → shipping → payment), Stripe PaymentIntent integration, order placement & confirmation via webhooks, order management API, atomic order persistence                                                                         |
-| **7.0 — Package Audit**       | Dependency and build health                         | Audit all workspace packages, fix version mismatches, ensure clean builds                                                                                                                                                                                |
-| **7.1 — Code Quality**        | Architecture guardrails and hardening               | OwnershipVerifier extraction, provider-neutral payment port, durable webhook idempotency, atomic stock reservation, shared `@ecomsaas/api-client`, onboarding API routing, security hardening, config hygiene                                            |
-| **7.2 — Redis + BullMQ**      | Queue/cache adapters and local runtime              | RedisCache (ioredis) + BullMQQueue adapters, Docker Compose with Redis, Bull Board admin UI with Basic Auth, health check with Redis status, graceful in-memory fallback                                                                                 |
-| **7.3 — Email Notifications** | Email infrastructure & notifications                | EmailSender port, Resend + Console adapters, HTML templates (order confirmation, status update), shared API/worker job handlers, durable delivery claims and retries, EmailModule with graceful fallback. Production order-event publishing remains open |
-| **7.4 — Background Worker**   | Worker process and scheduled job plumbing           | Standalone Node.js worker, BullMQ consumers, explicit `consumer`/`scheduler` runtime modes, graceful shutdown, Docker Compose service, and all three scheduled processors now run end-to-end through application-layer use cases                         |
-| **Deployment and Recovery**   | Backend packaging, migration, and rollback tooling  | Actual container startup checks, separate automation/email queues, atomic placement and payment recovery, versioned notification leases, prior-schema upgrade tests, and documented supported rollback targets                                           |
+| Phase                         | Description                                         | Highlights                                                                                                                                                                                                                                             |
+| ----------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **0 — Foundation**            | Shared packages, domain models, infrastructure      | DDD entities (Store, Product, Order, Subscription), value objects (Money, Address), domain regression tests, shared validation (Zod), infrastructure adapters (cache, queue, storage, logger), shared UI library (shadcn + Tailwind)                   |
+| **1 — API Foundation**        | NestJS API with Supabase auth & database            | Supabase JWT auth, repository pattern, service-role Supabase access, stores slug endpoint, e2e test framework                                                                                                                                          |
+| **2 — Core Backend**          | Full CRUD APIs for stores, products, users, vendors | Store management, product catalog, user/vendor management, search & filtering, S3 storage adapter, security hardening (CORS, Helmet, rate limiting)                                                                                                    |
+| **3 — Frontend Auth**         | Supabase SSR auth for both frontends                | Login/register (vendor + storefront), session middleware, API client with token injection, shared UI components wired in                                                                                                                               |
+| **4 — Vendor Dashboard**      | Full vendor management experience                   | 2-step onboarding wizard, dashboard with stats, product CRUD (create/edit/delete), store settings (general/contact/address), shared TagInput component                                                                                                 |
+| **5 — Marketplace**           | Storefront discovery and shopping                   | Store listing & detail pages, product catalog with search, product detail, multi-vendor cart with Zustand                                                                                                                                              |
+| **6 — Orders & Payments**     | Checkout flow with Stripe                           | Multi-step checkout (review → shipping → payment), Stripe PaymentIntent integration, order placement & confirmation via webhooks, order management API, atomic order persistence                                                                       |
+| **7.0 — Package Audit**       | Dependency and build health                         | Audit all workspace packages, fix version mismatches, ensure clean builds                                                                                                                                                                              |
+| **7.1 — Code Quality**        | Architecture guardrails and hardening               | OwnershipVerifier extraction, provider-neutral payment port, durable webhook idempotency, atomic stock reservation, shared `@ecomsaas/api-client`, onboarding API routing, security hardening, config hygiene                                          |
+| **7.2 — Redis + BullMQ**      | Queue/cache adapters and local runtime              | RedisCache (ioredis) + BullMQQueue adapters, Docker Compose with Redis, Bull Board admin UI with Basic Auth, health check with Redis status, graceful in-memory fallback                                                                               |
+| **7.3 — Email Notifications** | Email infrastructure & notifications                | EmailSender port, Resend + Console adapters, HTML templates (order confirmation, status update), shared API/worker job handlers, durable delivery claims and retries, EmailModule with graceful fallback. Order outbox wired, deployment proof pending |
+| **7.4 — Background Worker**   | Worker process and scheduled job plumbing           | Standalone Node.js worker, BullMQ consumers, explicit `consumer`/`scheduler` runtime modes, graceful shutdown, Docker Compose service, and all three scheduled processors now run end-to-end through application-layer use cases                       |
+| **Deployment and Recovery**   | Backend packaging, migration, and rollback tooling  | Actual container startup checks, separate automation/email queues, atomic placement and payment recovery, versioned notification leases, prior-schema upgrade tests, and documented supported rollback targets                                         |
 
 ### 🔜 Selected Next Priorities
 
@@ -90,8 +92,8 @@ Retain Supabase authentication, the modular API and worker, and the existing dep
 ## 🚧 Current Limitations / Next Steps
 
 - Actual API/worker image startup and database recovery paths have local regression coverage using synthetic external-service credentials. Live GCP IAM, DNS/TLS activation, deployed health, and capacity remain environment verification work.
-- Multi-store checkout creates sessions sequentially and keeps progress in component state. Durable resume, duplicate-submission protection across checkout retries, and browser failure-path coverage remain M2 work.
-- Vendor dashboard counts and revenue use live data. Revenue currently aggregates amounts and formats them as USD; currency-correct reporting and richer analytics remain unfinished.
+- Checkout requires a secure origin and browser support for Web Locks. It persists a per-store attempt in the browser and reuses its order and provider intent on retry. Losing browser storage breaks automatic recovery. Cross-device recovery and live browser failure tests remain open.
+- Vendor revenue shows all-time paid totals by currency backed by matching ledger entries. Cancelled and refunded orders, including partial refunds, are excluded. Trends and date filters remain open.
 - The AI vendor copilot, storefront publishing, realtime expansion, and application-level observability remain roadmap items. Tracing abstractions alone do not provide end-to-end operational visibility.
 - Deployment profiles package the backend. Client hosting and external services need separate configuration, and free allowances do not guarantee a zero-cost installation. The scale profile has an idle cost floor and a single persistent worker.
 - The platform is suitable for portfolio review and architectural discussion, but it is not yet represented as production-audited software.
@@ -191,6 +193,8 @@ cp clients/vendor/.env.example clients/vendor/.env.local
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`                             | Same page — Publishable key (`pk_test_...`)                                                           |
 | `STRIPE_WEBHOOK_SECRET`                                          | Output of `stripe listen` CLI command (`whsec_...`)                                                   |
 
+Configure [session verification and email redirects](docs/SUPABASE_AUTH.md) for both web origins before testing signup.
+
 ### Database Setup
 
 ```bash
@@ -198,7 +202,7 @@ cp clients/vendor/.env.example clients/vendor/.env.local
 npx supabase db push
 ```
 
-Apply all pending migrations through `20261212000004_backend_readiness.sql` before
+Apply all pending migrations through `20261213000001_commerce_integrity.sql` before
 the matching backend images. Hosted API startup checks the schema. Payments with
 a mismatched capture stay in review, and stale cleanup requires a record of the
 stock actually deducted. For a new cloud demo, follow the

@@ -6,7 +6,7 @@ describe('automation deployment modes', () => {
     const runners = [0, 1, 2].map(() => ({
       execute: vi.fn().mockResolvedValue({ completed: true }),
     }));
-    const queue = { add: vi.fn().mockResolvedValue('durable-job') };
+    const queue = { dispatch: vi.fn().mockResolvedValue({ jobId: 'durable-job' }) };
     const controller = new InternalJobsController(
       runners[0] as never,
       runners[1] as never,
@@ -22,7 +22,7 @@ describe('automation deployment modes', () => {
     await controller.runLowStockAlerts();
     await controller.runStaleOrderCleanup();
     for (const runner of runners) expect(runner.execute).toHaveBeenCalledTimes(1);
-    expect(queue.add).not.toHaveBeenCalled();
+    expect(queue.dispatch).not.toHaveBeenCalled();
   });
 
   it('scale acknowledges only after Redis accepts each job for its worker', async () => {
@@ -33,13 +33,13 @@ describe('automation deployment modes', () => {
     });
     await controller.runLowStockAlerts();
     await controller.runStaleOrderCleanup();
-    expect(queue.add.mock.calls.map(([name]) => name)).toEqual([
+    expect(queue.dispatch.mock.calls.map(([name]) => name)).toEqual([
       'cron.payment-reconciliation',
       'cron.low-stock-alerts',
       'cron.stale-order-cleanup',
     ]);
     for (const runner of runners) expect(runner.execute).not.toHaveBeenCalled();
-    queue.add.mockRejectedValueOnce(new Error('Redis unavailable'));
+    queue.dispatch.mockRejectedValueOnce(new Error('Redis unavailable'));
     await expect(controller.runPaymentReconciliation()).rejects.toThrow('Redis unavailable');
   });
 });

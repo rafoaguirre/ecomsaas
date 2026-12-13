@@ -1,3 +1,5 @@
+import { canManageStore } from '@ecomsaas/domain';
+import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import type { User } from '@supabase/supabase-js';
@@ -12,65 +14,51 @@ export async function getAuthUser(): Promise<User> {
   } = await supabase.auth.getUser();
 
   if (!user) redirect('/login');
+  if (!canManageStore(user.app_metadata?.role)) redirect('/vendor-account');
   return user;
 }
 
-/**
- * Returns the vendor's store ID (resolving user → vendor_profile → store).
- * Redirects to /login if unauthenticated, /onboarding if no profile or store.
- */
-export async function requireStoreId(): Promise<string> {
-  const user = await getAuthUser();
-  const supabase = await createClient();
-
-  const { data: vp } = await supabase
+async function vendorContext(userId: string) {
+  const db = await createClient();
+  const { data: vendorProfile, error: profileError } = await db
     .from('vendor_profiles')
-    .select('id')
-    .eq('user_id', user.id)
-    .single();
-
-  if (!vp) redirect('/onboarding');
-
-  const { data: store } = await supabase
+    .select('id, verification_status, onboarding_completed')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (profileError) throw new Error('Vendor lookup failed');
+  if (!vendorProfile) return null;
+  const { data: store, error } = await db
     .from('stores')
-    .select('id')
-    .eq('vendor_profile_id', vp.id)
+    .select('id, name, slug, store_type, is_active, created_at')
+    .eq('vendor_profile_id', vendorProfile.id)
+    .order('created_at')
+    .order('id')
     .limit(1)
-    .single();
-
-  if (!store) redirect('/onboarding');
-
-  return store.id;
+    .maybeSingle();
+  if (error) throw new Error('Store lookup failed');
+  return store ? { vendorProfile, store } : null;
 }
-
-/**
- * Same as requireStoreId but returns { storeId } or { error } for server actions
- * (which cannot call redirect).
- */
+// The dashboard header and page share this lookup within one server render.
+export const requireVendorContext = cache(async () => {
+  const user = await getAuthUser();
+  const context = await vendorContext(user.id);
+  if (!context) redirect('/onboarding');
+  return { ...context, user };
+});
+export async function requireStoreId() {
+  return (await requireVendorContext()).store.id as string;
+}
 export async function getStoreIdForAction(): Promise<{ storeId: string } | { error: string }> {
-  const supabase = await createClient();
+  const db = await createClient();
   const {
     data: { user },
-  } = await supabase.auth.getUser();
-
+  } = await db.auth.getUser();
   if (!user) return { error: 'Not authenticated.' };
-
-  const { data: vp } = await supabase
-    .from('vendor_profiles')
-    .select('id')
-    .eq('user_id', user.id)
-    .single();
-
-  if (!vp) return { error: 'Vendor profile not found.' };
-
-  const { data: store } = await supabase
-    .from('stores')
-    .select('id')
-    .eq('vendor_profile_id', vp.id)
-    .limit(1)
-    .single();
-
-  if (!store) return { error: 'Store not found.' };
-
-  return { storeId: store.id };
+  if (!canManageStore(user.app_metadata?.role)) return { error: 'Sign in with a vendor account.' };
+  try {
+    const context = await vendorContext(user.id);
+    return context ? { storeId: context.store.id } : { error: 'Store not found.' };
+  } catch {
+    return { error: 'Unable to load store. Try again.' };
+  }
 }

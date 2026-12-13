@@ -1,8 +1,8 @@
-export interface CreateCheckoutSessionRequest {
-  orderId: string;
-}
+import type { CreateOrderRequest } from './CreateOrderRequest';
+export type CreateCheckoutSessionRequest = CreateOrderRequest & { attemptId: string };
 
 export interface CheckoutSessionResponse {
+  paid?: boolean;
   /** @deprecated Use providerData.clientSecret — kept for Stripe backward compat. */
   clientSecret?: string;
   paymentIntentId: string;

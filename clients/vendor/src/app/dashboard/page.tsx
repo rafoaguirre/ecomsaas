@@ -1,6 +1,6 @@
-import { redirect } from 'next/navigation';
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
-import { getAuthUser } from '@/lib/auth';
+import { requireVendorContext } from '@/lib/auth';
 import {
   ShadcnBadge,
   ShadcnCard,
@@ -11,54 +11,40 @@ import {
 } from '@ecomsaas/ui/shadcn';
 
 export default async function DashboardPage() {
-  const user = await getAuthUser();
+  const { vendorProfile, store } = await requireVendorContext();
   const supabase = await createClient();
 
-  const businessName = (user.user_metadata?.business_name as string) ?? 'Your Store';
-
-  // Fetch vendor profile + store
-  const { data: vendorProfile } = await supabase
-    .from('vendor_profiles')
-    .select('id, verification_status, onboarding_completed')
-    .eq('user_id', user.id)
-    .single();
-
-  if (!vendorProfile) redirect('/onboarding');
-
-  const { data: store } = await supabase
-    .from('stores')
-    .select('id, name, slug, store_type, is_active, created_at')
-    .eq('vendor_profile_id', vendorProfile.id)
-    .limit(1)
-    .single();
-
-  if (!store) redirect('/onboarding');
-
   // Count products
-  const { count: productCount } = await supabase
+  const { count: productCount, error: productError } = await supabase
     .from('products')
     .select('id', { count: 'exact', head: true })
-    .eq('store_id', store.id);
+    .eq('store_id', store.id)
+    .eq('is_active', true);
 
   // Count orders
-  const { count: orderCount } = await supabase
+  const { count: orderCount, error: orderError } = await supabase
     .from('orders')
     .select('id', { count: 'exact', head: true })
     .eq('store_id', store.id);
 
-  // Sum revenue from completed/confirmed orders
-  const { data: revenueData } = await supabase
-    .from('orders')
-    .select('total_amount')
-    .eq('store_id', store.id)
-    .in('status', ['CONFIRMED', 'PROCESSING', 'PACKED', 'IN_TRANSIT', 'DELIVERED', 'COMPLETED']);
-
-  const totalRevenue = (revenueData ?? []).reduce((sum, row) => sum + Number(row.total_amount), 0);
-
+  if (productError || orderError) throw new Error('Dashboard counts unavailable');
+  const { data: totals, error } = await supabase.rpc('vendor_paid_totals', {
+    p_store_id: store.id,
+  });
+  if (error) throw new Error('Revenue totals unavailable');
   const formattedRevenue =
-    totalRevenue > 0
-      ? (totalRevenue / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
-      : '$0';
+    (totals as { currency: string; amount: string }[])
+      .map(({ currency, amount }) => {
+        const units = BigInt(amount);
+        return (
+          currency +
+          ' ' +
+          (units / BigInt(100)).toLocaleString('en-US') +
+          '.' +
+          String(units % BigInt(100)).padStart(2, '0')
+        );
+      })
+      .join(' · ') || '—';
 
   const stats = [
     {
@@ -104,7 +90,7 @@ export default async function DashboardPage() {
     {
       label: 'Revenue',
       value: formattedRevenue,
-      description: 'Confirmed orders',
+      description: 'Verified payments excluding refunded orders',
       icon: (
         <svg
           className="h-5 w-5 text-brand-500"
@@ -124,14 +110,24 @@ export default async function DashboardPage() {
   ];
 
   return (
-    <div className="space-y-8">
+    <div className="min-w-0 space-y-8 [overflow-wrap:anywhere]">
       {/* Welcome header */}
       <div>
         <h1 className="font-display text-2xl font-bold text-foreground">
-          Welcome back, {businessName}
+          Welcome back, {store.name}
         </h1>
         <p className="mt-1 text-sm text-muted">
-          Here&apos;s what&apos;s happening with your store today.
+          {store.is_active ? (
+            'Your store is active. Listings can take a short time to refresh.'
+          ) : (
+            <>
+              Your store is hidden. Activate it in{' '}
+              <Link href="/dashboard/settings" className="font-semibold text-brand-600 underline">
+                Store Settings
+              </Link>{' '}
+              to make it visible.
+            </>
+          )}
         </p>
       </div>
 
@@ -140,7 +136,7 @@ export default async function DashboardPage() {
         {stats.map((stat) => (
           <ShadcnCard key={stat.label}>
             <ShadcnCardContent className="p-6">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-medium text-muted">{stat.label}</p>
                   <p className="mt-1 text-2xl font-bold text-foreground">{stat.value}</p>
@@ -158,10 +154,10 @@ export default async function DashboardPage() {
       {/* Store info card */}
       <ShadcnCard>
         <ShadcnCardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <ShadcnCardTitle>{store.name}</ShadcnCardTitle>
-              <ShadcnCardDescription>ecomsaas.com/{store.slug}</ShadcnCardDescription>
+              <ShadcnCardDescription>Storefront path · /stores/{store.slug}</ShadcnCardDescription>
             </div>
             <div className="flex items-center gap-2">
               <ShadcnBadge variant={store.is_active ? 'success' : 'secondary'}>

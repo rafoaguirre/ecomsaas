@@ -23,5 +23,5 @@ export interface StaleOrderCleanupStore {
   /** Returns the next stable page. A page shorter than STALE_ORDER_BATCH_SIZE ends the scan. */
   findStaleOrders(input: FindStaleOrdersInput): Promise<OrderModel[]>;
   claimPaymentCancellation(order: OrderModel): Promise<boolean>;
-  cancelOrder(order: OrderModel, expectedOrder: OrderModel): Promise<StaleOrderCancellationOutcome>;
+  cancelOrder(expectedOrder: OrderModel): Promise<StaleOrderCancellationOutcome>;
 }

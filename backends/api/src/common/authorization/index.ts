@@ -1,10 +1,10 @@
-import { Module, forwardRef } from '@nestjs/common';
-import { StoresModule } from '../../stores';
+import { Module } from '@nestjs/common';
+import { StorePersistenceModule } from '../../stores/persistence.module';
 import { VendorsModule } from '../../vendors';
 import { OwnershipVerifier } from './ownership-verifier';
 
 @Module({
-  imports: [forwardRef(() => StoresModule), VendorsModule],
+  imports: [StorePersistenceModule, VendorsModule],
   providers: [OwnershipVerifier],
   exports: [OwnershipVerifier],
 })

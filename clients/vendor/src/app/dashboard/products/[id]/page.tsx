@@ -1,14 +1,20 @@
 import { notFound } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
-import { getAuthUser } from '@/lib/auth';
+import { requireStoreId } from '@/lib/auth';
 import { ProductForm } from '../product-form';
 
 export default async function EditProductPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await getAuthUser();
+  const storeId = await requireStoreId();
   const supabase = await createClient();
 
-  const { data: product } = await supabase.from('products').select('*').eq('id', id).single();
+  const { data: product, error } = await supabase
+    .from('products')
+    .select('*')
+    .eq('id', id)
+    .eq('store_id', storeId)
+    .maybeSingle();
+  if (error) throw new Error('Product detail unavailable');
 
   if (!product) notFound();
 

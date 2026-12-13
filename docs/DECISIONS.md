@@ -30,7 +30,7 @@ The [December 2026 implementation plan](IMPLEMENTATION_PLAN.md) is the current p
 ### Background Worker: **Standalone Node.js + croner**
 
 - Lightweight standalone process (no NestJS overhead) in `backends/worker/`
-- Shares Redis with the API. The persistent worker consumes `ecomsaas-automation` for scheduled jobs and `ecomsaas` for email delivery jobs. Production order-event publication remains open.
+- Shares Redis with the API. The persistent worker consumes `ecomsaas-automation` for scheduled jobs and `ecomsaas` for email delivery jobs. The API relays order events from a transactional outbox.
 - **Cron scheduler:** `scheduler.ts` uses croner for local/self-contained periodic job enqueuing. GCP uses Cloud Scheduler against authenticated API automation endpoints.
 - **Schedules:** Payment reconciliation (hourly), low-stock alerts (daily @ 06:00 UTC), stale order cleanup (daily @ 03:00 UTC)
 - **Runtime modes:** `WORKER_MODE=consumer|scheduler|all` allows the worker package to run only the BullMQ consumer, only the in-process scheduler, or both
@@ -44,7 +44,7 @@ The [December 2026 implementation plan](IMPLEMENTATION_PLAN.md) is the current p
 - Current checkout uses Stripe PaymentIntents with webhook-driven confirmation
 - Payment events and webhook replays are persisted for durable idempotency
 - Stripe Connect onboarding and payout splitting remain deferred
-- Checkout currently creates a separate order and PaymentIntent per store. It is not a single atomic payment across vendors. Browser progress is transient, and the gateway does not yet provide a stable provider idempotency key. M2 adds persisted attempts, retry/resume behavior, and the corresponding browser failure-path coverage before further feature expansion.
+- Checkout creates a separate order and PaymentIntent per store. A browser attempt ID, server purchase fingerprint and stable provider key support retries. M2 retains cross-device recovery and browser failure testing.
 
 ### Recovery and Delivery Boundaries
 
@@ -54,7 +54,7 @@ The [December 2026 implementation plan](IMPLEMENTATION_PLAN.md) is the current p
 - Cancellation restores only the quantity deducted at placement, including zero for untracked products. Orders without reliable reservation evidence remain held. Low-stock scans page by product ID and report failures after attempting independent stores.
 - Before attempting provider cancellation, stale cleanup claims the placed order and fences unpaid fulfillment. Paid reconciliation can resolve a claim. For a missing provider ID, migration `00006` requires a service-only direct-placement receipt. Historical metadata and rollback clients cannot mint that receipt. Ambiguous cases retain stock for investigation.
 - Notification claims distinguish `claimed`, `already_sent`, and `busy`. A busy lease is retried after expiry; a lease token fences writes by superseded workers. These controls provide retryable delivery, not an exactly-once guarantee across an external email service.
-- Apply all migrations through `20261212000004` before deploying new backend images. Hosted API startup requires a successful `backend_ready_20261212()` check. Notification RPC execution is restricted to `service_role`. The legacy claim RPC retains its boolean return and new consumers call `claim_notification_delivery_v2`. Drain consumers before upgrading or rolling back, especially when repairing an installation of the earlier JSON-returning claim RPC. See the [upgrade procedure](../infra/terraform/README.md#backend-upgrade-and-rollback).
+- Apply all migrations through `20261213000001` before deploying new backend images. Hosted API startup requires a successful `backend_ready_20261213()` check. Notification RPC execution is restricted to `service_role`. The legacy claim RPC retains its boolean return and new consumers call `claim_notification_delivery_v2`. Drain consumers before upgrading or rolling back, especially when repairing an installation of the earlier JSON-returning claim RPC. See the [upgrade procedure](../infra/terraform/README.md#backend-upgrade-and-rollback).
 - Supported notification rollback contracts are the original boolean client and the versioned-v2 JSON client. Earlier images expecting JSON from the unversioned legacy RPC require a patched v2 image. Record the exact image digests and matching queue configuration using the [rollback target table](../infra/terraform/README.md#supported-rollback-targets).
 - Reconciliation covers historical failed Stripe intents and persists retryable transitions back to pending. A provider failure is reported after independent orders have been processed. Direct electronic orders are server-marked as payment setup not started so stale cleanup can release them safely. Ambiguous checkout setup remains reserved for investigation.
 - Migration `20261204000005_payment_recovery_upgrade.sql` refreshes recovery functions for databases that recorded earlier versions. Stale cleanup scans stable cursor pages through retained orders so skipped reservations cannot hide later eligible orders behind the database response limit.
@@ -116,7 +116,7 @@ The [December 2026 implementation plan](IMPLEMENTATION_PLAN.md) is the current p
 - **Infrastructure:** provider adapters implement application ports. Nest modules and the worker compose them with use cases.
 - **Clients:** shared HTTP clients call the API for business mutations. Some server-rendered dashboard/order reads use Supabase directly under user-session RLS and remain coupled to the database schema.
 - **Enforcement:** root ESLint rules restrict inward package imports. The API's service-role repositories bypass RLS, so API authentication and ownership checks remain essential. Request-scoped user JWT propagation is not implemented.
-- **Targeted follow-up:** move checkout workflow orchestration into application use cases while implementing M2, reuse shared transport contracts, and consolidate growing dashboard business queries behind a clear query/service boundary.
+- Application use cases coordinate checkout and payment events. Clients share transport contracts. Store-scoped paid totals come from a database reporting function.
 
 ### Caching: **Redis**
 
@@ -144,11 +144,10 @@ The [December 2026 implementation plan](IMPLEMENTATION_PLAN.md) is the current p
 
 ### API JWT Validation Strategy (Supabase)
 
-- **Current**: Local JWT verification using `jose` and `SUPABASE_JWT_SECRET`.
-  Eliminates per-request network round-trip to Supabase Auth.
+- The API defaults to `SUPABASE_JWT_MODE=jwks` for ES256. A single verifier caches the project's public keys and checks the issuer, audience, authenticated database role, expiry and subject. Legacy projects explicitly select `hs256` and supply `SUPABASE_JWT_SECRET`. Verification never falls back across algorithms.
+- Each client uses a separate cookie namespace and an explicit email callback. See the [Supabase Auth runbook](SUPABASE_AUTH.md).
 - **Guard**: `SupabaseAuthGuard` extracts role from `app_metadata.role` in JWT payload.
 - **Future improvements**:
-  - Rotate to JWKS-based verification when the auth setup needs key discovery instead of a shared JWT secret.
   - Gateway/edge-level JWT validation for centralized auth enforcement.
   - Request-scoped auth context propagation to support strict RLS flows relying on `auth.uid()`.
 

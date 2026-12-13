@@ -13,10 +13,10 @@ it.each([
   const rpc = vi.fn().mockReturnValue({ abortSignal });
   const probe = requireBackendSchema({ rpc } as unknown as SupabaseClient);
   if (result.error || result.data !== true) {
-    await expect(probe).rejects.toThrow('20261212000004');
+    await expect(probe).rejects.toThrow('20261213000001');
   } else {
     await expect(probe).resolves.toBeUndefined();
   }
-  expect(rpc).toHaveBeenCalledWith('backend_ready_20261212');
+  expect(rpc).toHaveBeenCalledWith('backend_ready_20261213');
   expect(abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
 });

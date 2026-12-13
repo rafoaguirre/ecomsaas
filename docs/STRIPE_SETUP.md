@@ -108,21 +108,27 @@ Full list: [Stripe Testing Docs](https://docs.stripe.com/testing)
 
 ### Flow
 
-1. Customer fills shipping form → frontend calls `POST /stores/:storeId/checkout`
-2. API creates order via `PlaceOrder` use case, then creates a Stripe `PaymentIntent`
-3. API returns `clientSecret` to the frontend
-4. Frontend renders Stripe Elements (`PaymentElement`) with the `clientSecret`
-5. Customer enters card → Stripe.js calls `confirmPayment()`
-6. Stripe processes the card and sends a `payment_intent.succeeded` webhook
-7. API webhook handler calls `ConfirmOrder` use case → order status becomes `CONFIRMED`
+1. Send a stable UUID `attemptId` per store to `POST /stores/:storeId/checkout`. Retry with identical purchase inputs. The browser stores product IDs, quantities and identifiers, without shipping details or payment secrets.
+2. After a lost reply, use `GET /api/v1/stores/:storeId/checkout/:attemptId` to find the authenticated buyer’s order ID. The lookup does not reserve inventory. An in-flight submission may still commit after a 404. Retry the same attempt and inputs.
+3. The API binds the order to the buyer, store and attempt. It checks the purchase fingerprint, reuses an attached intent or creates one with a stable provider key, then commits the link and ledger entry together.
+4. Mount Stripe Elements for a payable order only. Both payment forms use [the same approval step](../clients/storefront/src/lib/payment-approval.ts). On Pay Now, check the authenticated attempt, order, items, original shipping fingerprint, totals and live intent. Check the current account and durable cart again just before submitting.
+5. A signed webhook or reconciliation verifies the captured amount and currency. The storefront reloads the authenticated order and checks buyer, store, order, intent and paid status before clearing purchased quantities.
+6. For lost browser storage, changed shipping details or uncertain setup older than 22 hours, inspect the existing orders and provider records before starting another attempt. Keep unresolved reservations for review.
+
+### Interrupted payments and upgrades
+
+- Use My Orders in the original browser after a lost checkout response. A saved attempt can restore a missing link through the authenticated lookup. A pending purchase needs the same cart lines and the original address. The explicit resume route can only reopen an attached intent. A missing or conflicting lookup leaves the evidence intact.
+- A Web Lock serializes final approval across tabs on this browser origin. A confirmation marker survives redirects and lost replies. A definite decline or validation error allows another explicit attempt. A busy or stale form offers a status check. If the outcome remains uncertain, reconcile the original payment before any further charge. Keep other browser tabs on the same client release.
+- For older attempts without line identifiers, use **Finish earlier checkout** on a verified paid or fully cancelled order. The app rechecks ownership and the terminal state before removing that checkout link. The current basket stays intact. Never clear all site storage as a payment recovery step.
+- Test with a two-store basket. Interrupt the second successful placement response, reload order history and verify the same order and intent. Open one payment in two tabs. Change its quantity and verify both forms close. With an unchanged basket, repeat while a status read is delayed. Confirm one successful payment and one inventory deduction per store, including after signed webhook replay. Test a decline followed by a deliberate retry separately.
 
 ### Multi-vendor carts
 
-The storefront supports multi-vendor cart composition, but checkout currently executes one store at a time against `POST /stores/:storeId/checkout`. Platform-level split payouts are deferred until Stripe Connect is introduced.
+The storefront supports multi-vendor cart composition, but checkout currently executes one store at a time against `POST /stores/:storeId/checkout`. If a later store hits the checkout request limit, the buyer can finish prepared payments and resume the remaining stores after the cooldown. Platform-level split payouts are deferred until Stripe Connect is introduced.
 
 ## 7. Production Considerations (Future)
 
 - **Stripe Connect**: Marketplace commission splitting and vendor payout routing are deferred. When that work starts, vendors will onboard through Stripe Connect and payments will use `transfer_data` or `application_fee_amount`.
-- **Idempotency keys**: Add idempotency keys to `PaymentIntent` creation to prevent duplicate charges on retry.
+- The Stripe gateway uses a stable order-based idempotency key for creation and retrieves the attached intent on retry.
 - **Webhook idempotency**: Processed event IDs are already persisted to avoid double-confirming orders.
 - **PCI compliance**: Stripe Elements handles card data — it never touches our servers.

@@ -235,6 +235,12 @@ importers:
       '@ecomsaas/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@ecomsaas/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@ecomsaas/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@ecomsaas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -305,12 +311,21 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.19.17)(vite@7.3.7(@types/node@22.19.17)(jiti@2.6.1)(lightningcss@1.32.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.8.3))
 
   clients/vendor:
     dependencies:
       '@ecomsaas/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@ecomsaas/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@ecomsaas/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@ecomsaas/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -369,6 +384,9 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.19.17)(vite@7.3.7(@types/node@22.19.17)(jiti@2.6.1)(lightningcss@1.32.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.8.3))
 
   packages/api-client:
     devDependencies:

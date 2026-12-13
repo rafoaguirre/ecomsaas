@@ -1,3 +1,4 @@
+import { stockLevel } from '@ecomsaas/domain';
 import type { LowStockAlertSource, LowStockAlertStore } from '@ecomsaas/application/ports';
 import type { SupabaseClient } from '../database';
 
@@ -207,7 +208,8 @@ function getLowStockInventory(
       ? configuredThreshold
       : defaultThreshold;
 
-  if (quantity > threshold) {
+  // Alerts include depleted products. The catalog badge only shows low stock.
+  if (stockLevel(quantity, threshold) === 'normal') {
     return null;
   }
 

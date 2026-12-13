@@ -1,3 +1,4 @@
+import type { MoneyDTO } from '../MoneyDTO';
 import type { ProductAvailability } from '@ecomsaas/domain/enums';
 import type { ImageUpload } from '@ecomsaas/domain/value-objects';
 
@@ -5,16 +6,11 @@ import type { ImageUpload } from '@ecomsaas/domain/value-objects';
  * Update product request
  */
 export interface UpdateProductRequest {
+  isActive?: boolean;
   name?: string;
   description?: string;
-  price?: {
-    amount: number;
-    currency: string;
-  };
-  compareAtPrice?: {
-    amount: number;
-    currency: string;
-  };
+  price?: MoneyDTO;
+  compareAtPrice?: MoneyDTO;
   images?: ImageUpload[];
   categoryId?: string;
   supplierId?: string;

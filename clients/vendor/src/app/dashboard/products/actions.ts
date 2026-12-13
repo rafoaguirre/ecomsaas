@@ -31,7 +31,7 @@ export async function createProduct(
       storeId: result.storeId,
       name,
       description: description || undefined,
-      price: { amount: priceAmount, currency },
+      price: { amount: String(priceAmount), currency },
       availability,
       tags: parseTags(tagsRaw),
     });
@@ -68,10 +68,10 @@ export async function updateProduct(
     await serverApi.put(`/api/v1/products/${productId}`, {
       name,
       description: description || undefined,
-      price: { amount: priceAmount, currency },
+      price: { amount: String(priceAmount), currency },
       availability,
       tags: parseTags(tagsRaw),
-      metadata: { isActive },
+      isActive,
     });
   } catch (error) {
     return { error: error instanceof Error ? error.message : 'Failed to update product.' };

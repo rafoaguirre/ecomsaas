@@ -82,6 +82,15 @@ export class VendorProfileModel extends AggregateRoot<VendorProfile> implements 
     validateRequired(this.userId, 'Vendor user ID');
   }
 
+  editDetails(
+    input: Partial<Pick<VendorProfile, 'phone' | 'phoneCountryCode' | 'metadata'>>
+  ): VendorProfileModel {
+    return this.withUpdates({
+      phone: input.phone ?? this.phone,
+      phoneCountryCode: input.phoneCountryCode ?? this.phoneCountryCode,
+      metadata: input.metadata ? { ...this.metadata, ...input.metadata } : this.metadata,
+    });
+  }
   private withUpdates(updates: Partial<VendorProfile>): VendorProfileModel {
     return new VendorProfileModel({ ...this.props, ...updates, updatedAt: new Date() });
   }

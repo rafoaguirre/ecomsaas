@@ -176,9 +176,10 @@ test('recorded earlier payment and JSON-notification migrations upgrade through 
     assert.equal(await applyPending(db, '20261212000001_payment_mismatch_review.sql'), true);
     assert.equal(await applyPending(db, '20261212000002_inventory_reservations.sql'), true);
     assert.equal(await applyPending(db, '20261212000004_backend_readiness.sql'), true);
+    assert.equal(await applyPending(db, '20261213000001_commerce_integrity.sql'), true);
     await db.exec('set role service_role');
     assert.equal(
-      (await db.query('select public.backend_ready_20261212() as ready')).rows[0].ready,
+      (await db.query('select public.backend_ready_20261213() as ready')).rows[0].ready,
       true
     );
     assert.ok((await candidates()).includes(ids.failed));

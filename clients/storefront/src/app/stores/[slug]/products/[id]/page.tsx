@@ -61,7 +61,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
       {/* Breadcrumb */}
       <div className="border-b border-border bg-white">
         <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6">
-          <nav className="flex items-center gap-2 text-sm text-muted">
+          <nav className="flex flex-wrap items-center gap-2 text-sm text-muted">
             <Link href="/" className="hover:text-foreground">
               Marketplace
             </Link>
@@ -77,7 +77,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
 
       {/* Product detail */}
       <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
-        <div className="grid gap-10 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-2">
           {/* Image */}
           <div className="relative flex items-center justify-center rounded-[--radius-lg] border border-border bg-neutral-50 min-h-[300px]">
             {mainImage ? (
@@ -109,7 +109,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
 
           {/* Info */}
           <div>
-            <div className="flex items-start justify-between gap-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
               <h1 className="font-display text-2xl font-bold text-foreground sm:text-3xl">
                 {product.name}
               </h1>

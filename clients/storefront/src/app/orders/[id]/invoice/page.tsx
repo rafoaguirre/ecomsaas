@@ -1,7 +1,13 @@
 import Link from 'next/link';
-import { redirect, notFound } from 'next/navigation';
-import { createClient } from '@/lib/supabase/server';
-import { formatMoney, formatDate, formatAddress } from '@/lib/order-utils';
+
+import { customerOrder } from '@/lib/order-query';
+import {
+  paymentLabel,
+  invoiceMessage,
+  formatMoney,
+  formatDate,
+  formatAddress,
+} from '@/lib/order-utils';
 import { PrintButton } from '@/components/print-button';
 
 interface PageProps {
@@ -10,29 +16,8 @@ interface PageProps {
 
 export default async function InvoicePage({ params }: PageProps) {
   const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) redirect('/login');
-
-  const { data: order } = await supabase
-    .from('orders')
-    .select('*, order_items(*), stores(name, email, address)')
-    .eq('id', id)
-    .eq('user_id', user.id)
-    .single();
-
-  if (!order) notFound();
-
-  const storeRaw = order.stores as unknown as
-    | { name: string; email: string | null; address: Record<string, string> }
-    | { name: string; email: string | null; address: Record<string, string> }[];
-  const store = Array.isArray(storeRaw)
-    ? (storeRaw[0] ?? { name: 'Unknown', email: null, address: {} })
-    : (storeRaw ?? { name: 'Unknown', email: null, address: {} });
-
+  const { order, store, user } = await customerOrder(id);
+  const payment = (order.payment ?? {}) as { method?: string; status?: string };
   const items = (order.order_items ?? []) as Array<{
     id: string;
     product_name: string;
@@ -59,9 +44,9 @@ export default async function InvoicePage({ params }: PageProps) {
   const shipAddress = formatAddress(fulfillment.address);
 
   return (
-    <section className="mx-auto max-w-3xl px-4 py-10 sm:px-6 print:max-w-none print:px-0 print:py-0">
+    <section className="mx-auto max-w-3xl [overflow-wrap:anywhere] px-4 py-10 sm:px-6 print:max-w-none print:px-0 print:py-0">
       {/* Actions — hidden on print */}
-      <div className="mb-6 flex items-center justify-between print:hidden">
+      <div className="mb-6 flex flex-wrap gap-3 items-center justify-between print:hidden">
         <Link
           href={`/orders/${id}`}
           className="inline-flex items-center text-sm text-muted hover:text-foreground"
@@ -81,12 +66,15 @@ export default async function InvoicePage({ params }: PageProps) {
       </div>
 
       {/* Invoice document */}
-      <div className="rounded-lg border border-neutral-200 bg-white p-8 print:rounded-none print:border-0 print:p-0">
+      <div className="rounded-lg border border-neutral-200 bg-white p-3 sm:p-8 print:rounded-none print:border-0 print:p-0">
         {/* Header */}
-        <div className="flex items-start justify-between">
+        <div className="flex flex-wrap gap-2 items-start justify-between">
           <div>
             <h1 className="text-2xl font-bold text-foreground">INVOICE</h1>
             <p className="mt-1 text-sm text-muted">#{order.reference_id}</p>
+            <p className="mt-2 text-sm font-semibold">
+              {paymentLabel(payment.status, payment.method)}
+            </p>
           </div>
           <div className="text-right text-sm">
             <p className="font-semibold text-foreground">{store.name}</p>
@@ -98,7 +86,7 @@ export default async function InvoicePage({ params }: PageProps) {
         <hr className="my-6 border-neutral-200" />
 
         {/* Bill To / Ship To / Date */}
-        <div className="grid grid-cols-3 gap-6 text-sm">
+        <div className="grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-6 text-sm">
           <div>
             <p className="font-semibold text-muted">Bill To</p>
             <p className="mt-1 text-foreground">{user.email}</p>
@@ -146,7 +134,7 @@ export default async function InvoicePage({ params }: PageProps) {
 
         {/* Totals */}
         <div className="mt-6 flex justify-end">
-          <dl className="w-64 space-y-1 text-sm">
+          <dl className="w-64 max-w-full space-y-1 text-sm">
             <div className="flex justify-between">
               <dt className="text-muted">Subtotal</dt>
               <dd>{formatMoney(order.subtotal_amount, order.subtotal_currency)}</dd>
@@ -180,7 +168,7 @@ export default async function InvoicePage({ params }: PageProps) {
         </div>
 
         {/* Footer */}
-        <p className="mt-10 text-center text-xs text-muted">Thank you for your purchase!</p>
+        <p className="mt-10 text-center text-xs text-muted">{invoiceMessage(payment.status)}</p>
       </div>
     </section>
   );

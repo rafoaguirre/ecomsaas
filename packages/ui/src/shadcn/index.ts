@@ -1,7 +1,7 @@
 export { cn } from './lib/utils';
 export { ShadcnBadge } from './ui/badge';
 export type { ShadcnBadgeProps } from './ui/badge';
-export { ShadcnButton } from './ui/button';
+export { ShadcnButton, buttonVariants } from './ui/button';
 export type { ShadcnButtonProps } from './ui/button';
 export { ShadcnInput } from './ui/input';
 export type { ShadcnInputProps } from './ui/input';

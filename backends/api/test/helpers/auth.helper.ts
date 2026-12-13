@@ -1,7 +1,7 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import type { AuthUser } from '../../src/auth/types/auth-user';
 
-const TEST_JWT_SECRET = 'test-jwt-secret-at-least-32-chars-long';
+export const TEST_JWT_SECRET = randomBytes(32).toString('hex');
 
 function base64url(input: string | Buffer): string {
   const buf = typeof input === 'string' ? Buffer.from(input, 'utf8') : input;
@@ -18,6 +18,9 @@ function signTestJwt(payload: Record<string, unknown>): string {
   const body = base64url(
     JSON.stringify({
       iat: now,
+      iss: 'http://localhost:54321/auth/v1',
+      aud: 'authenticated',
+      role: 'authenticated',
       exp: now + 3600,
       ...payload,
     })

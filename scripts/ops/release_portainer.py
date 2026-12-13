@@ -221,6 +221,10 @@ class Portainer:
                 'Cannot preserve duplicate, missing or masked variables.')
         required = re.findall(r'\$\{([A-Z_0-9]+):\?', body)
         require(all(env.get(k, '').strip() for k in required), 'Required stack variables unavailable.')
+        mode = env.get('SUPABASE_JWT_MODE') or 'jwks'
+        require(mode in ('jwks', 'hs256'), 'Unknown Supabase JWT mode.')
+        if mode == 'hs256':
+            require(env.get('SUPABASE_JWT_SECRET', '').strip(), 'Legacy Supabase JWT secret required.')
         require(env['REGISTRY'] == registry and re.fullmatch(RELEASE, env[TAG]) and
                 all(re.fullmatch(DIGEST, env[s.upper() + '_DIGEST']) for s in SERVICES),
                 'Check registry, tag and image digests in Portainer.')

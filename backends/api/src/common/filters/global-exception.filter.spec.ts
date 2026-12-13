@@ -1,3 +1,5 @@
+import { ZodValidationPipe } from '../pipes/zod-validation.pipe';
+import { CreateStoreRequestSchema } from '@ecomsaas/validation/schemas';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { HttpException, HttpStatus, Logger } from '@nestjs/common';
 import {
@@ -122,5 +124,30 @@ describe('GlobalExceptionFilter', () => {
     const body = json.mock.calls[0]![0];
     expect(body.code).toBeUndefined();
     expect(body.details).toBeUndefined();
+  });
+
+  it('sends only typed field errors, without the input or arbitrary exception details', () => {
+    const { host, json } = createMockHost();
+    try {
+      new ZodValidationPipe(CreateStoreRequestSchema).transform({
+        address: { street: '' },
+        storeType: 'PRIVATE_INPUT',
+      });
+    } catch (error) {
+      filter.catch(error, host);
+    }
+    expect(json.mock.calls[0]?.[0]).toMatchObject({
+      statusCode: 400,
+      message: 'Check the highlighted fields.',
+      details: { fieldErrors: { 'address.street': expect.any(String) } },
+    });
+    expect(JSON.stringify(json.mock.calls)).not.toContain('PRIVATE_INPUT');
+    filter.catch(
+      new HttpException({ message: 'Rejected', details: { fieldErrors: { name: 'raw' } } }, 400),
+      host
+    );
+    expect(json.mock.calls[1]?.[0].details).toBeUndefined();
+    filter.catch(new ValidationError('Store slug is already in use', { field: 'slug' }), host);
+    expect(json.mock.calls[2]?.[0].details).toEqual({ field: 'slug' });
   });
 });

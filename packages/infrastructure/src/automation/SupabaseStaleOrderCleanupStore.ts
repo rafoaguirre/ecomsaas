@@ -39,15 +39,12 @@ export class SupabaseStaleOrderCleanupStore implements StaleOrderCleanupStore {
     return data === true;
   }
 
-  async cancelOrder(
-    order: OrderModel,
-    expectedOrder: OrderModel
-  ): Promise<StaleOrderCancellationOutcome> {
+  async cancelOrder(order: OrderModel): Promise<StaleOrderCancellationOutcome> {
     const { data, error } = await this.supabase.rpc('cancel_stale_order_safely_v2', {
       p_order_id: order.id,
-      p_expected_status: expectedOrder.status,
-      p_expected_payment_status: expectedOrder.payment.status,
-      p_expected_provider_payment_id: expectedOrder.payment.providerPaymentId ?? null,
+      p_expected_status: order.status,
+      p_expected_payment_status: order.payment.status,
+      p_expected_provider_payment_id: order.payment.providerPaymentId ?? null,
     });
 
     if (error) {

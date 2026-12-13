@@ -18,6 +18,7 @@ Use `docs/AGENT_GUIDE.md` as the primary instruction source for this repository.
 - Follow the December 2026 milestones in [the implementation plan](../docs/IMPLEMENTATION_PLAN.md). Prioritize release proof, durable resumable checkout, operational visibility and measured performance, then a polished commerce demo and bounded read-only copilot.
 - Keep Supabase authentication, the modular API and worker, and the existing deployment profiles. Scope architecture improvements to an active feature or a demonstrated operational need.
 - The [five-service Portainer release](../docs/PORTAINER_DEPLOYMENT.md) is operator-initiated. Keep builds free of server credentials and the deployment endpoint outside CI. Preserve the separate three-service backend stack.
+- Use the [shared commerce role policy](../packages/domain/src/commerce-roles.ts) and the same [payment approval checks](../clients/storefront/src/lib/payment-approval.ts) for new and resumed checkout. Keep receipt checks read-only on the server and retain unresolved attempts.
 - Actual image startup and PostgreSQL upgrade/rollback regressions exist. Live cloud deployment, browser journey, recovery rehearsal, and capacity evidence remain separate verification work.
 - Treat phase numbers as backlog organization. The historical week schedule and June alignment audit do not define current delivery dates or open findings.
 
@@ -32,7 +33,8 @@ Use `docs/AGENT_GUIDE.md` as the primary instruction source for this repository.
   - `pnpm type-check`
   - `pnpm test`
   - `pnpm lint`
+- Run `node --test scripts/ops/tests/architecture.test.mjs` to check workspace direction, public exports and cycles.
 - Keep docs in sync when implementation status changes.
-- Deployment changes also require the offline Terraform/delivery regression checks and PostgreSQL recovery tests under `infra/tests`, `scripts/ops/tests`, and `test/db`. Apply migrations through `20261212000004` before the matching backend images. Preserve the schema startup check and opt-in demo deployment. Keep production credential files excluded from Git and Docker contexts.
+- Deployment changes also require the offline Terraform/delivery regression checks and PostgreSQL recovery tests under `infra/tests`, `scripts/ops/tests`, and `test/db`. Apply migrations through `20261213000001` before the matching backend images. Preserve the schema startup check and opt-in demo deployment. Keep production credential files excluded from Git and Docker contexts.
 - Container regression checks start the default image command. Preserve both notification RPC contracts across upgrades. Follow the documented consumer-drain and rollback procedure when changing schema or queue ownership.
 - Recovery upgrades require forward migrations for previously recorded versions and tests using those earlier definitions. Rollout checks must verify serving traffic and digest after deployment, including a service pinned by rollback.

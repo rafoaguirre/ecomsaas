@@ -29,6 +29,15 @@ type PaymentRow = {
 export class SupabasePaymentRepository implements PaymentRepository {
   constructor(@Inject(SUPABASE_CLIENT) private readonly supabase: SupabaseClient) {}
 
+  async attachIntent(orderId: string, userId: string, provider: string, intent: string) {
+    const { error } = await this.supabase.rpc('attach_checkout_intent', {
+      p_order_id: orderId,
+      p_user_id: userId,
+      p_provider: provider,
+      p_intent: intent,
+    });
+    if (error) throw new Error('Could not attach checkout intent', { cause: error });
+  }
   async record(payment: Payment): Promise<Result<Payment, Error>> {
     const { error } = await this.supabase
       .from('payments')

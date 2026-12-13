@@ -31,7 +31,11 @@ export function createApiClient({ baseUrl, getAuthHeaders }: ApiClientOptions): 
 
     if (!res.ok) {
       const body = await res.json().catch(() => ({ message: res.statusText }));
-      throw new ApiError(res.status, body.message ?? res.statusText);
+      throw new ApiError(
+        res.status,
+        typeof body?.message === 'string' && body.message ? body.message : res.statusText,
+        body?.details
+      );
     }
 
     if (res.status === 204) return undefined as T;

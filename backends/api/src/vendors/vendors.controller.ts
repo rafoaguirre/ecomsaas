@@ -21,6 +21,7 @@ import {
   UpdateVendorProfileRequestSchema,
 } from '@ecomsaas/validation/schemas';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { vendorRoles } from '@ecomsaas/domain';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { SupabaseAuthGuard } from '../auth/guards/supabase-auth.guard';
@@ -34,9 +35,11 @@ export class VendorsController {
   constructor(private readonly vendorsService: VendorsService) {}
 
   @Post()
-  @UseGuards(SupabaseAuthGuard)
+  @UseGuards(SupabaseAuthGuard, RolesGuard)
+  @Roles(...vendorRoles)
+  @ApiForbiddenResponse({ description: 'Vendor account required' })
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Create a vendor profile (become a vendor)' })
+  @ApiOperation({ summary: 'Create a profile for the signed-in vendor' })
   @ApiCreatedResponse({ description: 'Vendor profile created' })
   @ApiBadRequestResponse({ description: 'Validation failed' })
   @ApiConflictResponse({ description: 'User already has a vendor profile' })
@@ -65,7 +68,7 @@ export class VendorsController {
 
   @Get(':id')
   @UseGuards(SupabaseAuthGuard, RolesGuard)
-  @Roles('Vendor', 'Admin')
+  @Roles(...vendorRoles)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get vendor profile by ID' })
   @ApiOkResponse({ description: 'Vendor profile returned' })
@@ -81,7 +84,7 @@ export class VendorsController {
 
   @Put(':id')
   @UseGuards(SupabaseAuthGuard, RolesGuard)
-  @Roles('Vendor', 'Admin')
+  @Roles(...vendorRoles)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Update a vendor profile' })
   @ApiOkResponse({ description: 'Vendor profile updated' })

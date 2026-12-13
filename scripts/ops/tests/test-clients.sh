@@ -27,6 +27,7 @@ docker() {
         [[ "$*" == *"--build-arg NEXT_PUBLIC_VENDOR_URL --build-arg NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY "* &&
            "$*" == *"CLIENT_PORT=3001 "* && "$*" == *"storefront:fixture-pair ." ]] || exit 24
       else
+        [[ "$NEXT_PUBLIC_STOREFRONT_URL" == "$STOREFRONT_URL" && "$*" == *"--build-arg NEXT_PUBLIC_STOREFRONT_URL "* ]] || exit 31
         [[ "$NEXT_PUBLIC_SITE_URL" == "$VENDOR_URL" && "$*" != *STRIPE* && "$*" != *NEXT_PUBLIC_VENDOR_URL* &&
            "$*" == *"CLIENT=vendor --build-arg CLIENT_PORT=3002 "* && "$*" == *"vendor:fixture-pair ." ]] || exit 25
       fi
@@ -41,7 +42,7 @@ docker() {
         global.fetch = async url => {
           const path = new URL(url).pathname;
           if (path.startsWith("/auth/")) {
-            return Response.redirect(fixtureSite + "/login", 307);
+            return Response.redirect(fixtureSite + "/email-error?flow=" + (path === "/auth/confirm" ? "recovery" : "signup"), 303);
           }
           if (path === "/login") {
             return new Response(title + "<input name=\"email\"><script src=\"/_next/static/main.js\"></script>");

@@ -8,106 +8,21 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000';
 
 // ── Response types ──────────────────────────────────────────────
 
-export interface StoreListItem {
-  id: string;
-  name: string;
-  description?: string;
-  slug: string;
-  storeType: string;
-  isActive: boolean;
-  vendorName: string;
-}
-
-export interface StoreListResponse {
-  stores: StoreListItem[];
-  totalCount: number;
-  hasMore: boolean;
-}
-
-export interface PublicStoreResponse {
-  id: string;
-  name: string;
-  description?: string;
-  address?: {
-    street: string;
-    street2?: string;
-    city: string;
-    province: string;
-    country: string;
-    postalCode: string;
-  };
-  slug: string;
-  storeType: string;
-  isActive: boolean;
-  operatingHours?: {
-    dayOfWeek: number;
-    openTime: string;
-    closeTime: string;
-    isClosed: boolean;
-  }[];
-  vendorName: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ProductPrice {
-  amount: string;
-  currency: string;
-}
-
-export interface ProductImage {
-  src: string;
-  name?: string;
-  alt?: string;
-  directory: string;
-  type: string;
-  main: boolean;
-}
-
-export interface ProductListItem {
-  id: string;
-  name: string;
-  slug: string;
-  price: ProductPrice;
-  mainImage?: string;
-  availability: string;
-}
-
-export interface ProductSearchResponse {
-  products: ProductListItem[];
-  totalCount: number;
-  hasMore: boolean;
-}
-
-export interface ProductResponse {
-  id: string;
-  storeId: string;
-  name: string;
-  slug: string;
-  description?: string;
-  price: ProductPrice;
-  compareAtPrice?: ProductPrice;
-  images: ProductImage[];
-  categoryId?: string;
-  supplierId?: string;
-  availability: string;
-  inventory?: {
-    quantity: number;
-    trackQuantity: boolean;
-    lowStockThreshold?: number;
-  };
-  tags: string[];
-  metadata: Record<string, unknown>;
-  isLowStock?: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ProductListResponse {
-  products: ProductResponse[];
-  totalCount: number;
-}
-
+import type {
+  StoreListResponse,
+  PublicStoreResponse,
+  ProductResponse,
+  ProductListResponse,
+  ProductSearchResponse,
+} from '@ecomsaas/contracts';
+export type {
+  StoreSummary as StoreListItem,
+  StoreListResponse,
+  PublicStoreResponse,
+  ProductResponse,
+  ProductListResponse,
+  ProductSearchResponse,
+} from '@ecomsaas/contracts';
 // ── Fetcher ─────────────────────────────────────────────────────
 
 async function fetchApi<T>(path: string, opts?: RequestInit): Promise<T> {

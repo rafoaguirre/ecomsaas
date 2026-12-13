@@ -1,3 +1,4 @@
+import type { MoneyDTO } from '../MoneyDTO';
 import type { ProductAvailability } from '@ecomsaas/domain/enums';
 import type { ImageUpload } from '@ecomsaas/domain/value-objects';
 
@@ -8,14 +9,8 @@ export interface CreateProductRequest {
   storeId: string;
   name: string;
   description?: string;
-  price: {
-    amount: number;
-    currency: string;
-  };
-  compareAtPrice?: {
-    amount: number;
-    currency: string;
-  };
+  price: MoneyDTO;
+  compareAtPrice?: MoneyDTO;
   images?: ImageUpload[];
   categoryId?: string;
   supplierId?: string;
@@ -28,10 +23,7 @@ export interface CreateProductRequest {
   variants?: Array<{
     name: string;
     sku?: string;
-    price?: {
-      amount: number;
-      currency: string;
-    };
+    price?: MoneyDTO;
     attributes: Record<string, string>;
   }>;
   tags?: string[];

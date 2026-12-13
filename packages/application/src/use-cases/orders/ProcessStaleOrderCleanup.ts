@@ -66,7 +66,7 @@ export class ProcessStaleOrderCleanup {
 
           const providerPaymentId = order.payment.providerPaymentId;
           if (providerPaymentId) {
-            if (order.payment.provider !== 'stripe' || !this.paymentGateway) {
+            if (!this.paymentGateway || order.payment.provider !== this.paymentGateway.provider) {
               ordersSkipped += 1;
               continue;
             }
@@ -106,9 +106,7 @@ export class ProcessStaleOrderCleanup {
             continue;
           }
 
-          const cancelledOrder = order.cancel().updatePayment({ status: PaymentStatus.Cancelled });
-          const outcome = await this.orderStore.cancelOrder(cancelledOrder, order);
-
+          const outcome = await this.orderStore.cancelOrder(order);
           if (outcome.status === 'conflict') {
             ordersSkipped += 1;
             continue;

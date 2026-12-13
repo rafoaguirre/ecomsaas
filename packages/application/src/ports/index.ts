@@ -3,6 +3,7 @@ export type { ProductRepository } from './ProductRepository';
 export type { OrderRepository } from './OrderRepository';
 export type { OrderPlacementStore } from './OrderPlacementStore';
 export type { PaymentRepository } from './PaymentRepository';
+export type { CustomerNameReader } from './CustomerNameReader';
 export type { UserRepository } from './UserRepository';
 export type { VendorProfileRepository } from './VendorProfileRepository';
 export type { IdGenerator } from './IdGenerator';
@@ -10,7 +11,6 @@ export type {
   PaymentGateway,
   CreatePaymentIntentInput,
   PaymentIntentResult,
-  WebhookEvent,
   PaymentEvent,
 } from './PaymentGateway';
 export type { WebhookEventLog } from './WebhookEventLog';
@@ -45,3 +45,7 @@ export type {
   StaleOrderCleanupStore,
 } from './StaleOrderCleanupStore';
 export { STALE_ORDER_BATCH_SIZE } from './StaleOrderCleanupStore';
+
+export type { UploadSigner } from './UploadSigner';
+
+export * from './automation';

@@ -24,7 +24,7 @@ export class CreateStore {
     private readonly idGenerator: IdGenerator
   ) {}
 
-  async execute(input: CreateStoreInput): Promise<Result<StoreModel, ValidationError>> {
+  async execute(input: CreateStoreInput): Promise<Result<StoreModel, Error>> {
     const slugTaken = await this.storeRepository.slugExists(input.slug);
 
     if (slugTaken) {
@@ -44,7 +44,7 @@ export class CreateStore {
     const saveResult = await this.storeRepository.save(store);
 
     if (saveResult.isErr()) {
-      return err(new ValidationError(saveResult.error.message));
+      return err(saveResult.error);
     }
 
     return ok(saveResult.value);

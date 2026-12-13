@@ -1019,3 +1019,102 @@ test('only a verified webhook may recover an unattached checkout receipt', async
   await reconcile(payment(), 'REVIEW_REQUIRED');
   assert.equal((await state()).order.payment.status, 'PAID');
 });
+
+test('commerce guards, atomic provider link and durable event relay', async () => {
+  await db.exec(`alter table auth.users add column email text default 'customer@example.com';`);
+  await db.exec(migration('20261213000001_commerce_integrity.sql'));
+  const payload = await placementPayload();
+  payload.order.metadata = { paymentSetup: 'started' };
+  await db.exec('update public.stores set is_active=false');
+  await assert.rejects(place(payload), /Store is no longer active/);
+  assert.equal((await state()).quantity,8);
+  await db.exec('update public.stores set is_active=true');
+  await db.exec('update public.products set is_active=false');
+  await assert.rejects(place(payload), /Catalog changed/);
+  await db.exec('update public.products set is_active=true');
+  for (const change of [
+    { variant_id: randomUUID() },
+    { unit_price_amount: 99 },
+    { unit_price_currency: 'CAD' },
+  ]) {
+    await assert.rejects(
+      place({ ...payload, items: [{ ...payload.items[0], ...change }] }),
+      /Catalog changed/
+    );
+  }
+  assert.equal((await state()).quantity, 8);
+  assert.equal((await db.query('select * from public.order_email_outbox')).rows.length, 0);
+  const placed = await place(payload);
+  await assert.rejects(
+    place({ ...payload, order: { ...payload.order, user_id: ids.vendor } }),
+    /identity conflict/
+  );
+  await assert.rejects(
+    asRole('authenticated', () =>
+      db.query("update public.orders set status='CONFIRMED' where id=$1", [placed.id])
+    ),
+    /permission denied/
+  );
+  assert.equal((await place(payload)).id, placed.id);
+  assert.equal((await state()).quantity, 6);
+  const link = (intent) =>
+    asRole('service_role', () =>
+      db.query("select public.attach_checkout_intent($1,$2,'stripe',$3)", [
+        placed.id,
+        ids.buyer,
+        intent,
+      ])
+    );
+  await link('example');
+  await link('example');
+  await assert.rejects(
+    db.query(`update public.orders set payment=payment||'{"status":"PAID"}',status='CONFIRMED' where id=$1`,[placed.id]),
+    /Payment-aware/);
+  await assert.rejects(link('different'), /Conflicting/);
+  assert.equal((await state()).count, 1);
+  for (const status of ['CONFIRMED', 'CANCELLED', 'REFUNDED'])
+    await assert.rejects(
+      db.query('update public.orders set status=$1 where id=$2', [status, placed.id]),
+      /Payment-aware/
+    );
+  const claim = () =>
+    asRole('service_role', () => db.query('select * from public.claim_order_emails()'));
+  assert.equal((await claim()).rows.length, 1);
+  assert.equal((await claim()).rows.length, 0);
+  await db.exec('update public.order_email_outbox set next_delivery=now()');
+  assert.equal((await claim()).rows.length, 1);
+
+  await reconcile();
+  const revenue = async () =>
+    asRole('authenticated', () =>
+      db.query('select * from public.vendor_paid_totals($1)', [ids.store])
+    );
+  assert.equal((await revenue()).rows.length, 0);
+  await db.exec(
+    `create or replace function auth.uid() returns uuid language sql stable as $$ select '${ids.vendor}'::uuid $$;`
+  );
+  assert.deepEqual((await revenue()).rows, [{ currency: 'USD', amount: '2000' }]);
+  await db.query("update public.orders set status='PROCESSING' where id=$1",[ids.order]);
+  const legacy=randomUUID();
+  await db.query(`insert into public.orders (id, store_id, user_id, reference_id, status, subtotal_amount, subtotal_currency, total_amount, total_currency, payment)
+     select $1,store_id,user_id,'LEGACY','PARTIALLY_REFUNDED',subtotal_amount,subtotal_currency,total_amount,total_currency,payment from public.orders where id=$2`,[legacy,ids.order]);
+  await assert.rejects(db.query("update public.orders set status='COMPLETED' where id=$1",[legacy]), /Payment-aware/);
+  assert.deepEqual((await revenue()).rows, [{ currency: 'USD', amount: '2000' }]);
+  await assert.rejects(
+    asRole('authenticated', () => db.query('select * from public.claim_order_emails()')),
+    /permission denied/
+  );
+  const released = await db.query(
+    "select public.cancel_stale_order_safely_v2($1,'PLACED','PENDING','example') as units",
+    [placed.id]
+  );
+  assert.equal(Number(released.rows[0].units), 2);
+  assert.equal((await state()).quantity, 8);
+  await assert.rejects(
+    db.query("select public.cancel_stale_order_safely_v2($1,'PLACED','PENDING','example')", [
+      placed.id,
+    ]),
+    /conflict/
+  );
+  assert.equal((await state()).quantity, 8);
+});

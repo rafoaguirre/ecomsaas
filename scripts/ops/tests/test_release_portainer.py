@@ -139,6 +139,18 @@ class ReleaseTests(unittest.TestCase):
                 r.main()
         self.assertFalse(self.fake.puts)
 
+    def test_verification_mode(self):
+        for mode in ('unsupported', 'hs256'):
+            self.fake.env = {**SAVED, 'SUPABASE_JWT_MODE': mode}
+            del self.fake.env['SUPABASE_JWT_SECRET']
+            with self.assertRaises(r.Stop):
+                r.main()
+        self.assertFalse(self.fake.puts)
+        self.fake.env['SUPABASE_JWT_MODE'] = 'jwks'
+        with patch.object(r, 'publish', return_value=self.rec):
+            r.main()
+        self.assertEqual(len(self.fake.puts), 1)
+
     def test_test_mode_and_unmasked_env_required(self):
         for key, bad in [('REDIS_PASSWORD', '****'), ('STRIPE_SECRET_KEY', 'sk_live_fixture'),
                          ('REGISTRY', 'other.test'), ('CORS_ORIGIN', SAVED['CORS_ORIGIN'] + '/'),

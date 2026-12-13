@@ -49,6 +49,30 @@ describe('Vendors (e2e)', () => {
     resetFactories();
   });
 
+  it.each([
+    ['/api/v1/onboarding/store', 'Customer'],
+    ['/api/v1/onboarding/store', 'Buyer'],
+    ['/api/v1/vendors', 'Customer'],
+    ['/api/v1/vendors', 'Buyer'],
+    ['/api/v1/stores/00000000-0000-4000-a000-000000000002/checkout', 'Vendor'],
+  ])('denies %s to %s before validation or persistence', async (path, role) => {
+    testApp.supabaseClient.from.mockClear();
+    await request(testApp.app.getHttpServer())
+      .post(path)
+      .set('Authorization', authHeader('wrong-account', { role }))
+      .send({})
+      .expect(403);
+    expect(testApp.supabaseClient.from).not.toHaveBeenCalled();
+  });
+
+  it.each(['Vendor', 'Admin'])('admits %s to onboarding validation', async (role) => {
+    await request(testApp.app.getHttpServer())
+      .post('/api/v1/onboarding/store')
+      .set('Authorization', authHeader(USER_ID, { role }))
+      .send({})
+      .expect(400);
+  });
+
   // ── POST /api/v1/vendors ──────────────────────────────────────────
 
   describe('POST /api/v1/vendors', () => {

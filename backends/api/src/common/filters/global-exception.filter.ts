@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
+import { FieldValidationException } from '../pipes/zod-validation.pipe';
 import { DomainError } from '@ecomsaas/domain';
 import type { Request, Response } from 'express';
 
@@ -55,6 +56,8 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
+      if (exception instanceof FieldValidationException)
+        details = { fieldErrors: exception.fieldErrors };
       const exceptionResponse = exception.getResponse();
       message =
         typeof exceptionResponse === 'string'

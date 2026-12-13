@@ -1,16 +1,23 @@
+import { OrderRecovery } from './order-recovery';
+import { CartBoundary } from '@/lib/cart-provider';
 import Link from 'next/link';
-import { redirect, notFound } from 'next/navigation';
+
 import {
   ShadcnBadge,
-  ShadcnButton,
   ShadcnCard,
   ShadcnCardContent,
   ShadcnCardHeader,
   ShadcnCardTitle,
   ShadcnSeparator,
 } from '@ecomsaas/ui/shadcn';
-import { createClient } from '@/lib/supabase/server';
-import { ORDER_STATUS_CONFIG, formatMoney, formatDateTime, formatAddress } from '@/lib/order-utils';
+import { customerOrder } from '@/lib/order-query';
+import {
+  paymentLabel,
+  ORDER_STATUS_CONFIG,
+  formatMoney,
+  formatDateTime,
+  formatAddress,
+} from '@/lib/order-utils';
 import { OrderTimeline } from './order-timeline';
 
 interface PageProps {
@@ -19,29 +26,7 @@ interface PageProps {
 
 export default async function CustomerOrderDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) redirect('/login');
-
-  const { data: order } = await supabase
-    .from('orders')
-    .select('*, order_items(*), stores(name, email, address)')
-    .eq('id', id)
-    .eq('user_id', user.id)
-    .single();
-
-  if (!order) notFound();
-
-  const storeRaw = order.stores as unknown as
-    | { name: string; email: string | null; address: Record<string, string> }
-    | { name: string; email: string | null; address: Record<string, string> }[];
-  const store = Array.isArray(storeRaw)
-    ? (storeRaw[0] ?? { name: 'Unknown', email: null, address: {} })
-    : (storeRaw ?? { name: 'Unknown', email: null, address: {} });
-
+  const { order, store } = await customerOrder(id);
   const items = (order.order_items ?? []) as Array<{
     id: string;
     product_name: string;
@@ -66,6 +51,7 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
     };
   };
 
+  const payment = (order.payment ?? {}) as { method?: string; status?: string };
   const cfg = ORDER_STATUS_CONFIG[order.status];
 
   return (
@@ -87,20 +73,39 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
           </svg>
           Back to Orders
         </Link>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 [overflow-wrap:anywhere]">
           <h1 className="font-display text-2xl font-bold text-foreground">
             Order {order.reference_id}
           </h1>
           <ShadcnBadge variant={cfg?.variant ?? 'secondary'}>
             {cfg?.label ?? order.status}
           </ShadcnBadge>
+          <span className="text-sm font-medium text-foreground">
+            {paymentLabel(payment.status, payment.method)}
+          </span>
         </div>
         <p className="mt-1 text-sm text-muted">
           Placed on {formatDateTime(order.created_at)} &middot; {store.name}
         </p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      {payment.method === 'STRIPE' &&
+        (payment.status === 'PAID' ||
+          (payment.status === 'PENDING' && order.status === 'PLACED') ||
+          (payment.status === 'CANCELLED' && order.status === 'CANCELLED')) && (
+          <CartBoundary>
+            <OrderRecovery
+              key={order.id}
+              id={order.id}
+              referenceId={order.reference_id}
+              storeId={order.store_id}
+              storeName={store.name}
+              cancelled={payment.status === 'CANCELLED'}
+              paid={payment.status === 'PAID'}
+            />
+          </CartBoundary>
+        )}
+      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-3 [&>*]:min-w-0 [overflow-wrap:anywhere]">
         {/* Main content — 2 cols */}
         <div className="space-y-6 lg:col-span-2">
           {/* Order Items */}
@@ -109,30 +114,30 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
               <ShadcnCardTitle className="text-base">Items ({items.length})</ShadcnCardTitle>
             </ShadcnCardHeader>
             <ShadcnCardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+              <div className="overflow-x-auto" role="region" aria-label="Order items" tabIndex={0}>
+                <table className="w-full min-w-72 text-sm">
                   <thead>
                     <tr className="border-b border-neutral-200 text-left text-muted">
-                      <th className="px-6 py-3 font-medium">Product</th>
-                      <th className="px-6 py-3 font-medium text-right">Qty</th>
-                      <th className="px-6 py-3 font-medium text-right">Unit Price</th>
-                      <th className="px-6 py-3 font-medium text-right">Total</th>
+                      <th className="px-2 sm:px-6 py-3 font-medium">Product</th>
+                      <th className="px-2 sm:px-6 py-3 font-medium text-right">Qty</th>
+                      <th className="px-2 sm:px-6 py-3 font-medium text-right">Unit Price</th>
+                      <th className="px-2 sm:px-6 py-3 font-medium text-right">Total</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-100">
                     {items.map((item) => (
                       <tr key={item.id}>
-                        <td className="px-6 py-4">
+                        <td className="px-2 sm:px-6 py-4">
                           <p className="font-medium text-foreground">{item.product_name}</p>
                           {item.variant_name && (
                             <p className="text-xs text-muted">{item.variant_name}</p>
                           )}
                         </td>
-                        <td className="px-6 py-4 text-right">{item.quantity}</td>
-                        <td className="px-6 py-4 text-right">
+                        <td className="px-2 sm:px-6 py-4 text-right">{item.quantity}</td>
+                        <td className="px-2 sm:px-6 py-4 text-right">
                           {formatMoney(item.unit_price_amount, item.unit_price_currency)}
                         </td>
-                        <td className="px-6 py-4 text-right font-medium text-foreground">
+                        <td className="px-2 sm:px-6 py-4 text-right font-medium text-foreground">
                           {formatMoney(item.total_amount, item.total_currency)}
                         </td>
                       </tr>
@@ -269,23 +274,11 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
           {/* Actions */}
           <ShadcnCard>
             <ShadcnCardContent className="p-5">
-              <Link href={`/orders/${order.id}/invoice`}>
-                <ShadcnButton variant="secondary" className="w-full">
-                  <svg
-                    className="mr-2 h-4 w-4"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    strokeWidth="1.5"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m.75 12l3 3m0 0l3-3m-3 3v-6m-1.5-9H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"
-                    />
-                  </svg>
-                  Download Invoice
-                </ShadcnButton>
+              <Link
+                href={`/orders/${order.id}/invoice`}
+                className="block rounded-md border border-border px-3 py-2 text-center text-sm font-medium hover:bg-neutral-50"
+              >
+                View printable invoice
               </Link>
             </ShadcnCardContent>
           </ShadcnCard>

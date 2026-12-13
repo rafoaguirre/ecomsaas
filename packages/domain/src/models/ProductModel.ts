@@ -31,6 +31,9 @@ export interface CreateProductInput {
 }
 
 const DEFAULT_LOW_STOCK_THRESHOLD = 5;
+export function stockLevel(quantity: number, threshold: number): 'empty' | 'low' | 'normal' {
+  return quantity === 0 ? 'empty' : quantity <= threshold ? 'low' : 'normal';
+}
 
 /**
  * Rich domain model for Product aggregate root.
@@ -161,7 +164,7 @@ export class ProductModel extends AggregateRoot<Product> implements Product {
       return false;
     }
     const threshold = this.inventory.lowStockThreshold ?? DEFAULT_LOW_STOCK_THRESHOLD;
-    return this.inventory.quantity > 0 && this.inventory.quantity <= threshold;
+    return stockLevel(this.inventory.quantity, threshold) === 'low';
   }
 
   /**
@@ -196,6 +199,38 @@ export class ProductModel extends AggregateRoot<Product> implements Product {
   // Immutable updates (withUpdates handles timestamp + re-validation)
   // ---------------------------------------------------------------------------
 
+  editCatalog(
+    input: Partial<
+      Pick<
+        Product,
+        | 'name'
+        | 'description'
+        | 'price'
+        | 'compareAtPrice'
+        | 'images'
+        | 'categoryId'
+        | 'supplierId'
+        | 'availability'
+        | 'inventory'
+        | 'tags'
+        | 'metadata'
+      >
+    >
+  ): ProductModel {
+    return this.withUpdates({
+      name: input.name ?? this.name,
+      description: input.description ?? this.description,
+      price: input.price ?? this.price,
+      compareAtPrice: input.compareAtPrice ?? this.compareAtPrice,
+      images: input.images ?? this.images,
+      categoryId: input.categoryId ?? this.categoryId,
+      supplierId: input.supplierId ?? this.supplierId,
+      availability: input.availability ?? this.availability,
+      inventory: input.inventory ?? this.inventory,
+      tags: input.tags ?? this.tags,
+      metadata: input.metadata ? { ...this.metadata, ...input.metadata } : this.metadata,
+    });
+  }
   private withUpdates(updates: Partial<Product>): ProductModel {
     return new ProductModel({ ...this.props, ...updates, updatedAt: new Date() });
   }

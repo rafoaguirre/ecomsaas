@@ -1,1 +1,2 @@
+export const CUSTOMER_NAME_READER = Symbol('CUSTOMER_NAME_READER');
 export const USER_REPOSITORY = Symbol('USER_REPOSITORY');

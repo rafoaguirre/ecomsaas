@@ -67,9 +67,10 @@ describe('CreateStore', () => {
     expect(mockRepo.save).not.toHaveBeenCalled();
   });
 
-  it('returns validation error when save fails', async () => {
+  it('preserves infrastructure errors when save fails', async () => {
     vi.mocked(mockRepo.slugExists).mockResolvedValue(false);
-    vi.mocked(mockRepo.save).mockResolvedValue(err(new Error('DB error')));
+    const failure = new Error('DB error');
+    vi.mocked(mockRepo.save).mockResolvedValue(err(failure));
 
     const useCase = new CreateStore(mockRepo, mockIdGen);
 
@@ -82,7 +83,7 @@ describe('CreateStore', () => {
 
     expect(result.isErr()).toBe(true);
     if (result.isErr()) {
-      expect(result.error).toBeInstanceOf(ValidationError);
+      expect(result.error).toBe(failure);
     }
   });
 });

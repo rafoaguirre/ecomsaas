@@ -25,6 +25,7 @@ interface StripePaymentClient {
 export class StripePaymentReconciliationGateway
   implements PaymentReconciliationGateway, PaymentCancellationGateway
 {
+  readonly provider = 'stripe';
   constructor(private readonly stripe: StripePaymentClient) {}
 
   async lookupPaymentStatus(providerPaymentId: string): Promise<ReconciledPaymentStatus> {

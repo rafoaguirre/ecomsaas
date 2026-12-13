@@ -1,3 +1,4 @@
+import { ListCell } from '@/components/list-cell';
 import Link from 'next/link';
 import {
   ShadcnBadge,
@@ -9,7 +10,7 @@ import {
 import { createClient } from '@/lib/supabase/server';
 import { requireStoreId } from '@/lib/auth';
 import { StatusFilter } from './status-filter';
-import { ORDER_STATUS_CONFIG, formatMoney, formatDate } from './order-utils';
+import { paymentLabel, ORDER_STATUS_CONFIG, formatMoney, formatDate } from './order-utils';
 
 interface PageProps {
   searchParams: Promise<{ status?: string }>;
@@ -22,7 +23,9 @@ export default async function OrdersPage({ searchParams }: PageProps) {
 
   let query = supabase
     .from('orders')
-    .select('id, reference_id, status, total_amount, total_currency, created_at, user_id')
+    .select(
+      'id, reference_id, status, payment_status:payment->>status, payment_method:payment->>method, total_amount, total_currency, created_at, recipient:fulfillment->>recipientName'
+    )
     .eq('store_id', storeId)
     .order('created_at', { ascending: false })
     .limit(100);
@@ -31,26 +34,24 @@ export default async function OrdersPage({ searchParams }: PageProps) {
     query = query.eq('status', params.status);
   }
 
-  const { data: orders } = await query;
+  const { data: orders, error } = await query;
 
-  const items = (
-    (orders ?? []) as unknown as Array<{
-      id: string;
-      reference_id: string;
-      status: string;
-      total_amount: number;
-      total_currency: string;
-      created_at: string;
-      user_id: string;
-    }>
-  ).map((o) => ({
-    ...o,
-    profile: { display_name: null, email: null },
-  }));
+  if (error) throw new Error('Order history unavailable');
+  const items = (orders ?? []) as Array<{
+    id: string;
+    reference_id: string;
+    status: string;
+    recipient: string | null;
+    payment_status: string | null;
+    payment_method: string | null;
+    total_amount: number;
+    total_currency: string;
+    created_at: string;
+  }>;
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-gray-900">Orders</h1>
           <p className="text-sm text-gray-500">Manage and fulfill customer orders</p>
@@ -95,46 +96,55 @@ export default async function OrdersPage({ searchParams }: PageProps) {
             </ShadcnCardTitle>
           </ShadcnCardHeader>
           <ShadcnCardContent className="p-0">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
+            <div className="overflow-x-auto" role="region" aria-label="Orders" tabIndex={0}>
+              <table className="w-full text-sm max-sm:block">
+                <thead className="max-sm:sr-only">
                   <tr className="border-b border-gray-200 text-left text-gray-500">
                     <th className="px-6 py-3 font-medium">Order</th>
-                    <th className="px-6 py-3 font-medium">Customer</th>
-                    <th className="px-6 py-3 font-medium">Status</th>
+                    <th className="px-6 py-3 font-medium">Recipient</th>
+                    <th className="px-6 py-3 font-medium">Fulfillment</th>
+                    <th className="px-6 py-3 font-medium">Payment</th>
                     <th className="px-6 py-3 font-medium">Total</th>
                     <th className="px-6 py-3 font-medium">Date</th>
                     <th className="px-6 py-3 font-medium text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100">
+                <tbody className="divide-y divide-gray-100 max-sm:block">
                   {items.map((order) => (
-                    <tr key={order.id} className="hover:bg-gray-50">
-                      <td className="px-6 py-4">
+                    <tr
+                      key={order.id}
+                      className="hover:bg-gray-50 max-sm:grid max-sm:grid-cols-1 max-sm:gap-2 max-sm:p-4"
+                    >
+                      <ListCell label="Order">
                         <p className="font-medium text-gray-900">{order.reference_id}</p>
-                      </td>
-                      <td className="px-6 py-4 text-gray-700">
-                        {order.profile?.display_name || order.profile?.email || 'Unknown'}
-                      </td>
-                      <td className="px-6 py-4">
+                      </ListCell>
+                      <ListCell label="Recipient" className="text-gray-700">
+                        {order.recipient || 'Not recorded'}
+                      </ListCell>
+                      <ListCell label="Fulfillment">
                         <ShadcnBadge
                           variant={ORDER_STATUS_CONFIG[order.status]?.variant ?? 'secondary'}
                         >
                           {ORDER_STATUS_CONFIG[order.status]?.label ?? order.status}
                         </ShadcnBadge>
-                      </td>
-                      <td className="px-6 py-4 text-gray-700">
+                      </ListCell>
+                      <ListCell label="Payment" className="text-gray-700">
+                        {paymentLabel(order.payment_status, order.payment_method)}
+                      </ListCell>
+                      <ListCell label="Total" className="text-gray-700">
                         {formatMoney(order.total_amount, order.total_currency)}
-                      </td>
-                      <td className="px-6 py-4 text-gray-500">{formatDate(order.created_at)}</td>
-                      <td className="px-6 py-4 text-right">
+                      </ListCell>
+                      <ListCell label="Date" className="text-gray-500">
+                        {formatDate(order.created_at)}
+                      </ListCell>
+                      <ListCell className="text-right">
                         <Link
                           href={`/dashboard/orders/${order.id}`}
-                          className="text-sm font-medium text-brand-600 hover:text-brand-700"
+                          className="inline-block py-2 text-sm font-medium text-brand-600 hover:text-brand-700"
                         >
                           View
                         </Link>
-                      </td>
+                      </ListCell>
                     </tr>
                   ))}
                 </tbody>

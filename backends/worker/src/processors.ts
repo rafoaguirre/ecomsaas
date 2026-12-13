@@ -1,3 +1,8 @@
+import {
+  WORKER_JOBS,
+  DEFAULT_LOW_STOCK_THRESHOLD,
+  DEFAULT_STALE_ORDER_MAX_AGE_HOURS,
+} from '@ecomsaas/application/ports';
 import type { Job } from '@ecomsaas/infrastructure/queue';
 import type { WorkerDeps } from './deps.js';
 
@@ -6,12 +11,7 @@ import type { WorkerDeps } from './deps.js';
  *
  * These are shared between the scheduler (producer) and processor (consumer).
  */
-export const WORKER_JOBS = {
-  PAYMENT_RECONCILIATION: 'cron.payment-reconciliation',
-  LOW_STOCK_ALERTS: 'cron.low-stock-alerts',
-  STALE_ORDER_CLEANUP: 'cron.stale-order-cleanup',
-} as const;
-
+export { WORKER_JOBS };
 // ──────────────────────────────────────────────────
 // Payment Reconciliation (hourly)
 // ──────────────────────────────────────────────────
@@ -60,7 +60,7 @@ export async function processLowStockAlerts(
   job: Job<LowStockAlertData>,
   { logger, lowStockAlerts }: WorkerDeps
 ): Promise<void> {
-  const threshold = job.data.threshold ?? 10;
+  const threshold = job.data.threshold ?? DEFAULT_LOW_STOCK_THRESHOLD;
   const childLog = logger.child({ job: job.name, jobId: job.id });
   childLog.info('Scanning for low-stock products', {
     threshold,
@@ -100,7 +100,7 @@ export async function processStaleOrderCleanup(
   job: Job<StaleOrderCleanupData>,
   { logger, staleOrderCleanup }: WorkerDeps
 ): Promise<void> {
-  const maxAgeHours = job.data.maxAgeHours ?? 72;
+  const maxAgeHours = job.data.maxAgeHours ?? DEFAULT_STALE_ORDER_MAX_AGE_HOURS;
   const childLog = logger.child({ job: job.name, jobId: job.id });
   childLog.info('Scanning for stale orders', { maxAgeHours, triggeredAt: job.data.triggeredAt });
 

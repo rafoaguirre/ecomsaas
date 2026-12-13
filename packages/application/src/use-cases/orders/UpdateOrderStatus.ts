@@ -1,4 +1,4 @@
-import { InvariantError, PaymentStatus, err } from '@ecomsaas/domain';
+import { InvariantError, vendorTransitions, err } from '@ecomsaas/domain';
 import type { OrderModel, OrderStatus, Result } from '@ecomsaas/domain';
 import type { OrderRepository } from '../../ports';
 
@@ -19,8 +19,12 @@ export class UpdateOrderStatus {
     }
 
     let order = findResult.value;
-    if (order.payment.status === PaymentStatus.ReviewRequired) {
-      return err(new InvariantError('Payment review required before changing order status'));
+    if (
+      !vendorTransitions(order.status, order.payment.method, order.payment.status).includes(
+        input.status
+      )
+    ) {
+      return err(new InvariantError('This action requires a different payment or order state'));
     }
     const previousStatus = order.status;
 
@@ -39,13 +43,10 @@ export class UpdateOrderStatus {
   private applyTransition(order: OrderModel, input: UpdateOrderStatusInput): OrderModel {
     const transitionMap: Record<string, () => OrderModel> = {
       CONFIRMED: () => order.confirm(),
-      CANCELLED: () => order.cancel(),
       PROCESSING: () => order.markProcessing(),
       PACKED: () => order.markPacked(),
       IN_TRANSIT: () => order.markShipped(input.trackingNumber ?? '', input.carrier ?? ''),
       DELIVERED: () => order.markDelivered(),
-      REFUNDED: () => order.refund(),
-      PARTIALLY_REFUNDED: () => order.partialRefund(),
       COMPLETED: () => order.complete(),
     };
 

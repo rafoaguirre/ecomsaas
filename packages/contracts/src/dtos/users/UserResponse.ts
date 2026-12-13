@@ -21,6 +21,6 @@ export interface UserResponse {
     operationalAlerts: boolean;
   };
   metadata: Record<string, unknown>;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: string;
+  updatedAt: string;
 }

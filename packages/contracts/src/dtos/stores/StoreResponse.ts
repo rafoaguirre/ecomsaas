@@ -15,8 +15,8 @@ export interface PublicStoreResponse {
   isActive: boolean;
   operatingHours?: OperatingHours[];
   vendorName: string;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: string;
+  updatedAt: string;
 }
 
 /**
@@ -36,8 +36,8 @@ export interface StoreResponse {
   isActive: boolean;
   operatingHours?: OperatingHours[];
   metadata: Record<string, unknown>;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: string;
+  updatedAt: string;
   vendorName: string;
   productCount?: number;
   orderCount?: number;

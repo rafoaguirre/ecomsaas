@@ -1,4 +1,13 @@
-import { Body, Controller, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -9,9 +18,10 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { checkoutRoles } from '@ecomsaas/domain';
 import { Throttle } from '@nestjs/throttler';
-import type { CreateOrderRequest, CheckoutSessionResponse } from '@ecomsaas/contracts';
-import { CreateOrderRequestSchema } from '@ecomsaas/validation/schemas';
+import type { CreateCheckoutSessionRequest, CheckoutSessionResponse } from '@ecomsaas/contracts';
+import { CheckoutRequestSchema } from '@ecomsaas/validation/schemas';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -28,8 +38,22 @@ import { CheckoutService } from './checkout.service';
 export class CheckoutController {
   constructor(private readonly checkoutService: CheckoutService) {}
 
+  @Get('stores/:storeId/checkout/:attemptId')
+  @Roles(...checkoutRoles)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Find the current buyer’s order after an interrupted checkout' })
+  @ApiNotFoundResponse({ description: 'No checkout attempt for this buyer and store' })
+  findAttempt(
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Param('attemptId', ParseUUIDPipe) attemptId: string,
+    @CurrentUser() user: AuthUser
+  ) {
+    return this.checkoutService.findAttempt(storeId, attemptId, user);
+  }
+
   @Post('stores/:storeId/checkout')
-  @Roles('Customer', 'Buyer', 'Admin')
+  @Header('Cache-Control', 'private, no-store')
+  @Roles(...checkoutRoles)
   @Throttle({ strict: { ttl: 60_000, limit: 5 } })
   @ApiOperation({ summary: 'Create a checkout session' })
   @ApiCreatedResponse({ description: 'Checkout session created' })
@@ -38,9 +62,23 @@ export class CheckoutController {
   @ApiForbiddenResponse({ description: 'Insufficient role' })
   async createCheckoutSession(
     @Param('storeId', ParseUUIDPipe) storeId: string,
-    @Body(new ZodValidationPipe(CreateOrderRequestSchema)) body: CreateOrderRequest,
+    @Body(new ZodValidationPipe(CheckoutRequestSchema)) body: CreateCheckoutSessionRequest,
     @CurrentUser() user: AuthUser
   ): Promise<CheckoutSessionResponse> {
     return this.checkoutService.createCheckoutSession(body, storeId, user);
+  }
+
+  @Post('stores/:storeId/checkout/:orderId/resume')
+  @Header('Cache-Control', 'private, no-store')
+  @Roles(...checkoutRoles)
+  @Throttle({ strict: { ttl: 60_000, limit: 5 } })
+  @ApiOperation({ summary: 'Resume the original payment for an existing reservation' })
+  resumeCheckoutSession(
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body(new ZodValidationPipe(CheckoutRequestSchema)) body: CreateCheckoutSessionRequest,
+    @CurrentUser() user: AuthUser
+  ): Promise<CheckoutSessionResponse> {
+    return this.checkoutService.createCheckoutSession(body, storeId, user, orderId);
   }
 }

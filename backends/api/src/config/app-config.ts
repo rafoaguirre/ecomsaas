@@ -15,7 +15,8 @@ export interface AppConfig {
   readonly SUPABASE_SERVICE_ROLE_KEY: string;
 
   /** Supabase JWT secret — used for local JWT verification in auth guard. */
-  readonly SUPABASE_JWT_SECRET: string;
+  readonly SUPABASE_JWT_SECRET?: string;
+  readonly SUPABASE_JWT_MODE?: 'jwks' | 'hs256';
 
   /** HTTP port for the API server. */
   readonly PORT: string;
@@ -71,7 +72,6 @@ export const REQUIRED_SECRET_KEYS = [
   'SUPABASE_URL',
   'SUPABASE_ANON_KEY',
   'SUPABASE_SERVICE_ROLE_KEY',
-  'SUPABASE_JWT_SECRET',
   'STRIPE_SECRET_KEY',
   'STRIPE_WEBHOOK_SECRET',
 ] as const;
@@ -81,6 +81,8 @@ export const REQUIRED_SECRET_KEYS = [
  * provider and attached to process.env during bootstrap.
  */
 export const OPTIONAL_PRELOAD_KEYS = [
+  'SUPABASE_JWT_SECRET',
+  'SUPABASE_JWT_MODE',
   'EMAIL_CONSUMER_ENABLED',
   'AUTOMATION_QUEUE_ENABLED',
   'PORT',

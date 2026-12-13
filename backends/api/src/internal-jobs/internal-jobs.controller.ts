@@ -1,5 +1,6 @@
+import { OrderEmailRelay } from '../email/order-email-relay';
 import { Controller, Inject, Optional, Logger, Post, UseGuards } from '@nestjs/common';
-import type { Queue } from '@ecomsaas/infrastructure/queue';
+import type { JobDispatcher } from '@ecomsaas/application/ports';
 import { AUTOMATION_QUEUE } from '../redis/redis.module';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
@@ -10,9 +11,11 @@ import {
 } from '@ecomsaas/application/use-cases';
 import { AutomationInvokerGuard } from './automation-invoker.guard';
 
-const DEFAULT_LOW_STOCK_THRESHOLD = 10;
-const DEFAULT_STALE_ORDER_MAX_AGE_HOURS = 72;
-
+import {
+  WORKER_JOBS,
+  DEFAULT_LOW_STOCK_THRESHOLD,
+  DEFAULT_STALE_ORDER_MAX_AGE_HOURS,
+} from '@ecomsaas/application/ports';
 @ApiExcludeController()
 @SkipThrottle()
 @UseGuards(AutomationInvokerGuard)
@@ -24,7 +27,10 @@ export class InternalJobsController {
     private readonly paymentReconciliation: ProcessPaymentReconciliation,
     private readonly lowStockAlerts: ProcessLowStockAlerts,
     private readonly staleOrderCleanup: ProcessStaleOrderCleanup,
-    @Optional() @Inject(AUTOMATION_QUEUE) private readonly automationQueue: Queue | null = null
+    @Optional()
+    @Inject(AUTOMATION_QUEUE)
+    private readonly automationQueue: JobDispatcher | null = null,
+    @Optional() private readonly emailRelay?: OrderEmailRelay
   ) {}
 
   @Post('payment-reconciliation')
@@ -35,9 +41,13 @@ export class InternalJobsController {
     const result = this.automationQueue
       ? {
           queued: true,
-          jobId: await this.automationQueue.add('cron.payment-reconciliation', { triggeredAt }),
+          ...(await this.automationQueue.dispatch(WORKER_JOBS.PAYMENT_RECONCILIATION, {
+            triggeredAt,
+          })),
         }
       : await this.paymentReconciliation.execute({ triggeredAt });
+    // Process receipts first, then relay any committed transitions.
+    await this.emailRelay?.flush();
     return {
       job: 'payment-reconciliation',
       triggeredAt,
@@ -55,7 +65,10 @@ export class InternalJobsController {
       threshold: DEFAULT_LOW_STOCK_THRESHOLD,
     };
     const result = this.automationQueue
-      ? { queued: true, jobId: await this.automationQueue.add('cron.low-stock-alerts', input) }
+      ? {
+          queued: true,
+          ...(await this.automationQueue.dispatch(WORKER_JOBS.LOW_STOCK_ALERTS, input)),
+        }
       : await this.lowStockAlerts.execute(input);
 
     return {
@@ -75,7 +88,10 @@ export class InternalJobsController {
       maxAgeHours: DEFAULT_STALE_ORDER_MAX_AGE_HOURS,
     };
     const result = this.automationQueue
-      ? { queued: true, jobId: await this.automationQueue.add('cron.stale-order-cleanup', input) }
+      ? {
+          queued: true,
+          ...(await this.automationQueue.dispatch(WORKER_JOBS.STALE_ORDER_CLEANUP, input)),
+        }
       : await this.staleOrderCleanup.execute(input);
 
     return {

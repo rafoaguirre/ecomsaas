@@ -1,5 +1,6 @@
 import { type INestApplication } from '@nestjs/common';
 import { Test, type TestingModuleBuilder } from '@nestjs/testing';
+import { TEST_JWT_SECRET } from './auth.helper';
 import { AppModule } from '../../src/app.module';
 import { SUPABASE_CLIENT, SUPABASE_ANON_CLIENT } from '../../src/database';
 import {
@@ -16,10 +17,12 @@ import {
 // Supabase instance). This is an intentional tradeoff: it hides missing-config
 // failures in the test environment, but e2e tests are not the right layer to
 // validate bootstrap config — that belongs in a dedicated config validation test.
-process.env.SUPABASE_URL ??= 'http://localhost:54321';
+// Fix the issuer and signing credentials to match our synthetic sessions.
 process.env.SUPABASE_ANON_KEY ??= 'test-anon-key';
 process.env.SUPABASE_SERVICE_ROLE_KEY ??= 'test-service-role-key';
-process.env.SUPABASE_JWT_SECRET ??= 'test-jwt-secret-at-least-32-chars-long';
+process.env.SUPABASE_JWT_MODE = 'hs256';
+process.env.SUPABASE_URL = 'http://localhost:54321';
+process.env.SUPABASE_JWT_SECRET = TEST_JWT_SECRET;
 process.env.STRIPE_SECRET_KEY ??= 'sk_test_fake_key_for_e2e_tests';
 process.env.STRIPE_WEBHOOK_SECRET ??= 'whsec_test_fake_secret_for_e2e_tests';
 

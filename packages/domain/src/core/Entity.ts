@@ -1,5 +1,16 @@
 import type { DomainEvent } from './DomainEvent';
 
+// Domain snapshots contain plain data, including Date and bigint.
+export function snapshot<T>(value: T): T {
+  if (value instanceof Date) return new Date(value.getTime()) as T;
+  if (Array.isArray(value)) return value.map(snapshot) as T;
+  if (value && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, snapshot(item)])
+    ) as T;
+  return value;
+}
+
 /**
  * Base class for all domain entities.
  *
@@ -11,7 +22,7 @@ export abstract class Entity<T extends { id: string }> {
   protected readonly props: T;
 
   protected constructor(props: T) {
-    this.props = props;
+    this.props = snapshot(props);
   }
 
   get id(): string {
@@ -36,7 +47,7 @@ export abstract class Entity<T extends { id: string }> {
    * Subclasses may override for custom serialization.
    */
   toData(): T {
-    return { ...this.props };
+    return snapshot(this.props);
   }
 }
 

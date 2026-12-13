@@ -235,3 +235,18 @@ test('scale Binary Authorization opt-in enables the Cloud Run admission policy',
     /dynamic "binary_authorization"[\s\S]*?use_default = true/
   );
 });
+
+test('Cloud Run profiles share runtime settings but keep image ownership distinct', () => {
+  const ci = source('modules/cloud_run_service_ci/main.tf');
+  const managed = source('modules/cloud_run_service/main.tf');
+  assert.match(ci, /ignore_changes.*image/);
+  assert.match(managed, /dynamic "binary_authorization"/);
+  assert.doesNotMatch(managed, /ignore_changes.*image/);
+  for (const marker of ['  template {', 'variable "project_id"']) {
+    assert.ok(ci.includes(marker) && managed.includes(marker));
+  }
+  assert.equal(
+    ci.slice(ci.indexOf('  template {')),
+    managed.slice(managed.indexOf('  template {'))
+  );
+});

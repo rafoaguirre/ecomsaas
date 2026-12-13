@@ -1,7 +1,8 @@
+import { snapshot } from '../core/Entity';
 import type { Order, OrderItem, PaymentInfo, FulfillmentInfo, OrderNote } from '../entities/Order';
 import type { Money } from '../value-objects';
 import { MoneyVO } from '../value-objects';
-import { OrderStatus, FulfillmentType } from '../enums';
+import { OrderStatus, FulfillmentType, PaymentStatus, PaymentMethod } from '../enums';
 import { AggregateRoot } from '../core';
 import { ValidationError, InvariantError } from '../errors';
 
@@ -45,6 +46,28 @@ const VALID_TRANSITIONS = new Map<OrderStatus, ReadonlySet<OrderStatus>>([
   ],
 ]);
 
+/** Vendor fulfillment never issues payments, releases stock or refunds money. */
+export function vendorTransitions(
+  status: string,
+  method?: string,
+  payment?: string
+): OrderStatus[] {
+  // A legacy partial refund may still carry a paid payment summary.
+  if (status === OrderStatus.PartiallyRefunded) return [];
+  if (
+    payment !== PaymentStatus.Paid &&
+    !(method === PaymentMethod.Cash && payment === PaymentStatus.Pending)
+  )
+    return [];
+  return Array.from(VALID_TRANSITIONS.get(status as OrderStatus) ?? []).filter(
+    (next) =>
+      ![OrderStatus.Cancelled, OrderStatus.Refunded, OrderStatus.PartiallyRefunded].includes(
+        next
+      ) &&
+      (next !== OrderStatus.Confirmed || method === PaymentMethod.Cash)
+  );
+}
+
 // Terminal statuses (no further transitions)
 const TERMINAL_STATUSES: ReadonlySet<OrderStatus> = new Set([
   OrderStatus.Cancelled,
@@ -86,52 +109,52 @@ export class OrderModel extends AggregateRoot<Order> implements Order {
   // --- Property accessors (delegate to props) --------------------------------
 
   get storeId(): string {
-    return this.props.storeId;
+    return snapshot(this.props.storeId);
   }
   get userId(): string {
-    return this.props.userId;
+    return snapshot(this.props.userId);
   }
   get referenceId(): string {
-    return this.props.referenceId;
+    return snapshot(this.props.referenceId);
   }
   get status(): OrderStatus {
-    return this.props.status;
+    return snapshot(this.props.status);
   }
   get items(): OrderItem[] {
-    return this.props.items;
+    return snapshot(this.props.items);
   }
   get subtotal(): Money {
-    return this.props.subtotal;
+    return snapshot(this.props.subtotal);
   }
   get tax(): Money | undefined {
-    return this.props.tax;
+    return snapshot(this.props.tax);
   }
   get discount(): Money | undefined {
-    return this.props.discount;
+    return snapshot(this.props.discount);
   }
   get deliveryFee(): Money | undefined {
-    return this.props.deliveryFee;
+    return snapshot(this.props.deliveryFee);
   }
   get total(): Money {
-    return this.props.total;
+    return snapshot(this.props.total);
   }
   get payment(): PaymentInfo {
-    return this.props.payment;
+    return snapshot(this.props.payment);
   }
   get fulfillment(): FulfillmentInfo {
-    return this.props.fulfillment;
+    return snapshot(this.props.fulfillment);
   }
   get notes(): OrderNote[] {
-    return this.props.notes;
+    return snapshot(this.props.notes);
   }
   get metadata(): Record<string, unknown> {
-    return this.props.metadata;
+    return snapshot(this.props.metadata);
   }
   get createdAt(): Date {
-    return this.props.createdAt;
+    return snapshot(this.props.createdAt);
   }
   get updatedAt(): Date {
-    return this.props.updatedAt;
+    return snapshot(this.props.updatedAt);
   }
 
   // --- Constructor (private) -------------------------------------------------

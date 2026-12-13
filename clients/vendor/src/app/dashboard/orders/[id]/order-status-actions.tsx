@@ -5,49 +5,27 @@ import { ShadcnButton, ShadcnInput, ShadcnLabel } from '@ecomsaas/ui/shadcn';
 import { updateOrderStatus, type OrderActionState } from '../actions';
 import { useEffect, useState } from 'react';
 
-/**
- * Valid transitions mirror the domain state machine
- * (packages/domain/src/models/OrderModel.ts)
- */
-const VALID_TRANSITIONS: Record<
-  string,
-  { status: string; label: string; destructive?: boolean }[]
-> = {
-  PLACED: [
-    { status: 'CONFIRMED', label: 'Confirm Order' },
-    { status: 'CANCELLED', label: 'Cancel Order', destructive: true },
-  ],
-  CONFIRMED: [
-    { status: 'PROCESSING', label: 'Start Processing' },
-    { status: 'CANCELLED', label: 'Cancel Order', destructive: true },
-  ],
-  PROCESSING: [
-    { status: 'PACKED', label: 'Mark Packed' },
-    { status: 'CANCELLED', label: 'Cancel Order', destructive: true },
-  ],
-  PACKED: [
-    { status: 'IN_TRANSIT', label: 'Ship Order' },
-    { status: 'CANCELLED', label: 'Cancel Order', destructive: true },
-  ],
-  IN_TRANSIT: [{ status: 'DELIVERED', label: 'Mark Delivered' }],
-  DELIVERED: [
-    { status: 'COMPLETED', label: 'Complete Order' },
-    { status: 'REFUNDED', label: 'Full Refund', destructive: true },
-    { status: 'PARTIALLY_REFUNDED', label: 'Partial Refund', destructive: true },
-  ],
-  PARTIALLY_REFUNDED: [
-    { status: 'COMPLETED', label: 'Complete Order' },
-    { status: 'REFUNDED', label: 'Full Refund', destructive: true },
-  ],
+const labels: Record<string, string> = {
+  CONFIRMED: 'Confirm Order',
+  PROCESSING: 'Start Processing',
+  PACKED: 'Mark Packed',
+  IN_TRANSIT: 'Ship Order',
+  DELIVERED: 'Mark Delivered',
+  COMPLETED: 'Complete Order',
 };
 
 interface OrderStatusActionsProps {
   orderId: string;
   currentStatus: string;
+  allowed: string[];
 }
 
-export function OrderStatusActions({ orderId, currentStatus }: OrderStatusActionsProps) {
-  const transitions = VALID_TRANSITIONS[currentStatus];
+export function OrderStatusActions({ orderId, currentStatus, allowed }: OrderStatusActionsProps) {
+  const transitions = allowed.map((status) => ({
+    status,
+    label: labels[status],
+    destructive: false,
+  }));
   const [showShippingForm, setShowShippingForm] = useState(false);
   const [state, formAction, isPending] = useActionState<OrderActionState, FormData>(
     updateOrderStatus,
@@ -67,8 +45,16 @@ export function OrderStatusActions({ orderId, currentStatus }: OrderStatusAction
     <div className="space-y-3">
       <h3 className="text-sm font-medium text-gray-700">Update Status</h3>
 
-      {state?.error && <p className="text-sm text-red-600">{state.error}</p>}
-      {state?.success && <p className="text-sm text-green-600">{state.success}</p>}
+      {state?.error && (
+        <p role="alert" className="text-sm text-red-600">
+          {state.error}
+        </p>
+      )}
+      {state?.success && (
+        <p role="status" className="text-sm text-green-600">
+          {state.success}
+        </p>
+      )}
 
       {/* Shipping form for IN_TRANSIT transition */}
       {showShippingForm && (
@@ -93,7 +79,7 @@ export function OrderStatusActions({ orderId, currentStatus }: OrderStatusAction
               className="mt-1"
             />
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <ShadcnButton type="submit" disabled={isPending}>
               {isPending ? 'Updating…' : 'Ship Order'}
             </ShadcnButton>

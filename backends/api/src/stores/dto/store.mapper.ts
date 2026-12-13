@@ -21,8 +21,8 @@ export function toPublicStoreResponse(store: StoreModel): PublicStoreResponse {
     isActive: store.isActive,
     operatingHours: store.operatingHours,
     vendorName: asString(store.metadata.vendorName) ?? 'Unknown Vendor',
-    createdAt: store.createdAt,
-    updatedAt: store.updatedAt,
+    createdAt: store.createdAt.toISOString(),
+    updatedAt: store.updatedAt.toISOString(),
   };
 }
 
@@ -41,8 +41,8 @@ export function toStoreResponse(store: StoreModel): StoreResponse {
     isActive: store.isActive,
     operatingHours: store.operatingHours,
     metadata: store.metadata,
-    createdAt: store.createdAt,
-    updatedAt: store.updatedAt,
+    createdAt: store.createdAt.toISOString(),
+    updatedAt: store.updatedAt.toISOString(),
     vendorName: asString(store.metadata.vendorName) ?? 'Unknown Vendor',
   };
 }

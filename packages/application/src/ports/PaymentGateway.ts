@@ -1,6 +1,7 @@
 import type { Money, CurrencyCode } from '@ecomsaas/domain';
 
 export interface CreatePaymentIntentInput {
+  existingIntentId?: string;
   orderId: string;
   amount: Money;
   currency: CurrencyCode;
@@ -13,22 +14,6 @@ export interface PaymentIntentResult {
   currency: CurrencyCode;
   /** Provider-specific data passed through to the client (e.g. Stripe clientSecret, crypto wallet address). */
   providerData: Record<string, unknown>;
-}
-
-/** Provider-neutral webhook event representation. */
-export interface WebhookEvent {
-  id: string;
-  type: string;
-  data: {
-    object: {
-      id: string;
-      amount?: number;
-      amount_received?: number;
-      currency?: string;
-      metadata?: Record<string, string>;
-      last_payment_error?: { message: string };
-    };
-  };
 }
 
 /**
@@ -77,9 +62,6 @@ export interface PaymentGateway {
   createPaymentIntent(input: CreatePaymentIntentInput): Promise<PaymentIntentResult>;
   confirmPaymentIntent(paymentIntentId: string): Promise<{ status: string }>;
   cancelPaymentIntent(paymentIntentId: string): Promise<void>;
-
-  /** Verify signature and return the raw provider event (used for logging). */
-  constructWebhookEvent(payload: Uint8Array, signature: string): WebhookEvent;
 
   /** Verify signature and return a normalized PaymentEvent. */
   parseWebhookEvent(payload: Uint8Array, signature: string): PaymentEvent;

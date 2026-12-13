@@ -7,7 +7,7 @@ describe('ConsoleEmailSender', () => {
   let consoleSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    sender = new ConsoleEmailSender();
+    sender = new ConsoleEmailSender({ captureForTests: true });
     consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
   });
 
@@ -25,7 +25,7 @@ describe('ConsoleEmailSender', () => {
     expect(result.messageId).toBe('console-1');
     expect(consoleSpy).toHaveBeenCalledTimes(1);
     expect(sender.sent).toHaveLength(1);
-    expect(sender.sent[0]!.subject).toBe('Hello');
+    expect(sender.sent[0]?.subject).toBe('Hello');
   });
 
   it('should handle multiple recipients', async () => {
@@ -38,9 +38,8 @@ describe('ConsoleEmailSender', () => {
     const result = await sender.send(msg);
     expect(result.messageId).toBe('console-1');
 
-    const output = consoleSpy.mock.calls[0][0] as string;
-    expect(output).toContain('A <a@example.com>');
-    expect(output).toContain('b@example.com');
+    expect(sender.sent[0]?.to).toEqual(msg.to);
+    expect(consoleSpy).toHaveBeenCalledExactlyOnceWith('Email delivery simulated', 'console-1');
   });
 
   it('should increment IDs across sends', async () => {
@@ -52,7 +51,7 @@ describe('ConsoleEmailSender', () => {
     expect(sender.sent).toHaveLength(2);
   });
 
-  it('should log from, replyTo, and tags when provided', async () => {
+  it('captures sender metadata in explicit tests and keeps it out of logs', async () => {
     await sender.send({
       to: { email: 'test@example.com' },
       subject: 'Tagged',
@@ -62,10 +61,12 @@ describe('ConsoleEmailSender', () => {
       tags: ['welcome', 'transactional'],
     });
 
-    const output = consoleSpy.mock.calls[0][0] as string;
-    expect(output).toContain('Sender <sender@example.com>');
-    expect(output).toContain('reply@example.com');
-    expect(output).toContain('welcome, transactional');
+    expect(sender.sent[0]).toMatchObject({
+      from: { email: 'sender@example.com', name: 'Sender' },
+      replyTo: { email: 'reply@example.com' },
+      tags: ['welcome', 'transactional'],
+    });
+    expect(consoleSpy).toHaveBeenCalledExactlyOnceWith('Email delivery simulated', 'console-1');
   });
 
   it('sendBatch should send all messages sequentially', async () => {

@@ -157,12 +157,12 @@ Arrows indicate source-code dependencies. Domain has no runtime dependencies. Ap
 
 ### Current Architecture Assessment
 
-The core package dependency direction follows Clean Architecture. Shared email handlers, order serialization, and recovery use cases reduce meaningful API/worker duplication. Remaining improvements are focused workflow changes.
+The source graph check in `scripts/ops/tests/architecture.test.mjs` enforces package direction, public exports and cycle detection. Stores and ownership share a persistence provider. Storage construction lives outside the storage interface.
 
-- `backends/api/src/checkout/checkout.service.ts` still owns placement, provider setup, compensation, ledger writes, and webhook orchestration inside a Nest service. Extract framework-independent application use cases while implementing durable checkout attempts.
-- `clients/storefront/src/app/checkout/page.tsx` redeclares a response type that differs from `packages/contracts/src/dtos/orders/CheckoutSession.ts`. Reuse the shared contract as part of that checkout slice.
-- Vendor server components, including the dashboard, query Supabase directly. This couples business read models to database structure. Put evolving metrics and currency rules behind a query/service boundary.
-- `PlaceOrder` loads products sequentially, and checkout attaches provider data through a full aggregate save. Batch distinct product reads and add a focused conditional payment-attachment port while preserving domain validation and concurrency checks.
+- Nest authenticates requests, maps checkout input and verifies webhook signatures through the gateway. `StartCheckout` and `HandlePaymentEvent` orchestrate application ports. Clients consume shared contracts with minor-unit strings.
+- `PlaceOrder` batches distinct active products. Placement checks eligibility and price again under lock. Explicit inventory changes compare the prior inventory. Renames omit inventory.
+- Vendor transitions require paid orders except for pending cash. Manual cancellation, refunds and variant checkout are unavailable until their full workflows exist. Verified payment commands and stale cleanup own financial transitions.
+- Vendor reporting groups ledger-backed paid totals by currency and store. Shared queries select the first store deterministically and surface read failures.
 
 Keep the modular API, optional worker, and Supabase Auth. Use one low-cost profile for routine release proof. Additional services or packages should follow demonstrated needs. These improvements support DRY, focused responsibilities, dependency inversion, and KISS without changing the core architecture.
 
@@ -282,7 +282,7 @@ backends/api/src/
 - Multi-store carts create one order and PaymentIntent per store, paid sequentially
 - Payment rows and webhook events are persisted for replay-safe processing
 - Payment reconciliation and stale cleanup use transactional recovery operations
-- Checkout attempt/progress state is currently browser-local. Durable resume and stable provider-creation idempotency are active roadmap work
+- The browser saves attempt IDs and serializes checkout across tabs with Web Locks on a secure origin. A buyer-scoped lookup recovers the order ID after a lost response. The server persists each order and fingerprint and uses a stable key for provider creation. Automatic recovery after storage loss remains open.
 - Platform-level split payouts and Stripe Connect onboarding remain deferred
 
 **Deferred Extension:**
@@ -331,7 +331,7 @@ backends/api/src/
 
 **Architecture Pattern:**
 
-- Scale Scheduler calls the API automation producer. Portainer worker cron enqueues automation locally. Both workers can consume injected `ecomsaas` email jobs. Production order-event publishing is pending.
+- Scale Scheduler calls the API automation producer. Portainer worker cron enqueues automation locally. Both workers can consume injected `ecomsaas` email jobs. The API polls the transactional order outbox every 30 seconds while active and after scheduled payment reconciliation. On request-based Cloud Run, allow for delays until the next scheduler invocation. Events remain eligible for retry until the delivery ledger records success.
 - Standalone `backends/worker/` process consumes jobs via BullMQ Worker
 - Worker can run as `consumer`, `scheduler`, or `all` via `WORKER_MODE`
 - Scheduler mode uses croner for periodic jobs (payment reconciliation hourly, low-stock alerts daily, stale order cleanup daily)
@@ -469,7 +469,7 @@ reconciliation/manual review rather than speculative inventory release.
 Order creation commits stock reservation, reference allocation, and the order
 aggregate in one database transaction. Failed reference allocation or item saves
 roll back reservation. The Stripe checkout endpoint validates the payment method before reserving inventory. Direct orders can use other payment methods. Checkout preserves an order after an uncertain provider
-setup error so its stock and payment outcome can be investigated. The versioned placement RPC records direct orders eligible for expiry in a service-only table. Existing orders without provider IDs retain stock. Before contacting Stripe to cancel, cleanup claims the order under a row lock. Vendor confirmation that wins first prevents the claim. A successful claim fences unpaid fulfillment until cleanup or authoritative payment reconciliation completes.
+setup error so its stock and payment outcome can be investigated. The versioned placement RPC records direct orders eligible for expiry in a service-only table. Existing orders without provider IDs retain stock. Before contacting Stripe to cancel, cleanup claims the order under a row lock. Unpaid Stripe orders cannot be confirmed manually. A successful claim fences unpaid fulfillment until cleanup or authoritative payment reconciliation completes.
 
 Stale cleanup advances a stable creation-time and order-ID cursor through
 bounded pages, including pages whose orders all remain reserved. The forward
@@ -481,7 +481,7 @@ already delivered work. BullMQ defers busy jobs until the lease expires without
 consuming ordinary failure attempts. Scheduler retries extend beyond the
 low-stock notification lease. External mail delivery remains at-least-once.
 
-Apply all pending migrations through `20261212000004` before the updated backend images.
+Apply all pending migrations through `20261213000001` before the updated backend images.
 The hosted API and production workers using Supabase check the database contract at
 startup. A mismatched Stripe capture leaves the order in `REVIEW_REQUIRED` payment
 status and blocks fulfillment. Cleanup restores each product's recorded deduction

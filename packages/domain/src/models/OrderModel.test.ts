@@ -562,3 +562,15 @@ describe('OrderModel', () => {
     });
   });
 });
+
+it('isolates order data across construction, transitions and reads', () => {
+  const input = { ...validInput, items: [makeItem()], payment: makePayment() };
+  const order = OrderModel.create(input);
+  const next = order.confirm();
+  input.items.pop();
+  order.toData().items.pop();
+  order.payment.status = PaymentStatus.Failed;
+  expect(order.items).toHaveLength(1);
+  expect(next.items).toHaveLength(1);
+  expect(order.payment.status).toBe(PaymentStatus.Paid);
+});

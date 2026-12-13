@@ -5,6 +5,8 @@
 
 export {
   ORDER_STATUS_CONFIG,
+  paymentLabel,
+  invoiceMessage,
   formatMoney,
   formatDate,
   formatDateTime,

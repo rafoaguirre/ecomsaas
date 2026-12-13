@@ -18,3 +18,6 @@ export type {
   ProcessStaleOrderCleanupInput,
   ProcessStaleOrderCleanupResult,
 } from './ProcessStaleOrderCleanup';
+
+export { StartCheckout } from './StartCheckout';
+export { HandlePaymentEvent } from './HandlePaymentEvent';

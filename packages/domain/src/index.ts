@@ -6,6 +6,7 @@
  * It has ZERO external dependencies and ZERO knowledge of outer layers.
  */
 
+export * from './commerce-roles';
 export * from './core';
 export * from './entities';
 export * from './enums';

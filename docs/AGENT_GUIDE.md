@@ -102,7 +102,7 @@ When reviewing PRs touching shared packages, validate:
 
 - Root `eslint.config.js` uses `no-restricted-imports` for production source in `domain`, `contracts`, `application`, and `infrastructure`. Workspace lint runs these checks in CI.
 - Preserve inward dependencies when adding packages, adapters, or import paths. Extend the rules when a new workspace introduces another boundary.
-- Review cross-package relative imports and behavioral coupling as well as package imports. The current lint patterns are guardrails, not a complete dependency-graph proof.
+- Run `node --test scripts/ops/tests/architecture.test.mjs` for production TypeScript import direction, declared package dependencies, public exports and cycles. Review behavioral coupling separately.
 - Nest modules and worker startup are composition roots and may construct concrete adapters. Keep reusable business workflows behind application ports.
 
 ### Current Delivery Priorities

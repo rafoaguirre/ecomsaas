@@ -29,9 +29,9 @@ for (const app of apps) settings[app.toUpperCase() + '_DIGEST'] = 'sha256:' + di
 // Desktop installs expose the Compose v2 plugin only as docker-compose outside HOME.
 const isolated = { PATH: process.env.PATH, HOME: '/nonexistent', DOCKER_CONFIG: '/nonexistent' };
 const plugin = spawnSync('docker', ['compose', 'version'], { env: isolated }).status === 0;
-function render(omit) {
+function render(omit, overrides = {}) {
   assert.ok(!/^\s*(env_file|include|extends|secrets|configs):/m.test(source), 'No external files');
-  const env = { ...isolated, ...settings };
+  const env = { ...isolated, ...settings, ...overrides };
   if (omit) delete env[omit];
   const args = [
     '--env-file',
@@ -60,6 +60,15 @@ function render(omit) {
   assert.equal(result.status, 0, 'Unable to render the fixture stack');
   return JSON.parse(result.stdout).services;
 }
+
+test('public key mode needs no legacy secret and legacy mode is explicit', () => {
+  const hosted = render(undefined, { SUPABASE_JWT_SECRET: '' });
+  assert.equal(hosted.api.environment.SUPABASE_JWT_MODE, 'jwks');
+  assert.equal(hosted.api.environment.SUPABASE_JWT_SECRET, '');
+  const legacy = render(undefined, { SUPABASE_JWT_MODE: 'hs256' });
+  assert.equal(legacy.api.environment.SUPABASE_JWT_MODE, 'hs256');
+  assert.equal(legacy.api.environment.SUPABASE_JWT_SECRET, settings.SUPABASE_JWT_SECRET);
+});
 
 test('Portainer pins each application to its own digest and labels the whole release', () => {
   const services = render();

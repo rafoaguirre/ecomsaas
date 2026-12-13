@@ -6,7 +6,8 @@ import {
   type UpdateProductInput,
 } from '@ecomsaas/application/use-cases';
 import type { ProductRepository } from '@ecomsaas/application/ports';
-import type { Storage } from '@ecomsaas/infrastructure/storage';
+import type { UploadSigner, IdGenerator } from '@ecomsaas/application/ports';
+import { NotImplementedException } from '@nestjs/common';
 import type {
   CreateProductRequest,
   UpdateProductRequest,
@@ -24,10 +25,8 @@ import {
   toProductListResponse,
   toProductSearchResponse,
 } from './dto/product.mapper';
-import { createIdGenerator } from '@ecomsaas/infrastructure/id-generator';
-import { clampOffset, clampPageSize } from '../common/database';
 
-const idGenerator = createIdGenerator();
+import { clampOffset, clampPageSize } from '../common/database';
 
 function toSlug(name: string): string {
   return name
@@ -36,7 +35,7 @@ function toSlug(name: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
-function toMoney(input: { amount: number; currency: string }): ProductModel['price'] {
+function toMoney(input: { amount: string; currency: string }): ProductModel['price'] {
   return { amount: BigInt(input.amount), currency: input.currency as CurrencyCode };
 }
 
@@ -48,7 +47,8 @@ export class ProductsService {
     @Inject(UpdateProduct) private readonly updateProductUC: UpdateProduct,
     @Inject(PRODUCT_REPOSITORY) private readonly productRepository: ProductRepository,
     private readonly ownership: OwnershipVerifier,
-    @Inject(PRODUCT_STORAGE) private readonly storage: Storage
+    @Inject(PRODUCT_STORAGE) private readonly storage: UploadSigner | null,
+    @Inject('PRODUCT_IDS') private readonly idGenerator: IdGenerator
   ) {}
 
   async getById(id: string): Promise<ProductResponse> {
@@ -65,7 +65,7 @@ export class ProductsService {
     await this.ownership.verifyStoreOwnership(request.storeId, user);
 
     const result = await this.createProductUC.execute({
-      id: idGenerator.generate('prod'),
+      id: this.idGenerator.generate('prod'),
       storeId: request.storeId,
       name: request.name,
       slug: toSlug(request.name),
@@ -84,7 +84,7 @@ export class ProductsService {
           }
         : undefined,
       variants: request.variants?.map((v) => ({
-        id: idGenerator.generate('var'),
+        id: this.idGenerator.generate('var'),
         name: v.name,
         sku: v.sku,
         price: v.price ? toMoney(v.price) : undefined,
@@ -111,6 +111,7 @@ export class ProductsService {
 
     const input: UpdateProductInput = {
       id,
+      isActive: request.isActive,
       name: request.name,
       description: request.description,
       price: request.price ? toMoney(request.price) : undefined,
@@ -176,9 +177,10 @@ export class ProductsService {
     contentType: string,
     filename: string
   ): Promise<{ key: string; uploadUrl: string }> {
+    if (!this.storage) throw new NotImplementedException('Image uploads require object storage');
     const ext = filename.split('.').pop() ?? 'bin';
-    const key = `products/${idGenerator.generate('img')}.${ext}`;
-    const uploadUrl = await this.storage.getSignedUrl(key, 3600);
+    const key = `products/${this.idGenerator.generate('img')}.${ext}`;
+    const uploadUrl = await this.storage.getPresignedUploadUrl(key, contentType, 3600);
     return { key, uploadUrl };
   }
 }

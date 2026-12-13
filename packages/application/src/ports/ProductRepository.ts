@@ -7,6 +7,7 @@ import type { ProductModel, Result, NotFoundError } from '@ecomsaas/domain';
  * Implementations are provided in the infrastructure layer.
  */
 export interface ProductRepository {
+  findActiveByIds(storeId: string, ids: string[]): Promise<ProductModel[]>;
   /**
    * Find a product by its unique ID.
    *
@@ -76,11 +77,19 @@ export interface ProductRepository {
   }): Promise<{ data: ProductModel[]; total: number }>;
 
   /**
-   * Save a product (create or update).
+   * Create a product.
    *
    * @param product - ProductModel instance to persist
    * @returns Result with saved ProductModel
    */
+  updateCatalog(
+    product: ProductModel,
+    options: {
+      isActive?: boolean;
+      inventoryChanged: boolean;
+      previousInventory?: ProductModel['inventory'];
+    }
+  ): Promise<Result<ProductModel, Error>>;
   save(product: ProductModel): Promise<Result<ProductModel, Error>>;
 
   /**

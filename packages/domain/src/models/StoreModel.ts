@@ -194,6 +194,19 @@ export class StoreModel extends AggregateRoot<Store> implements Store {
   // Immutable updates (withUpdates handles timestamp + re-validation)
   // ---------------------------------------------------------------------------
 
+  editDetails(
+    input: Partial<
+      Pick<Store, 'description' | 'email' | 'phoneNumber' | 'phoneCountryCode' | 'storeType'>
+    >
+  ): StoreModel {
+    return this.withUpdates({
+      description: input.description ?? this.description,
+      email: input.email ?? this.email,
+      phoneNumber: input.phoneNumber ?? this.phoneNumber,
+      phoneCountryCode: input.phoneCountryCode ?? this.phoneCountryCode,
+      storeType: input.storeType ?? this.storeType,
+    });
+  }
   private withUpdates(updates: Partial<Store>): StoreModel {
     return new StoreModel({ ...this.props, ...updates, updatedAt: new Date() });
   }
