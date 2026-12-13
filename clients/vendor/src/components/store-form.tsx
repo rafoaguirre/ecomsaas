@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { unstable_rethrow } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition, type FormEvent } from 'react';
 import {
   ShadcnButton,
@@ -16,6 +17,7 @@ import {
   fieldFailure,
   readStoreForm,
   slugify,
+  storeFailure,
   type Field,
   type StoreResult,
 } from '@/lib/store-form';
@@ -116,7 +118,15 @@ export function StoreForm({
       requestAnimationFrame(() => document.getElementById('email')?.focus());
       return;
     }
-    start(async () => report(await save(data)));
+    start(async () => {
+      try {
+        report(await save(data));
+      } catch (error) {
+        // Preserve Next navigation. A dropped action response may follow a successful write.
+        unstable_rethrow(error);
+        report(storeFailure(error));
+      }
+    });
   }
   function field(k: Field) {
     const error = result.fields?.[k];

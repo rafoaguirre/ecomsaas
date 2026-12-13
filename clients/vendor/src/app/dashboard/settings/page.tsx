@@ -9,7 +9,7 @@ export default async function SettingsPage() {
 
   const { data: store, error } = await supabase
     .from('stores')
-    .select('*')
+    .select('id, name, slug, description, email, phone_number, store_type, is_active, address')
     .eq('id', storeId)
     .maybeSingle();
   if (error) throw new Error('Store settings unavailable');

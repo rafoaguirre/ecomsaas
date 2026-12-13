@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import type { User } from '@supabase/supabase-js';
@@ -35,12 +36,13 @@ async function vendorContext(userId: string) {
   if (error) throw new Error('Store lookup failed');
   return store ? { vendorProfile, store } : null;
 }
-export async function requireVendorContext() {
+// The dashboard header and page share this lookup within one server render.
+export const requireVendorContext = cache(async () => {
   const user = await getAuthUser();
   const context = await vendorContext(user.id);
   if (!context) redirect('/onboarding');
   return { ...context, user };
-}
+});
 export async function requireStoreId() {
   return (await requireVendorContext()).store.id as string;
 }

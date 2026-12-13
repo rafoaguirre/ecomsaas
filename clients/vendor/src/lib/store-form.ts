@@ -94,5 +94,5 @@ export function storeFailure(error: unknown): StoreResult {
     }
     if (error.status === 403) return { error: 'You do not have permission to change this store.' };
   }
-  return { error: 'We couldn’t save your store. Your entries are still here. Try again.' };
+  return { error: 'We couldn’t confirm the save. Your entries are still here. Try again.' };
 }

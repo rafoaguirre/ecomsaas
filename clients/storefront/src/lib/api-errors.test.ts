@@ -29,7 +29,8 @@ it('keeps domain fields and accepts only safe field error entries', async () => 
     fieldErrors: { 'address.city': 'Enter a city' },
   });
   const err = await client.get('/').catch((e) => e);
-  expect(Object.keys(err.fieldErrors)).toEqual(['address.city']);
+  if (!(err instanceof ApiError)) throw new Error('Expected an API error');
+  expect(Object.keys(err.fieldErrors ?? {})).toEqual(['address.city']);
 });
 it.each(['not JSON', 'null', '{"message":{}}'])(
   'falls back to status text on malformed response %s',
