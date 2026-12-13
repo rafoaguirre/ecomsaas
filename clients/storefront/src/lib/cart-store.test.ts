@@ -1,5 +1,5 @@
 import { beforeEach, it, expect, vi } from 'vitest';
-import { createCartStore } from './cart-store';
+import { createCartStore, sharesCartLine } from './cart-store';
 import { cartKey, shopper } from './cart-scope';
 
 const buyer = { kind: 'buyer', id: 'a' } as const;
@@ -38,6 +38,19 @@ it.each([0, 1])('separates guest (%i), buyer A and buyer B across logins', async
   expect((await open({ ...buyer, id: 'b' })).getState().totalItems()).toBe(0);
   expect((await open(buyer)).getState().totalItems()).toBe(2);
 });
+it('keeps draft scope on a quantity edit but discards it after the last line goes away', async () => {
+  const first = await open(buyer);
+  first.getState().addItem(item);
+  const draft = first.getState().items;
+  const other = await open(buyer);
+  other.getState().updateQuantity('tea', 2);
+  expect(sharesCartLine(draft, other.getState().items)).toBe(true);
+  other.getState().clearCart();
+  expect(sharesCartLine(draft, other.getState().items)).toBe(false);
+  other.getState().addItem(item);
+  await first.persist.rehydrate();
+  expect(sharesCartLine(draft, first.getState().items)).toBe(false);
+});
 it('never reads the legacy basket or persists unknown ownership', async () => {
   data.set('ecomsaas-cart', JSON.stringify({ state: { items: [{ ...item, quantity: 2 }] } }));
   const cart = await open({ kind: 'unknown' });
@@ -73,6 +86,17 @@ it('treats a transient auth error as unknown and a missing session as guest', ()
   expect(shopper(null, { name: 'AuthRetryableFetchError' })).toEqual({ kind: 'unknown' });
   expect(shopper(null, { name: 'AuthSessionMissingError' })).toEqual({ kind: 'guest' });
   expect(cartKey({ kind: 'buyer', id: ' ' })).toBeNull();
+});
+it.each([
+  ['Vendor', true],
+  ['Customer', false],
+  ['Buyer', false],
+  ['Admin', false],
+  [undefined, false],
+  ['unknown', false],
+  ['Supplier', true],
+] as const)('maps signed role %s to the checkout restriction', (role, restricted) => {
+  expect(shopper({ id: 'a', app_metadata: { role } }, null)).toEqual({ ...buyer, restricted });
 });
 it('does not expose a cart when storage is disabled', async () => {
   vi.spyOn(localStorage, 'getItem').mockImplementation(() => {

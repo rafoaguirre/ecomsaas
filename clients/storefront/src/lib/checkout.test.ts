@@ -1,5 +1,6 @@
+import { confirmPurchase, paymentIsCurrent } from './payment-approval';
 import { createHash } from 'node:crypto';
-import { inspectRecovery, resumeCheckout } from './order-recovery';
+import { inspectRecovery, resumeCheckout, finishLegacyCheckout } from './order-recovery';
 import { guestSnapshot, transferGuest } from './guest-transfer';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { prepareCheckout, verifyPurchase } from './checkout';
@@ -65,10 +66,22 @@ describe('checkout recovery', () => {
     vi.resetAllMocks();
     live = [group('a'), group('b')];
     let tail = Promise.resolve();
+    let busy = 0;
     vi.stubGlobal('navigator', {
       locks: {
-        request: (_key: string, work: () => Promise<unknown>) => {
-          const result = tail.then(work);
+        request: (
+          _key: string,
+          options: unknown,
+          callback?: (lock: unknown) => Promise<unknown>
+        ) => {
+          if (callback && busy) return callback(null);
+          const work = callback ?? (options as (lock: unknown) => Promise<unknown>);
+          busy++;
+          const result = tail
+            .then(() => work({}))
+            .finally(() => {
+              busy--;
+            });
           tail = result.then(
             () => {},
             () => {}
@@ -89,6 +102,21 @@ describe('checkout recovery', () => {
     cart = createCartStore({ kind: 'buyer', id: 'buyer' });
     await cart.persist.rehydrate();
     cart.setState({ items: live.flatMap((g) => g.items) });
+  });
+  it('checks the current role before reserving stock or transferring a guest cart', async () => {
+    getUser.mockResolvedValue({
+      data: {
+        user: {
+          id: 'buyer',
+          app_metadata: { role: 'Vendor' },
+          user_metadata: { role: 'Customer' },
+        },
+      },
+    });
+    await expect(prepareCheckout(cart, [group('a')], shipping)).rejects.toThrow('customer account');
+    await expect(transferGuest(cart, guestSnapshot())).rejects.toThrow('customer account');
+    expect(post).not.toHaveBeenCalled();
+    expect(localStorage.getItem('ecom.checkout.buyer.a')).toBeNull();
   });
   it('preserves a replacement line for the same product while an old payment settles', async () => {
     cart.getState().clearCart();
@@ -498,6 +526,325 @@ describe('checkout recovery', () => {
       if (state.kind !== 'resume') throw new Error('Missing resume');
       return state;
     }
+    async function approval() {
+      const { original, stored } = await linked();
+      get.mockImplementation(async (url: string) =>
+        url.includes('/checkout/') ? { orderId: target.id } : stored
+      );
+      const payment = {
+        ...session,
+        ...stored.total,
+        storeId: target.storeId,
+        attemptId: original.attemptId,
+        fingerprint: stored.metadata.fingerprint,
+        clientSecret: session.providerData.clientSecret,
+      };
+      const provider = {
+        id: 'one',
+        status: 'requires_payment_method',
+        amount: 200,
+        currency: 'cad',
+      };
+      const read = vi.fn(async () => provider);
+      const submit = vi.fn(async () => ({ kind: 'submitted' as const }));
+      const approve = () => confirmPurchase(cart, payment, read, submit);
+      return { payment, provider, read, submit, approve, stored };
+    }
+    it('rechecks before approval and disables both tabs until a verified receipt', async () => {
+      const { approve, payment, submit, stored } = await approval();
+      expect(paymentIsCurrent(cart, payment)).toBe(true);
+      const results = await Promise.all([approve(), approve()]);
+      expect(results.map((r) => r.kind)).toEqual(['submitted', 'stale']);
+      expect(paymentIsCurrent(cart, payment)).toBe(false);
+      expect((await approve()).kind).toBe('stale');
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect(await inspectRecovery(cart, target)).toEqual({ kind: 'verify', intent: 'one' });
+      await expect(prepareCheckout(cart, [group('a')], shipping)).rejects.toThrow('My Orders');
+      expect(post).not.toHaveBeenCalled();
+      get.mockRejectedValueOnce(new ApiError(503, 'offline'));
+      expect(await verifyPurchase(cart, 'one')).toMatchObject({ kind: 'unavailable' });
+      expect((await approve()).kind).toBe('stale');
+      cart.getState().updateQuantity('a', 3);
+      stored.payment.status = 'PAID';
+      expect(await verifyPurchase(cart, 'one')).toMatchObject({ kind: 'paid' });
+      expect(cart.getState().getItemQuantity('a')).toBe(1);
+      expect(submit).toHaveBeenCalledTimes(1);
+    });
+    it.each([
+      'paid',
+      'amount',
+      'currency',
+      'store',
+      'attempt',
+      'intent',
+      'address',
+      'missing',
+      'quantity',
+      'replacement',
+      'during provider read',
+      'account',
+      'owner',
+      'processing',
+      'unavailable',
+    ])('closes stale payment on %s', async (change) => {
+      const { approve, payment, submit, stored, read, provider } = await approval();
+      const other = createCartStore(cart.scope);
+      await other.persist.rehydrate();
+      switch (change) {
+        case 'paid':
+          stored.payment.status = 'PAID';
+          break;
+        case 'amount':
+          stored.total.amount = '100';
+          break;
+        case 'currency':
+          stored.total.currency = 'USD';
+          break;
+        case 'store':
+          stored.storeId = 'b';
+          break;
+        case 'attempt':
+          payment.attemptId = 'another';
+          break;
+        case 'intent':
+          stored.payment.providerPaymentId = 'another';
+          break;
+        case 'address':
+          stored.fulfillment.address.city = 'Different';
+          break;
+        case 'missing':
+          localStorage.removeItem('ecom.pending.buyer.one');
+          break;
+        case 'quantity':
+          other.getState().updateQuantity('a', 3);
+          break;
+        case 'replacement':
+          other.getState().removeItem('a');
+          other.getState().addItem(group('a').items[0]!, 2);
+          break;
+        case 'during provider read':
+          read.mockImplementationOnce(async () => {
+            other.getState().clearCart();
+            return provider;
+          });
+          break;
+        case 'account':
+          read.mockImplementationOnce(async () => {
+            getUser.mockResolvedValue({ data: { user: { id: 'other' } } });
+            return provider;
+          });
+          break;
+        case 'owner':
+          stored.userId = 'other';
+          break;
+        case 'processing':
+          stored.payment.status = 'PROCESSING';
+          break;
+        case 'unavailable':
+          get.mockRejectedValueOnce(new ApiError(503, 'offline'));
+          break;
+      }
+      expect((await approve()).kind).toBe('stale');
+      expect(submit).not.toHaveBeenCalled();
+      expect(post).not.toHaveBeenCalled();
+    });
+    it.each([
+      { status: 'succeeded' },
+      { status: 'processing' },
+      { status: 'requires_capture' },
+      { status: 'requires_action' },
+      { status: 'canceled' },
+      { amount: 300 },
+      { currency: 'usd' },
+      { id: 'another' },
+    ])('refuses nonpayable provider state %j', async (state) => {
+      const { approve, provider, submit } = await approval();
+      Object.assign(provider, state);
+      expect((await approve()).kind).toBe('stale');
+      expect(submit).not.toHaveBeenCalled();
+    });
+    it('keeps payment read-only and requests a cooldown when approval is throttled', async () => {
+      const { approve, read, submit } = await approval();
+      get.mockRejectedValueOnce(new ApiError(429, 'wait'));
+      expect(await approve()).toEqual({ kind: 'throttled' });
+      expect(read).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+    });
+    it('permits another explicit try after a decline but never after an unknown confirmation', async () => {
+      const { payment, read, approve, submit } = await approval();
+      const decline = await confirmPurchase(cart, payment, read, async () => ({
+        kind: 'retry',
+        message: 'Declined',
+      }));
+      expect(decline.kind).toBe('retry');
+      expect(paymentIsCurrent(cart, payment)).toBe(true);
+      submit.mockRejectedValueOnce(new TypeError('connection lost'));
+      expect((await approve()).kind).toBe('uncertain');
+      expect((await approve()).kind).toBe('stale');
+      expect(submit).toHaveBeenCalledTimes(1);
+    });
+    it('accepts the same final approval for resumed checkout and ignores unrelated store edits', async () => {
+      const { read, submit } = await approval();
+      const reopened = await resumeCheckout(cart, await review());
+      if (reopened.kind !== 'payment') throw new Error('missing payment');
+      cart.getState().updateQuantity('b', 4);
+      expect(await confirmPurchase(cart, reopened, read, submit)).toEqual({ kind: 'submitted' });
+      expect(submit).toHaveBeenCalledTimes(1);
+    });
+    const key = 'ecom.checkout.buyer.a';
+    const pending = 'ecom.pending.buyer.one';
+    function interrupt(stage: 'reply' | 'index' | 'legacy') {
+      const record = JSON.parse(localStorage.getItem(key)!);
+      if (stage === 'legacy') {
+        delete record.cartVersion;
+        delete record.lineIds;
+      } else {
+        localStorage.removeItem(pending);
+        if (stage === 'reply') {
+          delete record.orderId;
+          delete record.intent;
+        }
+      }
+      localStorage.setItem(key, JSON.stringify(record));
+      return record;
+    }
+    it.each(['reply', 'index'] as const)(
+      'recovers a lost %s from the owned attempt after reload, without a placement',
+      async (stage) => {
+        const { original } = await linked();
+        interrupt(stage);
+        const fresh = createCartStore(cart.scope);
+        await fresh.persist.rehydrate();
+        get.mockResolvedValueOnce({ orderId: target.id });
+        const state = await inspectRecovery(fresh, target);
+        expect(state.kind).toBe('resume');
+        expect(get).toHaveBeenCalledTimes(2); // Attempt lookup plus exactly one order read.
+        expect(get.mock.calls[0]?.[0]).toBe('/api/v1/stores/a/checkout/' + original.attemptId);
+        expect(post).not.toHaveBeenCalled();
+        expect(JSON.parse(localStorage.getItem(pending)!)).toEqual({
+          storeId: 'a',
+          attemptId: original.attemptId,
+          orderId: target.id,
+        });
+        if (state.kind !== 'resume') throw Error('missing recovery');
+        await resumeCheckout(fresh, state);
+        expect(post).toHaveBeenCalledTimes(1);
+        expect(post.mock.calls[0]?.[0]).toBe('/api/v1/stores/a/checkout/first/resume');
+        expect(post.mock.calls[0]?.[1]).toEqual(original);
+      }
+    );
+    it('repairs an interrupted paid receipt even with new items, then deducts only once', async () => {
+      const { stored } = await linked();
+      interrupt('reply');
+      cart.getState().updateQuantity('a', 3);
+      stored.payment.status = 'PAID';
+      get.mockResolvedValueOnce({ orderId: target.id });
+      expect(await inspectRecovery(cart, { ...target, paid: true })).toEqual({
+        kind: 'verify',
+        intent: 'one',
+      });
+      expect(cart.getState().getItemQuantity('a')).toBe(3);
+      expect(await verifyPurchase(cart, 'one')).toMatchObject({ kind: 'paid' });
+      expect(await verifyPurchase(cart, 'one')).toMatchObject({ kind: 'unlinked' });
+      expect(cart.getState().getItemQuantity('a')).toBe(1);
+      expect(post).not.toHaveBeenCalled();
+    });
+    it.each([
+      'owner',
+      'id',
+      'address',
+      'no intent',
+      'other link',
+      'changed cart',
+      'during read',
+      'unavailable',
+      'not found',
+    ])('preserves interrupted evidence on %s', async (failure) => {
+      const { stored } = await linked();
+      interrupt('reply');
+      const saved = localStorage.getItem(key);
+      if (failure === 'owner') stored.userId = 'different';
+      if (failure === 'address') stored.fulfillment.address.street = 'Different street';
+      if (failure === 'no intent') stored.payment.providerPaymentId = '';
+      if (failure === 'other link') localStorage.setItem(pending, '{"orderId":"other"}');
+      if (failure === 'changed cart') cart.getState().updateQuantity('a', 3);
+      const before = localStorage.getItem(pending);
+      get.mockImplementationOnce(async () => {
+        if (failure === 'during read') cart.dispose();
+        if (failure === 'unavailable' || failure === 'not found')
+          throw new ApiError(failure === 'unavailable' ? 503 : 404, 'wait');
+        return { orderId: failure === 'id' ? 'other' : target.id };
+      });
+      await expect(inspectRecovery(cart, target)).rejects.toThrow();
+      expect(localStorage.getItem(key)).toBe(saved);
+      expect(localStorage.getItem(pending)).toBe(before);
+      expect(post).not.toHaveBeenCalled();
+    });
+    it('retires an older verified payment only on request and never subtracts from the new cart', async () => {
+      const { stored } = await linked();
+      interrupt('legacy');
+      stored.payment.status = 'PAID';
+      get.mockImplementation(async (url: string) =>
+        url.includes('/checkout/') ? { orderId: target.id } : stored
+      );
+      const result = await inspectRecovery(cart, { ...target, paid: true });
+      expect(result.kind).toBe('legacy');
+      expect(localStorage.getItem(key)).toBeTruthy();
+      expect(cart.getState().totalItems()).toBe(4);
+      if (result.kind !== 'legacy') throw Error('missing legacy');
+      await finishLegacyCheckout(cart, result);
+      expect(localStorage.getItem(key)).toBeNull();
+      expect(localStorage.getItem(pending)).toBeNull();
+      expect(post).not.toHaveBeenCalled();
+      expect(cart.getState().totalItems()).toBe(4);
+      post.mockResolvedValueOnce(second);
+      await prepareCheckout(cart, [group('a')], shipping);
+      expect(post).toHaveBeenCalledTimes(1);
+    });
+    it.each(['PENDING', 'FAILED', 'REVIEW_REQUIRED', 'PROCESSING'])(
+      'never forgets a legacy %s order on stale evidence',
+      async (status) => {
+        const { stored } = await linked();
+        interrupt('legacy');
+        stored.payment.status = 'PAID';
+        get.mockImplementation(async (url: string) =>
+          url.includes('/checkout/') ? { orderId: target.id } : stored
+        );
+        const result = await inspectRecovery(cart, { ...target, paid: true });
+        if (result.kind !== 'legacy') throw Error('missing legacy');
+        stored.payment.status = status;
+        await expect(finishLegacyCheckout(cart, result)).rejects.toThrow();
+        expect(localStorage.getItem(key)).toBeTruthy();
+        expect(localStorage.getItem(pending)).toBeTruthy();
+        expect(cart.getState().totalItems()).toBe(4);
+        expect(post).not.toHaveBeenCalled();
+      }
+    );
+    it('shows guidance after an interrupted placement without exposing a raw browser error', async () => {
+      post.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await expect(prepareCheckout(cart, [group('a')], shipping)).rejects.toThrow('My Orders');
+      expect(localStorage.getItem(key)).toBeTruthy();
+    });
+    it('can retire only a conclusively cancelled old order, and refuses an intervening replacement', async () => {
+      const { stored } = await linked();
+      const current = localStorage.getItem(key)!;
+      const legacy = interrupt('legacy');
+      stored.payment.status = 'CANCELLED';
+      stored.status = 'CANCELLED';
+      get.mockImplementation(async (url: string) =>
+        url.includes('/checkout/') ? { orderId: target.id } : stored
+      );
+      const review = await inspectRecovery(cart, { ...target, cancelled: true });
+      if (review.kind !== 'legacy') throw Error('Expected a verified legacy order');
+      localStorage.setItem(key, current);
+      await expect(finishLegacyCheckout(cart, review)).rejects.toThrow();
+      expect(localStorage.getItem(key)).toBe(current);
+      localStorage.setItem(key, JSON.stringify(legacy));
+      await finishLegacyCheckout(cart, review);
+      expect(localStorage.getItem(key)).toBeNull();
+      expect(cart.getState().totalItems()).toBe(4);
+      expect(post).not.toHaveBeenCalled();
+    });
     it('opens the original single store and exactly replays its request on explicit approval', async () => {
       const { original } = await linked();
       const ready = await review();

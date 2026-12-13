@@ -91,13 +91,16 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
 
       {payment.method === 'STRIPE' &&
         (payment.status === 'PAID' ||
-          (payment.status === 'PENDING' && order.status === 'PLACED')) && (
+          (payment.status === 'PENDING' && order.status === 'PLACED') ||
+          (payment.status === 'CANCELLED' && order.status === 'CANCELLED')) && (
           <CartBoundary>
             <OrderRecovery
               key={order.id}
               id={order.id}
               referenceId={order.reference_id}
               storeId={order.store_id}
+              storeName={store.name}
+              cancelled={payment.status === 'CANCELLED'}
               paid={payment.status === 'PAID'}
             />
           </CartBoundary>

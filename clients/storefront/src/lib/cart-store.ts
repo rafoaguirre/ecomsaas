@@ -18,6 +18,15 @@ export interface CartItem {
   quantity: number;
 }
 
+// An empty cart can be replaced in another tab before this one observes the empty state.
+export function sharesCartLine(previous: CartItem[], current: CartItem[]) {
+  const ids = new Map(previous.map((item) => [item.productId, item]));
+  return current.some((item) => {
+    const original = ids.get(item.productId);
+    return original?.storeId === item.storeId && original.lineId === item.lineId;
+  });
+}
+
 export interface StoreGroup {
   storeId: string;
   storeName: string;

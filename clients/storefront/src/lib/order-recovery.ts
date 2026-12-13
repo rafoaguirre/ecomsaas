@@ -1,18 +1,19 @@
 import type { CheckoutSessionResponse, OrderResponse } from '@ecomsaas/contracts';
+import type { PaymentTarget } from './payment-approval';
 import type { ShippingInfo } from '@/components/shipping-form';
 import { checkoutClient } from './api-client';
 import {
   attemptKey,
   withCartLock,
   Unlinked,
-  PaymentOutcomeError,
   type CheckoutAccess,
   type CheckoutCart,
 } from './checkout-access';
-import { linkedAttempt, readAttempt, readOrder, lines, type Receipt } from './checkout-receipt';
-import { purchase, fingerprint, sameBasket } from './checkout-request';
+import { linkedAttempt, readAttempt, readOrder } from './checkout-receipt';
+import { originalPurchase, requireMatch, sameBasket } from './checkout-request';
+import { repairBinding, type RecoveryTarget, type LegacyReview } from './checkout-repair';
+export { finishLegacyCheckout, type RecoveryTarget } from './checkout-repair';
 
-export type RecoveryTarget = Receipt & { storeId: string; paid?: boolean };
 type Review = RecoveryTarget & {
   kind: 'resume';
   attemptId: string;
@@ -24,13 +25,8 @@ type Review = RecoveryTarget & {
   items: Pick<OrderResponse['items'][number], 'productName' | 'quantity'>[];
 };
 type Verify = { kind: 'verify'; intent: string };
-export type Recovery = Review | Verify | { kind: 'unlinked' };
-export type Reopened = Verify | { kind: 'payment'; intent: string; clientSecret: string };
-
-function requireMatch(matches: unknown): asserts matches {
-  if (!matches)
-    throw new PaymentOutcomeError('Check the original order before trying another payment.');
-}
+export type Recovery = LegacyReview | Review | Verify | { kind: 'unlinked' };
+export type Reopened = Verify | (PaymentTarget & { kind: 'payment'; intent: string });
 
 function binding(user: string, target: RecoveryTarget) {
   const saved = readAttempt(attemptKey(user, target.storeId));
@@ -44,24 +40,20 @@ function binding(user: string, target: RecoveryTarget) {
   return { ...attempt, intent: saved.intent };
 }
 
-function originalShipping(order: OrderResponse): ShippingInfo {
-  const { type, recipientName, address } = order.fulfillment;
-  requireMatch(type === 'SHIPPING' && recipientName && address && !address.street2);
-  const { street, city, province, postalCode, country } = address;
-  const shipping = { fullName: recipientName, street, city, state: province, postalCode, country };
-  requireMatch(Object.values(shipping).every((v) => typeof v === 'string' && v.trim()));
-  return shipping;
-}
-
 // Both opening review and approving it run under the same checkout lock.
 // The read path never consumes a receipt or requests a payment session.
-async function inspect(access: CheckoutAccess, target: RecoveryTarget, signal?: AbortSignal) {
+async function inspect(
+  access: CheckoutAccess,
+  target: RecoveryTarget,
+  signal?: AbortSignal,
+  restoredOrder?: OrderResponse
+) {
   const { user, cart, check, confirm } = access;
   const attempt = binding(user, target);
-  const order = await readOrder(user, target.storeId, attempt, signal);
+  const order = restoredOrder ?? (await readOrder(user, target.storeId, attempt, signal));
   check();
   requireMatch(order && order.referenceId === target.referenceId);
-  if (order.payment.status === 'PAID') {
+  if (attempt.confirming || order.payment.status === 'PAID') {
     requireMatch(!['CANCELLED', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(order.status));
     return { kind: 'verify' as const, intent: attempt.intent };
   }
@@ -70,17 +62,15 @@ async function inspect(access: CheckoutAccess, target: RecoveryTarget, signal?: 
       order.payment.status === 'PENDING' &&
       order.metadata?.paymentSetup === 'started'
   );
-  const shipping = originalShipping(order);
-  const body = purchase(lines(order), shipping);
-  const hash = await fingerprint(body);
-  requireMatch(hash === order.metadata.fingerprint);
+  const { shipping, body, hash } = await originalPurchase(order);
   await confirm();
   await cart.persist.rehydrate();
   function stillBound() {
     check();
     const current = binding(user, target);
     requireMatch(
-      current.intent === attempt.intent &&
+      !current.confirming &&
+        current.intent === attempt.intent &&
         current.attemptId === attempt.attemptId &&
         current.basket === attempt.basket
     );
@@ -115,13 +105,16 @@ export async function inspectRecovery(
     return await withCartLock(
       cart,
       async (access) => {
+        const repair = await repairBinding(access, target, signal);
+        if (repair?.kind === 'legacy') return repair;
+        if (target.cancelled) return { kind: 'unlinked' as const };
         // The owner-scoped server page already has the payment status. Defer the
         // fresh authenticated receipt read until the buyer chooses verification.
         if (target.paid) {
           const attempt = binding(access.user, target);
           return { kind: 'verify' as const, intent: attempt.intent };
         }
-        const result = await inspect(access, target, signal);
+        const result = await inspect(access, target, signal, repair?.order);
         return result.kind === 'ready' ? result.review : result;
       },
       signal
@@ -170,7 +163,18 @@ export function resumeCheckout(
       if (session.paid) return { kind: 'verify', intent: review.intent };
       const secret = session.providerData?.clientSecret;
       requireMatch(typeof secret === 'string' && secret.trim());
-      return { kind: 'payment', intent: review.intent, clientSecret: secret };
+      return {
+        kind: 'payment',
+        intent: review.intent,
+        clientSecret: secret,
+        orderId: review.id,
+        storeId: review.storeId,
+        paymentIntentId: review.intent,
+        fingerprint: fresh.fingerprint,
+        attemptId: fresh.attemptId,
+        amount: fresh.amount,
+        currency: fresh.currency,
+      };
     },
     signal
   );

@@ -12,17 +12,21 @@ import {
   type CheckoutAccess,
 } from './checkout-access';
 
-export type Receipt = Pick<OrderResponse, 'id' | 'referenceId'>;
+export type Receipt = Pick<OrderResponse, 'id' | 'referenceId'> & { storeName?: string };
 export type Verification =
   | { kind: 'paid' | 'pending'; order: Receipt }
   | { kind: 'unlinked' | 'review' | 'failed' | 'cancelled' | 'signIn' | 'aborted' }
   | { kind: 'unavailable'; throttled?: boolean };
-export type Attempt = {
+type OrderIdentity = {
   basket: string;
   attemptId: string;
   orderId?: string;
   intent?: string;
+};
+export type LegacyAttempt = OrderIdentity & { cartVersion?: never };
+export type Attempt = OrderIdentity & {
   cartVersion: 2;
+  confirming?: true;
   lineIds: Record<string, string | null>;
 };
 function parse(raw: string) {
@@ -35,34 +39,81 @@ function parse(raw: string) {
 function validId(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
-function validBasket(raw: string, ids: Attempt['lineIds']) {
+function validBasket(raw: string, ids?: Attempt['lineIds']) {
   const items = parse(raw);
   if (!Array.isArray(items) || !items.length) return false;
   try {
     return (
       JSON.stringify(lines({ items })) === raw &&
-      items.every((i) => ids[i.productId] === null || validId(ids[i.productId]))
+      (!ids || items.every((i) => ids[i.productId] === null || validId(ids[i.productId])))
     );
   } catch {
     return false;
   }
 }
-export function readAttempt(key: string): Attempt | undefined {
+export function readSavedAttempt(key: string): Attempt | LegacyAttempt | undefined {
   const raw = localStorage.getItem(key);
   if (raw === null) return;
   const a = parse(raw);
   if (
-    a?.cartVersion !== 2 ||
-    !validId(a.attemptId) ||
+    !validId(a?.attemptId) ||
     typeof a.basket !== 'string' ||
-    !a.lineIds ||
-    typeof a.lineIds !== 'object' ||
-    !validBasket(a.basket, a.lineIds) ||
     ((a.orderId !== undefined || a.intent !== undefined) &&
       (!validId(a.orderId) || !validId(a.intent)))
   )
     throw new Unlinked();
-  return a;
+  if (
+    a.cartVersion === undefined &&
+    a.lineIds === undefined &&
+    a.confirming === undefined &&
+    validBasket(a.basket)
+  )
+    return a as LegacyAttempt;
+  if (
+    a.cartVersion !== 2 ||
+    (a.confirming !== undefined && a.confirming !== true) ||
+    !a.lineIds ||
+    typeof a.lineIds !== 'object' ||
+    Array.isArray(a.lineIds) ||
+    !validBasket(a.basket, a.lineIds)
+  )
+    throw new Unlinked();
+  return a as Attempt;
+}
+export function readAttempt(key: string): Attempt | undefined {
+  const saved = readSavedAttempt(key);
+  if (saved && saved.cartVersion !== 2) throw new Unlinked();
+  return saved;
+}
+export function checkIndex(
+  user: string,
+  intent: string,
+  link: { storeId: string; orderId: string; attemptId: string }
+) {
+  const existing = localStorage.getItem(pendingKey(user, intent));
+  if (existing === null) return;
+  const other = parse(existing);
+  if (
+    other?.orderId !== link.orderId ||
+    other.storeId !== link.storeId ||
+    other.attemptId !== link.attemptId
+  )
+    throw new PaymentOutcomeError('This payment is linked to another checkout. Check My Orders.');
+}
+export function saveBinding(
+  user: string,
+  storeId: string,
+  attempt: Attempt,
+  orderId: string,
+  intent: string
+) {
+  const index = pendingKey(user, intent);
+  const link = { orderId, storeId, attemptId: attempt.attemptId };
+  checkIndex(user, intent, link);
+  const linked = { ...attempt, orderId, intent };
+  localStorage.setItem(attemptKey(user, storeId), JSON.stringify(linked));
+  localStorage.setItem(index, JSON.stringify(link));
+  return linked;
 }
 export function lines(group: { items: { productId: string; quantity: number }[] }) {
   const totals = new Map<string, number>();
@@ -78,11 +129,12 @@ export function lines(group: { items: { productId: string; quantity: number }[] 
 export async function readOrder(
   user: string,
   storeId: string,
-  attempt: Attempt,
-  signal?: AbortSignal
+  attempt: OrderIdentity,
+  signal?: AbortSignal,
+  verifyAttempt = false
 ) {
   let orderId = attempt.orderId;
-  if (!orderId) {
+  if (!orderId || verifyAttempt) {
     // A lost POST reply may still have reserved stock. Recover the original order before
     // deciding whether to resume it. A concurrent request can still be in flight on a 404.
     try {
@@ -91,8 +143,10 @@ export async function readOrder(
           encodeURIComponent(storeId) +
           '/checkout/' +
           encodeURIComponent(attempt.attemptId),
-        { cache: 'no-store' }
+        { cache: 'no-store', ...(signal ? { signal } : {}) }
       );
+      if (!validId(found?.orderId) || (orderId && orderId !== found.orderId))
+        throw new PaymentOutcomeError('Order does not match this checkout.');
       orderId = found.orderId;
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) return undefined;
@@ -123,8 +177,19 @@ function retire(user: string, storeId: string, attempt: Attempt) {
   if (attempt.intent) localStorage.removeItem(pendingKey(user, attempt.intent));
   localStorage.removeItem(attemptKey(user, storeId));
 }
-export function receipt({ id, referenceId }: OrderResponse): Receipt {
-  return { id, referenceId };
+export function receipt({ id, referenceId, storeName }: OrderResponse): Receipt {
+  return { id, referenceId, storeName };
+}
+export function canSettle(order: OrderResponse) {
+  return [
+    'PLACED',
+    'CONFIRMED',
+    'PROCESSING',
+    'PACKED',
+    'IN_TRANSIT',
+    'DELIVERED',
+    'COMPLETED',
+  ].includes(order.status);
 }
 export async function reconcile(
   access: CheckoutAccess,
@@ -144,18 +209,7 @@ export async function reconcile(
     return { kind: 'cancelled' };
   }
   if (status === 'FAILED') return { kind: 'failed' };
-  if (
-    ![
-      'PLACED',
-      'CONFIRMED',
-      'PROCESSING',
-      'PACKED',
-      'IN_TRANSIT',
-      'DELIVERED',
-      'COMPLETED',
-    ].includes(order.status)
-  )
-    return { kind: 'review' };
+  if (!canSettle(order)) return { kind: 'review' };
   if (['PENDING', 'PROCESSING', 'INITIATED'].includes(status))
     return { kind: 'pending', order: receipt(order) };
   if (status !== 'PAID' || !order.payment.providerPaymentId) return { kind: 'review' };

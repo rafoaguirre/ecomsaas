@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useState, useEffect } from 'react';
 import { ShadcnButton } from '@ecomsaas/ui/shadcn';
 import { useCartApi, useCartStore } from '@/lib/cart-provider';
+import type { PaymentIssue } from '@/lib/payment-approval';
 import { verifyPurchase, type Verification, type Receipt } from '@/lib/checkout';
 
 export function OrderSummary({
@@ -26,6 +27,7 @@ export function OrderSummary({
               className="font-semibold text-brand-600 underline"
               href={'/orders/' + encodeURIComponent(o.id)}
             >
+              {o.storeName && <>{o.storeName} · </>}
               {o.referenceId}
             </Link>
           </li>
@@ -65,29 +67,40 @@ const messages = {
   failed: 'Payment failed. Check My Orders before retrying.',
   cancelled: 'Payment was cancelled. Check My Orders before retrying.',
 };
+const guidance: Record<PaymentIssue, string> = {
+  stale:
+    'Your cart or payment may have changed. We closed this form without submitting a payment. Check the order status before continuing.',
+  uncertain:
+    'The payment connection was interrupted. Check the status before trying another payment.',
+  throttled: 'We couldn’t check this order yet. No payment was submitted from this form.',
+};
 export function PaymentCheck({
   intent,
-  uncertain = false,
+  issue,
   alreadyPaid = false,
   expectedOrderId,
   onPaid,
 }: {
   intent: string | null;
-  uncertain?: boolean;
+  issue?: PaymentIssue;
   alreadyPaid?: boolean;
   expectedOrderId?: string;
   onPaid?: (receipt: Receipt) => void;
 }) {
   const cart = useCartApi();
-  const [run, setRun] = useState(uncertain ? 0 : 1);
+  const [run, setRun] = useState(issue ? 0 : 1);
   const [result, setResult] = useState<Verification | undefined>(
-    uncertain ? { kind: 'unavailable' } : undefined
+    issue ? { kind: 'unavailable' } : undefined
   );
-  const [waiting, setWaiting] = useState(false);
+  const [waiting, setWaiting] = useState(issue === 'throttled');
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setWaiting(false), 60000);
+    return () => clearTimeout(timer);
+  }, [waiting]);
   useEffect(() => {
     if (!run) return;
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
     void verifyPurchase(cart, intent, controller.signal, expectedOrderId).then((value) => {
       if (controller.signal.aborted || !cart.isActive() || value.kind === 'aborted') return;
       if (value.kind === 'paid' && onPaid) {
@@ -96,14 +109,10 @@ export function PaymentCheck({
       }
       if (value.kind === 'unavailable' && value.throttled) {
         setWaiting(true);
-        timer = setTimeout(() => setWaiting(false), 60000);
       }
       setResult(value);
     });
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
+    return () => controller.abort();
   }, [cart, intent, run, onPaid, expectedOrderId]);
   if (!result || result.kind === 'aborted')
     return (
@@ -118,8 +127,8 @@ export function PaymentCheck({
       <p role="status">
         {alreadyPaid && result.kind === 'unavailable'
           ? 'Your order is paid. We couldn’t update this cart yet. Check again to finish without another payment.'
-          : !run
-            ? 'The payment connection was interrupted. Check the status before trying another payment.'
+          : !run && issue
+            ? guidance[issue]
             : messages[result.kind]}
       </p>
       {waiting && <p>Please wait a minute before checking again.</p>}
@@ -138,7 +147,8 @@ export function PaymentCheck({
         )}
         {result.kind === 'pending' ? (
           <Link className="underline" href={'/orders/' + encodeURIComponent(result.order.id)}>
-            View order {result.order.referenceId}
+            View order {result.order.storeName && <>{result.order.storeName} · </>}
+            {result.order.referenceId}
           </Link>
         ) : result.kind === 'signIn' ? (
           <Link className="underline" href="/login?next=/orders">

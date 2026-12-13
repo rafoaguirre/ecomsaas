@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
+import { sharesCartLine, type CartItem } from '@/lib/cart-store';
 import { CartLine } from '@/components/cart-line';
 import Link from 'next/link';
 import { buttonVariants, ShadcnButton, ShadcnSeparator } from '@ecomsaas/ui/shadcn';
@@ -13,6 +14,7 @@ import { ShippingForm, emptyShipping } from '@/components/shipping-form';
 import { StripeProvider } from '@/components/stripe-provider';
 import { PaymentForm } from '@/components/payment-form';
 
+import type { PaymentIssue } from '@/lib/payment-approval';
 import { prepareCheckout, type Receipt } from '@/lib/checkout';
 
 type Step = 'review' | 'shipping' | 'payment' | 'success' | 'verify' | 'address';
@@ -27,7 +29,8 @@ export default function CheckoutPage() {
 function Checkout() {
   const cart = useCartApi();
   const [shipping, setShipping] = useState(emptyShipping);
-  const [uncertain, setUncertain] = useState(false);
+  const [draftLines, setDraftLines] = useState<CartItem[]>([]);
+  const [issue, setIssue] = useState<PaymentIssue>();
   const [problem, setProblem] = useState('');
   const items = useCartStore((s) => s.items);
   const groupedByStore = useCartStore((s) => s.groupedByStore);
@@ -41,12 +44,19 @@ function Checkout() {
   const [completed, setCompleted] = useState<Receipt[]>([]);
 
   useEffect(() => {
-    if (items.length === 0 && !isCreatingOrder && (step === 'address' || step === 'shipping')) {
+    const abandoned =
+      !items.length || (draftLines.length > 0 && !sharesCartLine(draftLines, items));
+    if (
+      abandoned &&
+      !isCreatingOrder &&
+      (step === 'review' || step === 'address' || step === 'shipping')
+    ) {
+      if (draftLines.length) setDraftLines([]);
       setShipping(emptyShipping);
       setStep('review');
       setProblem('');
     }
-  }, [items.length, isCreatingOrder, step]);
+  }, [items, draftLines, isCreatingOrder, step]);
   const groups = groupedByStore();
   const subtotals = subtotalsByCurrency();
 
@@ -65,12 +75,20 @@ function Checkout() {
     },
     [currentSessionIndex, checkoutSessions.length]
   );
+  if (cart.scope.kind === 'buyer' && cart.scope.restricted)
+    return (
+      <section className="mx-auto max-w-lg p-8 text-center">
+        <h1 className="font-display text-xl font-bold">Checkout needs a customer account</h1>
+        <p className="mt-3">Switch accounts above. Each account keeps its own cart.</p>
+      </section>
+    );
   if (step === 'verify' && currentSession)
     return (
       <PaymentCheck
         key={currentSessionIndex}
         intent={currentSession.paymentIntentId}
-        uncertain={uncertain}
+        expectedOrderId={currentSession.orderId}
+        issue={issue}
         onPaid={onPaid}
       />
     );
@@ -100,7 +118,8 @@ function Checkout() {
       const { sessions, paid, deferred } = await prepareCheckout(cart, groups, shipping);
       setDeferred(deferred);
       setCompleted(paid);
-      if (!sessions.length) setShipping(emptyShipping);
+      setShipping(emptyShipping);
+      setDraftLines([]);
       setCheckoutSessions(sessions);
       setCurrentSessionIndex(0);
       setStep(sessions.length ? 'payment' : 'success');
@@ -112,8 +131,8 @@ function Checkout() {
     }
   };
 
-  function verify(unknown: boolean) {
-    setUncertain(unknown);
+  function verify(problem?: PaymentIssue) {
+    setIssue(problem);
     setStep('verify');
   }
 
@@ -198,7 +217,10 @@ function Checkout() {
           <div className="rounded-lg border border-border bg-white p-4 sm:p-6">
             <ShippingForm
               value={shipping}
-              onChange={setShipping}
+              onChange={(value) => {
+                setShipping(value);
+                setDraftLines(items);
+              }}
               onSubmit={() => {
                 setProblem('');
                 setStep('address');
@@ -283,11 +305,11 @@ function Checkout() {
           )}
 
           <div className="rounded-lg border border-border bg-white p-4 sm:p-6">
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="font-display text-lg font-semibold text-foreground">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h3 className="min-w-0 flex-1 basis-36 font-display text-lg font-semibold text-foreground [overflow-wrap:anywhere]">
                 Payment for {currentSession.storeName}
               </h3>
-              <span className="text-sm font-medium text-muted">
+              <span className="shrink-0 whitespace-nowrap text-sm font-medium text-muted">
                 {formatPrice({
                   amount: currentSession.amount,
                   currency: currentSession.currency,
@@ -295,7 +317,11 @@ function Checkout() {
               </span>
             </div>
             <StripeProvider key={currentSessionIndex} clientSecret={currentSession.clientSecret}>
-              <PaymentForm onSuccess={() => verify(false)} onUncertain={() => verify(true)} />
+              <PaymentForm
+                payment={currentSession}
+                onSuccess={() => verify()}
+                onUncertain={verify}
+              />
             </StripeProvider>
           </div>
 

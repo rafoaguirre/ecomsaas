@@ -81,8 +81,8 @@ export default async function OrderHistoryPage() {
             return (
               <Link key={order.id} href={`/orders/${order.id}`} className="block">
                 <ShadcnCard className="transition-shadow hover:shadow-md">
-                  <ShadcnCardContent className="flex items-center justify-between p-5">
-                    <div className="min-w-0 flex-1">
+                  <ShadcnCardContent className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5">
+                    <div className="min-w-0 flex-1 basis-52 [overflow-wrap:anywhere]">
                       <div className="flex flex-wrap items-center gap-3">
                         <p className="font-medium text-foreground">{order.reference_id}</p>
                         <ShadcnBadge variant={cfg?.variant ?? 'secondary'}>
@@ -96,7 +96,7 @@ export default async function OrderHistoryPage() {
                         {order.storeName} &middot; {formatDate(order.created_at)}
                       </p>
                     </div>
-                    <div className="text-right">
+                    <div className="ml-auto flex shrink-0 items-center gap-3 whitespace-nowrap text-right sm:block">
                       <p className="font-semibold text-foreground">
                         {formatMoney(order.total_amount, order.total_currency)}
                       </p>

@@ -7,6 +7,7 @@ import { ApiError } from '@/lib/api-client';
 import { useCartApi } from '@/lib/cart-provider';
 import { attemptKey, pendingKey } from '@/lib/checkout-access';
 import {
+  finishLegacyCheckout,
   inspectRecovery,
   resumeCheckout,
   type Recovery,
@@ -14,6 +15,7 @@ import {
   type Reopened,
 } from '@/lib/order-recovery';
 import { formatPrice } from '@/lib/formatting';
+import type { PaymentIssue } from '@/lib/payment-approval';
 import { PaymentCheck } from '@/components/payment-check';
 import { StripeProvider } from '@/components/stripe-provider';
 import { PaymentForm } from '@/components/payment-form';
@@ -21,8 +23,8 @@ import { PaymentForm } from '@/components/payment-form';
 type Screen =
   | Recovery
   | Reopened
-  | { kind: 'checking' | 'blocked' | 'throttled' | 'done' | 'opening' }
-  | { kind: 'confirm'; intent: string; uncertain: boolean };
+  | { kind: 'checking' | 'blocked' | 'throttled' | 'done' | 'retired' | 'opening' }
+  | { kind: 'confirm'; intent: string; issue?: PaymentIssue };
 
 function recoveryError(error: unknown): Screen {
   return { kind: error instanceof ApiError && error.status === 429 ? 'throttled' : 'blocked' };
@@ -31,6 +33,8 @@ export function OrderRecovery({
   id,
   referenceId,
   storeId,
+  storeName,
+  cancelled,
   paid,
 }: RecoveryTarget & { paid: boolean }) {
   const cart = useCartApi();
@@ -45,7 +49,7 @@ export function OrderRecovery({
   useEffect(() => {
     const request = new AbortController();
     controller.current = request;
-    void inspectRecovery(cart, { id, storeId, referenceId, paid }, request.signal)
+    void inspectRecovery(cart, { id, storeId, referenceId, paid, cancelled }, request.signal)
       .then((next) => {
         if (request.signal.aborted) return;
         if (next.kind === 'verify' && !paid) router.refresh();
@@ -55,13 +59,10 @@ export function OrderRecovery({
         if (!request.signal.aborted) setScreen(recoveryError(error));
       });
     return () => request.abort();
-  }, [cart, id, storeId, referenceId, paid, router]);
+  }, [cart, id, storeId, referenceId, paid, cancelled, router]);
 
   useEffect(() => {
-    if (
-      cart.scope.kind !== 'buyer' ||
-      (screen.kind !== 'resume' && screen.kind !== 'payment' && screen.kind !== 'verify')
-    )
+    if (cart.scope.kind !== 'buyer' || (screen.kind !== 'resume' && screen.kind !== 'verify'))
       return;
     const keys = [attemptKey(cart.scope.id, storeId), pendingKey(cart.scope.id, screen.intent)];
     function invalidate(event: StorageEvent) {
@@ -82,7 +83,39 @@ export function OrderRecovery({
       if (!signal.aborted) setScreen(recoveryError(error));
     }
   }
-  if (screen.kind === 'done' || (screen.kind === 'unlinked' && paid)) return null;
+  if (screen.kind === 'done' || (screen.kind === 'unlinked' && (paid || cancelled))) return null;
+  if (screen.kind === 'retired')
+    return (
+      <p role="status" className="mb-5">
+        Earlier checkout link removed. Your cart is unchanged.
+      </p>
+    );
+  if (screen.kind === 'legacy')
+    return (
+      <section className="mb-6 space-y-3 rounded-lg border border-border bg-white p-5">
+        <h2 className="font-semibold">Finish an earlier checkout</h2>
+        <p>
+          This order is resolved. Remove its old checkout link to shop at this store again. Your
+          order history and current cart will stay unchanged.
+        </p>
+        <ShadcnButton
+          variant="secondary"
+          onClick={async () => {
+            const signal = controller.current?.signal;
+            if (!signal || signal.aborted) return;
+            setScreen({ kind: 'checking' });
+            try {
+              await finishLegacyCheckout(cart, screen, signal);
+              if (!signal.aborted) setScreen({ kind: 'retired' });
+            } catch (error) {
+              if (!signal.aborted) setScreen(recoveryError(error));
+            }
+          }}
+        >
+          Finish earlier checkout
+        </ShadcnButton>
+      </section>
+    );
   if (screen.kind === 'checking' || screen.kind === 'opening')
     return (
       <p className="mb-5 text-sm" role="status">
@@ -95,7 +128,7 @@ export function OrderRecovery({
         alreadyPaid={paid}
         expectedOrderId={id}
         intent={screen.intent}
-        uncertain={screen.uncertain}
+        issue={screen.issue}
         onPaid={finish}
       />
     );
@@ -104,7 +137,7 @@ export function OrderRecovery({
       <div className="mb-5">
         <ShadcnButton
           variant="secondary"
-          onClick={() => setScreen({ kind: 'confirm', intent: screen.intent, uncertain: false })}
+          onClick={() => setScreen({ kind: 'confirm', intent: screen.intent })}
         >
           Verify payment
         </ShadcnButton>
@@ -113,15 +146,15 @@ export function OrderRecovery({
   if (screen.kind === 'payment')
     return (
       <section className="mb-6 space-y-4 rounded-lg border border-border bg-white p-5">
-        <h2 className="font-semibold">Payment for {referenceId}</h2>
+        <h2 className="font-semibold">
+          Payment for {storeName} · {referenceId}
+        </h2>
+        <p className="whitespace-nowrap font-medium">{formatPrice(screen)}</p>
         <StripeProvider clientSecret={screen.clientSecret}>
           <PaymentForm
-            onSuccess={() =>
-              setScreen({ kind: 'confirm', intent: screen.intent, uncertain: false })
-            }
-            onUncertain={() =>
-              setScreen({ kind: 'confirm', intent: screen.intent, uncertain: true })
-            }
+            payment={screen}
+            onSuccess={() => setScreen({ kind: 'confirm', intent: screen.intent })}
+            onUncertain={(issue) => setScreen({ kind: 'confirm', intent: screen.intent, issue })}
           />
         </StripeProvider>
       </section>
@@ -134,7 +167,7 @@ export function OrderRecovery({
           : screen.kind === 'unlinked'
             ? 'This browser has no matching checkout. Try the browser you used to place the order.'
             : 'We couldn’t verify the original checkout. Reload to check the latest status.'}{' '}
-        If you need help, contact support with {referenceId} before paying again.
+        If you need help, contact support with {storeName} · {referenceId} before paying again.
       </p>
     );
   if (!reviewing)
@@ -148,7 +181,9 @@ export function OrderRecovery({
   const { fullName, street, city, state, postalCode, country } = screen.shipping;
   return (
     <section className="mb-6 space-y-4 rounded-lg border border-border bg-white p-5">
-      <h2 className="font-display text-lg font-semibold">Review order {referenceId}</h2>
+      <h2 className="font-display text-lg font-semibold">
+        Review order {storeName} · {referenceId}
+      </h2>
       <ul>
         {screen.items.map((item, index) => (
           <li key={index}>

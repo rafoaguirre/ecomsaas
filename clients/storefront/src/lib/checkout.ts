@@ -1,4 +1,4 @@
-import { purchase, sameBasket } from './checkout-request';
+import { fingerprint, purchase, sameBasket } from './checkout-request';
 import { supportsCheckoutCurrency } from '@ecomsaas/domain';
 import type { CheckoutSessionResponse } from '@ecomsaas/contracts';
 import type { ShippingInfo } from '@/components/shipping-form';
@@ -6,13 +6,13 @@ import { checkoutClient, ApiError } from './api-client';
 import type { StoreGroup } from './cart-store';
 import {
   attemptKey,
-  pendingKey,
   withCartLock,
   PaymentOutcomeError,
   type CheckoutCart,
 } from './checkout-access';
 import {
   readAttempt,
+  saveBinding,
   readOrder,
   lines,
   reconcile,
@@ -20,8 +20,10 @@ import {
   type Receipt,
   type Attempt,
 } from './checkout-receipt';
+import type { PaymentTarget } from './payment-approval';
+
 export { verifyPurchase, type Receipt, type Verification } from './checkout-receipt';
-type Session = CheckoutSessionResponse & { clientSecret: string; storeName: string };
+type Session = CheckoutSessionResponse & PaymentTarget & { storeName: string };
 
 export async function prepareCheckout(
   cart: CheckoutCart,
@@ -73,6 +75,10 @@ export async function prepareCheckout(
           continue;
         }
         if (state !== 'cancelled') {
+          if (previous.confirming)
+            throw new PaymentOutcomeError(
+              'Payment may still be in progress. Check My Orders before trying again.'
+            );
           if (changed)
             throw new Error(
               'Review the earlier checkout for this store before paying for an edited cart.'
@@ -96,6 +102,8 @@ export async function prepareCheckout(
         basket: JSON.stringify(items),
         attemptId: crypto.randomUUID(),
       };
+      const body = purchase(items, shipping);
+      const hash = await fingerprint(body);
       await confirm();
       await cart.persist.rehydrate();
       check();
@@ -112,7 +120,7 @@ export async function prepareCheckout(
           '/api/v1/stores/' + group.storeId + '/checkout',
           {
             attemptId: attempt.attemptId,
-            ...purchase(items, shipping),
+            ...body,
           }
         );
       } catch (error) {
@@ -130,6 +138,14 @@ export async function prepareCheckout(
           if (sessions.length || paid.length) return { sessions, paid, deferred: true };
           throw new Error('Please wait a minute before resuming checkout.');
         }
+        if (
+          error instanceof TypeError ||
+          error instanceof SyntaxError ||
+          (error instanceof ApiError && error.status >= 500)
+        )
+          throw new PaymentOutcomeError(
+            'We lost the order response. Check My Orders to resume any pending orders before trying again.'
+          );
         throw error;
       }
       check();
@@ -142,15 +158,12 @@ export async function prepareCheckout(
         throw new PaymentOutcomeError(
           'Checkout returned unexpected payment details. Check your orders.'
         );
-      const linked = { ...attempt, orderId: session.orderId, intent: session.paymentIntentId };
-      localStorage.setItem(key, JSON.stringify(linked));
-      localStorage.setItem(
-        pendingKey(user, session.paymentIntentId),
-        JSON.stringify({
-          orderId: session.orderId,
-          storeId: group.storeId,
-          attemptId: attempt.attemptId,
-        })
+      const linked = saveBinding(
+        user,
+        group.storeId,
+        attempt,
+        session.orderId,
+        session.paymentIntentId
       );
       if (session.paid) {
         const order = await readOrder(user, group.storeId, linked);
@@ -161,7 +174,14 @@ export async function prepareCheckout(
       }
       const secret = session.providerData?.clientSecret;
       if (typeof secret !== 'string' || !secret) throw new Error('Payment setup is incomplete.');
-      sessions.push({ ...session, clientSecret: secret, storeName: group.storeName });
+      sessions.push({
+        ...session,
+        clientSecret: secret,
+        storeName: group.storeName,
+        storeId: group.storeId,
+        attemptId: attempt.attemptId,
+        fingerprint: hash,
+      });
     }
     return { sessions, paid, deferred: false };
   });
