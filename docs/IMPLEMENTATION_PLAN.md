@@ -52,6 +52,7 @@ external-service limits are defined in the [deployment guide](../infra/terraform
 
 - [x] Validate build, types, lint, unit/API tests, deployment regressions, actual container startup, and historical database upgrade contracts for the reviewed deployment changes.
 - [x] Reconcile the project overview, architecture, decisions, and implementation inventory with current code and replace the stale calendar with M1–M4.
+- [x] Apply the [account role policy](../packages/domain/src/commerce-roles.ts) before vendor onboarding and checkout. Test denied creation requests, direct visits and refreshes with the wrong account. Repeat the [auth checklist](SUPABASE_AUTH.md) in the selected release environment.
 - [ ] Pass GitHub PR checks for the release candidate and record the exact schema version, immutable API/worker images where applicable, and queue/runtime configuration.
 - [ ] Rehearse backup/restore and a supported rollback in a disposable environment. Retain the additive recovery schema; earlier unversioned JSON notification clients require patched v2 images.
 - [ ] Apply and smoke one chosen low-cost environment, including profile-specific scheduled execution, payment/webhook processing in test mode, notification delivery, and external-service configuration.
@@ -82,6 +83,8 @@ An untested scale deployment is described as a reference, without capacity claim
 - [x] Move checkout and normalized webhook handling into application use cases. Batch product reads and share checkout response types.
 - [x] Show fulfillment and payment separately in buyer and vendor history. The printable invoice displays the payment status. In My Orders, resume a pending Stripe reservation only in the original browser with matching buyer, store, saved attempt, cart lines and shipping. A paid return can verify the receipt without another payment submission.
 - [x] Exercise interrupted same-browser checkout locally with Stripe test mode. The stock API handled a decline and retry, signed success delivery, duplicate delivery, delayed delivery and fulfillment. One paid ledger entry and one stock deduction were observed per completed order. Deploy the API with `POST /api/v1/stores/:storeId/checkout/:orderId/resume` before the matching storefront. The resume route requires an existing order and attached intent.
+- [x] Close stale payment forms and recheck each approval against the current buyer, reservation, persisted basket and Stripe intent in [payment-approval.ts](../clients/storefront/src/lib/payment-approval.ts). Clear abandoned shipping drafts even when the last line disappears from Review.
+- [x] Repair missing checkout links after a lost response or interrupted storage write through the authenticated attempt lookup. Allow explicit retirement of verified terminal records without line identifiers. See [checkout-repair.ts](../clients/storefront/src/lib/checkout-repair.ts) and [recovery checks](STRIPE_SETUP.md#interrupted-payments-and-upgrades).
 - [ ] Support recovery after loss of browser storage. Define self-service handling for edited shipping inputs and expired or ambiguous attempts. These require review today.
 - [ ] Exercise concurrent tabs, later-store failure, interrupted redirects, provider timeout, delayed or replayed webhooks and cross-user isolation in the deployed browser flow.
 
@@ -630,7 +633,7 @@ header provider. The wrappers contain application-specific authentication wiring
 
 **Goal:** Store configuration interface
 
-**Status:** Complete — tabbed settings page (General, Contact, Address).
+**Status** Store details, contact information, activation and business address share a validated form.
 
 **Deliverables:**
 
@@ -645,7 +648,7 @@ header provider. The wrappers contain application-specific authentication wiring
 - ✅ Vendor can manage the implemented store/product/order fields; deferred settings remain listed above
 - ✅ All forms validated
 - ✅ Good UX (loading states, toast feedback, errors)
-- ⬜ Mobile responsive (basic layout works, polish deferred)
+- ✅ Mobile navigation, vendor order actions and printable packing slips checked locally in Chrome. Physical device and other browser checks remain open.
 
 ---
 
