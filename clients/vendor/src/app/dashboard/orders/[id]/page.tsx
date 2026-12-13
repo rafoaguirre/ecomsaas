@@ -11,7 +11,13 @@ import {
 import { vendorOrder } from '@/lib/order-query';
 import { vendorTransitions } from '@ecomsaas/domain';
 import { OrderStatusActions } from './order-status-actions';
-import { ORDER_STATUS_CONFIG, formatMoney, formatDateTime, formatAddress } from '../order-utils';
+import {
+  paymentLabel,
+  ORDER_STATUS_CONFIG,
+  formatMoney,
+  formatDateTime,
+  formatAddress,
+} from '../order-utils';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -69,13 +75,16 @@ export default async function OrderDetailPage({ params }: PageProps) {
           </svg>
           Back to Orders
         </Link>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-bold tracking-tight text-gray-900">
             Order {order.reference_id}
           </h1>
           <ShadcnBadge variant={ORDER_STATUS_CONFIG[order.status]?.variant ?? 'secondary'}>
             {ORDER_STATUS_CONFIG[order.status]?.label ?? order.status}
           </ShadcnBadge>
+          <span className="text-sm font-medium text-foreground">
+            {paymentLabel(payment.status, payment.method)}
+          </span>
         </div>
         <p className="mt-1 text-sm text-gray-500">
           Placed on {formatDateTime(order.created_at)}
@@ -252,12 +261,10 @@ export default async function OrderDetailPage({ params }: PageProps) {
                     <dd className="text-gray-900">{payment.method}</dd>
                   </div>
                 )}
-                {payment.status && (
-                  <div>
-                    <dt className="text-gray-500">Status</dt>
-                    <dd className="text-gray-900">{payment.status}</dd>
-                  </div>
-                )}
+                <div>
+                  <dt className="text-gray-500">Status</dt>
+                  <dd className="text-gray-900">{paymentLabel(payment.status)}</dd>
+                </div>
                 {payment.transactionId && (
                   <div>
                     <dt className="text-gray-500">Transaction ID</dt>

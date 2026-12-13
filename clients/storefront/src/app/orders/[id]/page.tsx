@@ -2,7 +2,6 @@ import Link from 'next/link';
 
 import {
   ShadcnBadge,
-  ShadcnButton,
   ShadcnCard,
   ShadcnCardContent,
   ShadcnCardHeader,
@@ -10,7 +9,13 @@ import {
   ShadcnSeparator,
 } from '@ecomsaas/ui/shadcn';
 import { customerOrder } from '@/lib/order-query';
-import { ORDER_STATUS_CONFIG, formatMoney, formatDateTime, formatAddress } from '@/lib/order-utils';
+import {
+  paymentLabel,
+  ORDER_STATUS_CONFIG,
+  formatMoney,
+  formatDateTime,
+  formatAddress,
+} from '@/lib/order-utils';
 import { OrderTimeline } from './order-timeline';
 
 interface PageProps {
@@ -44,6 +49,7 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
     };
   };
 
+  const payment = (order.payment ?? {}) as { method?: string; status?: string };
   const cfg = ORDER_STATUS_CONFIG[order.status];
 
   return (
@@ -65,13 +71,16 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
           </svg>
           Back to Orders
         </Link>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <h1 className="font-display text-2xl font-bold text-foreground">
             Order {order.reference_id}
           </h1>
           <ShadcnBadge variant={cfg?.variant ?? 'secondary'}>
             {cfg?.label ?? order.status}
           </ShadcnBadge>
+          <span className="text-sm font-medium text-foreground">
+            {paymentLabel(payment.status, payment.method)}
+          </span>
         </div>
         <p className="mt-1 text-sm text-muted">
           Placed on {formatDateTime(order.created_at)} &middot; {store.name}
@@ -247,23 +256,11 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
           {/* Actions */}
           <ShadcnCard>
             <ShadcnCardContent className="p-5">
-              <Link href={`/orders/${order.id}/invoice`}>
-                <ShadcnButton variant="secondary" className="w-full">
-                  <svg
-                    className="mr-2 h-4 w-4"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    strokeWidth="1.5"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m.75 12l3 3m0 0l3-3m-3 3v-6m-1.5-9H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"
-                    />
-                  </svg>
-                  Download Invoice
-                </ShadcnButton>
+              <Link
+                href={`/orders/${order.id}/invoice`}
+                className="block rounded-md border border-border px-3 py-2 text-center text-sm font-medium hover:bg-neutral-50"
+              >
+                View printable invoice
               </Link>
             </ShadcnCardContent>
           </ShadcnCard>

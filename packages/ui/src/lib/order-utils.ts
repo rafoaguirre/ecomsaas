@@ -78,3 +78,39 @@ export function formatAddress(
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(', ') : null;
 }
+
+const paymentLabels: Record<string, string> = {
+  PENDING: 'Payment pending',
+  INITIATED: 'Payment initiated',
+  PROCESSING: 'Payment processing',
+  PAID: 'Paid',
+  PARTIALLY_PAID: 'Partially paid',
+  REVIEW_REQUIRED: 'Payment needs review',
+  FAILED: 'Payment failed',
+  REFUNDED: 'Refunded',
+  PARTIALLY_REFUNDED: 'Partially refunded',
+  CANCELLED: 'Payment cancelled',
+};
+export function paymentLabel(status?: string | null, method?: string | null) {
+  if (!status || !Object.hasOwn(paymentLabels, status)) return 'Payment status unavailable';
+  return paymentLabels[status] + (method === 'CASH' ? ' · Cash' : '');
+}
+
+export function invoiceMessage(status?: string | null) {
+  switch (status) {
+    case 'PAID':
+      return 'Thank you for your purchase!';
+    case 'REVIEW_REQUIRED':
+      return 'Please contact support before making another payment.';
+    case 'PARTIALLY_PAID':
+      return 'Only part of the order total has been paid.';
+    case 'PARTIALLY_REFUNDED':
+      return 'Part of your payment has been refunded.';
+    case 'REFUNDED':
+      return 'Your payment has been refunded.';
+    case 'CANCELLED':
+      return 'This payment was cancelled.';
+    default:
+      return 'Payment has not been confirmed. This invoice is not proof of payment.';
+  }
+}

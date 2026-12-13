@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { ShadcnBadge, ShadcnCard, ShadcnCardContent } from '@ecomsaas/ui/shadcn';
 import { createClient } from '@/lib/supabase/server';
-import { ORDER_STATUS_CONFIG, formatMoney, formatDate } from '@/lib/order-utils';
+import { paymentLabel, ORDER_STATUS_CONFIG, formatMoney, formatDate } from '@/lib/order-utils';
 
 export default async function OrderHistoryPage() {
   const supabase = await createClient();
@@ -15,7 +15,7 @@ export default async function OrderHistoryPage() {
   const { data: orders, error } = await supabase
     .from('orders')
     .select(
-      'id, reference_id, status, total_amount, total_currency, created_at, store_id, stores(name)'
+      'id, reference_id, status, payment_status:payment->>status, payment_method:payment->>method, total_amount, total_currency, created_at, store_id, stores(name)'
     )
     .eq('user_id', user.id)
     .order('created_at', { ascending: false })
@@ -27,6 +27,8 @@ export default async function OrderHistoryPage() {
       id: string;
       reference_id: string;
       status: string;
+      payment_status: string | null;
+      payment_method: string | null;
       total_amount: number;
       total_currency: string;
       created_at: string;
@@ -81,11 +83,14 @@ export default async function OrderHistoryPage() {
                 <ShadcnCard className="transition-shadow hover:shadow-md">
                   <ShadcnCardContent className="flex items-center justify-between p-5">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-3">
                         <p className="font-medium text-foreground">{order.reference_id}</p>
                         <ShadcnBadge variant={cfg?.variant ?? 'secondary'}>
                           {cfg?.label ?? order.status}
                         </ShadcnBadge>
+                        <span className="text-sm font-medium text-foreground">
+                          {paymentLabel(order.payment_status, order.payment_method)}
+                        </span>
                       </div>
                       <p className="mt-1 text-sm text-muted">
                         {order.storeName} &middot; {formatDate(order.created_at)}

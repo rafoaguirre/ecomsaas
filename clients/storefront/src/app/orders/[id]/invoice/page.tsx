@@ -1,7 +1,13 @@
 import Link from 'next/link';
 
 import { customerOrder } from '@/lib/order-query';
-import { formatMoney, formatDate, formatAddress } from '@/lib/order-utils';
+import {
+  paymentLabel,
+  invoiceMessage,
+  formatMoney,
+  formatDate,
+  formatAddress,
+} from '@/lib/order-utils';
 import { PrintButton } from '@/components/print-button';
 
 interface PageProps {
@@ -11,6 +17,7 @@ interface PageProps {
 export default async function InvoicePage({ params }: PageProps) {
   const { id } = await params;
   const { order, store, user } = await customerOrder(id);
+  const payment = (order.payment ?? {}) as { method?: string; status?: string };
   const items = (order.order_items ?? []) as Array<{
     id: string;
     product_name: string;
@@ -65,6 +72,9 @@ export default async function InvoicePage({ params }: PageProps) {
           <div>
             <h1 className="text-2xl font-bold text-foreground">INVOICE</h1>
             <p className="mt-1 text-sm text-muted">#{order.reference_id}</p>
+            <p className="mt-2 text-sm font-semibold">
+              {paymentLabel(payment.status, payment.method)}
+            </p>
           </div>
           <div className="text-right text-sm">
             <p className="font-semibold text-foreground">{store.name}</p>
@@ -158,7 +168,7 @@ export default async function InvoicePage({ params }: PageProps) {
         </div>
 
         {/* Footer */}
-        <p className="mt-10 text-center text-xs text-muted">Thank you for your purchase!</p>
+        <p className="mt-10 text-center text-xs text-muted">{invoiceMessage(payment.status)}</p>
       </div>
     </section>
   );

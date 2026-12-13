@@ -9,7 +9,7 @@ import {
 import { createClient } from '@/lib/supabase/server';
 import { requireStoreId } from '@/lib/auth';
 import { StatusFilter } from './status-filter';
-import { ORDER_STATUS_CONFIG, formatMoney, formatDate } from './order-utils';
+import { paymentLabel, ORDER_STATUS_CONFIG, formatMoney, formatDate } from './order-utils';
 
 interface PageProps {
   searchParams: Promise<{ status?: string }>;
@@ -23,7 +23,7 @@ export default async function OrdersPage({ searchParams }: PageProps) {
   let query = supabase
     .from('orders')
     .select(
-      'id, reference_id, status, total_amount, total_currency, created_at, recipient:fulfillment->>recipientName'
+      'id, reference_id, status, payment_status:payment->>status, payment_method:payment->>method, total_amount, total_currency, created_at, recipient:fulfillment->>recipientName'
     )
     .eq('store_id', storeId)
     .order('created_at', { ascending: false })
@@ -36,7 +36,17 @@ export default async function OrdersPage({ searchParams }: PageProps) {
   const { data: orders, error } = await query;
 
   if (error) throw new Error('Order history unavailable');
-  const items = orders ?? [];
+  const items = (orders ?? []) as Array<{
+    id: string;
+    reference_id: string;
+    status: string;
+    recipient: string | null;
+    payment_status: string | null;
+    payment_method: string | null;
+    total_amount: number;
+    total_currency: string;
+    created_at: string;
+  }>;
 
   return (
     <div className="space-y-6">
@@ -91,7 +101,8 @@ export default async function OrdersPage({ searchParams }: PageProps) {
                   <tr className="border-b border-gray-200 text-left text-gray-500">
                     <th className="px-6 py-3 font-medium">Order</th>
                     <th className="px-6 py-3 font-medium">Recipient</th>
-                    <th className="px-6 py-3 font-medium">Status</th>
+                    <th className="px-6 py-3 font-medium">Fulfillment</th>
+                    <th className="px-6 py-3 font-medium">Payment</th>
                     <th className="px-6 py-3 font-medium">Total</th>
                     <th className="px-6 py-3 font-medium">Date</th>
                     <th className="px-6 py-3 font-medium text-right">Actions</th>
@@ -112,6 +123,9 @@ export default async function OrdersPage({ searchParams }: PageProps) {
                         >
                           {ORDER_STATUS_CONFIG[order.status]?.label ?? order.status}
                         </ShadcnBadge>
+                      </td>
+                      <td className="px-6 py-4 text-gray-700">
+                        {paymentLabel(order.payment_status, order.payment_method)}
                       </td>
                       <td className="px-6 py-4 text-gray-700">
                         {formatMoney(order.total_amount, order.total_currency)}
