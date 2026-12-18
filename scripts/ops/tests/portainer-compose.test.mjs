@@ -112,6 +112,22 @@ test('only the API and web clients publish ports, exclusively on loopback', () =
   }
 });
 
+test('host port overrides change only the three published ports', () => {
+  const defaults = render();
+  const overrides = {
+    API_HOST_PORT: '4100',
+    STOREFRONT_HOST_PORT: '4101',
+    VENDOR_HOST_PORT: '4102',
+  };
+  const customized = render(undefined, overrides);
+  for (const name of ['api', 'storefront', 'vendor']) {
+    const expected = overrides[name.toUpperCase() + '_HOST_PORT'];
+    assert.equal(String(customized[name].ports[0].published), expected);
+    defaults[name].ports[0].published = customized[name].ports[0].published;
+  }
+  assert.deepEqual(customized, defaults);
+});
+
 test('containers run without extra privileges, builds or mounts except Redis data', () => {
   for (const [name, service] of Object.entries(render())) {
     assert.equal(service.build, undefined, name);

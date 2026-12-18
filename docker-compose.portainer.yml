@@ -14,19 +14,25 @@ services:
     <<: *release
     image: '${REGISTRY:?Set REGISTRY}/ecomsaas/storefront@${STOREFRONT_DIGEST:?Set STOREFRONT_DIGEST}'
     ports:
-      - '127.0.0.1:3001:3001'
+      - target: 3001
+        published: '${STOREFRONT_HOST_PORT:-3001}'
+        host_ip: 127.0.0.1
 
   vendor:
     <<: *release
     image: '${REGISTRY:?Set REGISTRY}/ecomsaas/vendor@${VENDOR_DIGEST:?Set VENDOR_DIGEST}'
     ports:
-      - '127.0.0.1:3002:3002'
+      - target: 3002
+        published: '${VENDOR_HOST_PORT:-3002}'
+        host_ip: 127.0.0.1
 
   api:
     <<: *release
     image: '${REGISTRY:?Set REGISTRY}/ecomsaas/api@${API_DIGEST:?Set API_DIGEST}'
     ports:
-      - '127.0.0.1:3000:3000'
+      - target: 3000
+        published: '${API_HOST_PORT:-3000}'
+        host_ip: 127.0.0.1
     depends_on:
       redis:
         condition: service_healthy
