@@ -10,11 +10,13 @@ Use a private HTTPS registry with push access for the builder and pull access co
 
 The new [Compose file](../docker-compose.portainer.yml) binds only to IPv4 loopback. Route distinct HTTPS origins through a trusted host proxy or tunnel.
 
-| Origin     | Host destination |
-| ---------- | ---------------- |
-| API        | `127.0.0.1:3000` |
-| Storefront | `127.0.0.1:3001` |
-| Vendor     | `127.0.0.1:3002` |
+| Origin     | Stack variable         | Default destination |
+| ---------- | ---------------------- | ------------------- |
+| API        | `API_HOST_PORT`        | `127.0.0.1:3000`    |
+| Storefront | `STOREFRONT_HOST_PORT` | `127.0.0.1:3001`    |
+| Vendor     | `VENDOR_HOST_PORT`     | `127.0.0.1:3002`    |
+
+Choose distinct, available TCP ports in the stack environment. For example, `VENDOR_HOST_PORT=4102` sends traffic from `127.0.0.1:4102` to the vendor container on port 3002. Update the host proxy target accordingly. The internal container ports stay fixed and Redis stays private. If a browser-facing HTTPS origin also changes, rebuild both clients with the new URLs and update CORS and Supabase redirects before testing.
 
 A separate proxy container has its own loopback. Use a host-based proxy for this template. Check port availability and [Docker's loopback publishing requirements](https://docs.docker.com/engine/network/port-publishing/). Keep Redis unpublished. Allow only the intended testers and provider callbacks. Check that both apps, browsers and the release operator can reach their required origins.
 
