@@ -15,6 +15,7 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
 }
 
 export const serverApi = createApiClient({
-  baseUrl: process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000',
+  baseUrl:
+    process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000',
   getAuthHeaders,
 });

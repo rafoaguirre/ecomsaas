@@ -42,6 +42,7 @@ class Simulator:
         self.extra = {}
         self.body = BODY
         self.health = HEALTH
+        self.homepage = b'<p data-store-count="0">No stores found</p>'
         self.status = [1]
         self.health_requests = 0
         self.digest = DIG
@@ -52,6 +53,9 @@ class Simulator:
             assert key is None and path == '/health'
             self.health_requests += 1
             return self.health
+        if origin.hostname == 'shop.example.test' and path == '/':
+            assert key is None and raw
+            return self.homepage
         if origin.hostname in ('shop.example.test', 'vendor.example.test'):
             assert key is None and path == '/login' and raw
             marker = b'Vendor Login' if origin.hostname.startswith('vendor.') else b'Welcome back to EcomSaaS'
@@ -107,6 +111,13 @@ class ReleaseTests(unittest.TestCase):
         previous.parent.mkdir(parents=True)
         previous.write_text(json.dumps(dict(self.rec, tag=OLD, commit='a' * 40,
                                             digests=dict.fromkeys(r.SERVICES, 'sha256:' + 'b' * 64))))
+
+    def test_verify_catalog_even_when_api_and_logins_respond(self):
+        self.assertTrue(r.public_checks())
+        self.fake.homepage = b'<p data-store-count="12">12 stores found</p>'
+        self.assertTrue(r.public_checks())
+        self.fake.homepage = b'<p>Unable to load stores.</p>'
+        self.assertFalse(r.public_checks())
 
     def test_invalid_origin_and_wrong_previous_digest_stop_before_build(self):
         for value in (ENV['NEXT_PUBLIC_SUPABASE_URL'], ENV['VENDOR_URL'], ENV['NEXT_PUBLIC_API_URL'],

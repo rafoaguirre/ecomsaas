@@ -71,7 +71,7 @@ export default async function MarketplacePage({ searchParams }: PageProps) {
         {stores && (
           <>
             <div className="mb-4 flex items-center justify-between">
-              <p className="text-sm text-muted">
+              <p data-store-count={stores.totalCount} className="text-sm text-muted">
                 {stores.totalCount} {stores.totalCount === 1 ? 'store' : 'stores'} found
                 {q && (
                   <>

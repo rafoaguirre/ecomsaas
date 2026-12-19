@@ -106,9 +106,18 @@ test('only the API and web clients publish ports, exclusively on loopback', () =
       assert.equal(Number(port.published), expected, name);
     }
     assert.equal(service.network_mode, undefined, name);
-    assert.deepEqual(Object.keys(service.networks), [
-      name === 'storefront' || name === 'vendor' ? 'default' : 'ecomsaas_net',
-    ]);
+  }
+});
+
+test('web servers reach the API on its container port and stay isolated from Redis', () => {
+  const { api, worker, redis, storefront, vendor } = render(undefined, { API_HOST_PORT: '4100' });
+  assert.deepEqual(Object.keys(api.networks).sort(), ['default', 'ecomsaas_net']);
+  for (const client of [storefront, vendor]) {
+    assert.deepEqual(Object.keys(client.networks), ['default']);
+    assert.deepEqual(client.environment, { INTERNAL_API_URL: 'http://api:3000' });
+  }
+  for (const backend of [worker, redis]) {
+    assert.deepEqual(Object.keys(backend.networks), ['ecomsaas_net']);
   }
 });
 
@@ -147,8 +156,7 @@ test('containers run without extra privileges, builds or mounts except Redis dat
 });
 
 test('only the worker consumes queues and Redis authentication stays out of command arguments', () => {
-  const { api, worker, redis, storefront, vendor } = render();
-  for (const client of [storefront, vendor]) assert.deepEqual(client.environment ?? {}, {});
+  const { api, worker, redis } = render();
   for (const service of [api, worker]) {
     const env = service.environment;
     assert.equal(service.depends_on.redis.condition, 'service_healthy');
