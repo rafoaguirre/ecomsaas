@@ -82,8 +82,8 @@ The December 2026 rebaseline prioritizes completing and proving the commerce jou
 
 | Milestone                                                | Outcome                                                                                                                                          |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **M1 — Release proof**                                   | Verify one low-cost deployment, rehearse the supported database/image upgrade and rollback, and record a browser checkout-to-fulfillment journey |
-| **M2 — Resumable checkout**                              | Persist checkout attempts, safely retry per-store creation, and resume after refresh or partial payment                                          |
+| **M1 — Release proof**                                   | [Test release verified](docs/M1_RELEASE_PROOF.md) with browser checkout, fulfillment and isolated recovery. Email testing is deferred.           |
+| **M2 — Resumable checkout**                              | Finish recovery after lost browser storage and verify concurrent tabs, delayed webhooks and partial payments across stores                       |
 | **M3 — Operational visibility and measured performance** | Correlate requests and jobs, expose actionable failures, strengthen critical security coverage, and measure checkout/order-list performance      |
 | **M4 — Commerce demo and bounded copilot**               | Polish customer/vendor flows and currency-correct metrics, then ship a tenant-scoped read-only copilot with repeatable evaluations               |
 

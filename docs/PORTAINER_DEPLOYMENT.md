@@ -81,6 +81,8 @@ The updater checks the existing stack, test credentials, origins and receipt. It
 
 ## Recovery and M1 evidence
 
+For an externally managed Compose project, use its original Compose deployment path. The Portainer rollback command below requires a managed stack. Preserve the runtime settings and Redis volume. Reject a target that fails to render the known store and product, even if the homepage returns HTTP 200.
+
 Compose can briefly serve mixed versions. A concurrent writer can still race the final check. If the stack remains active and the schema, queues, template and public build settings are compatible, restore a known-good release with its previous tag.
 
 ```bash
@@ -89,7 +91,7 @@ Compose can briefly serve mixed versions. A concurrent writer can still race the
 
 Rollback reads the matching local receipt and restores all four digests even if the release tag already matches. For a failed or stopped stack, wait for all pending changes to finish, then restore all five release values manually. Preserve Redis data. Handle changes to configuration, database schema, queue ownership and template separately. The script never migrates data, changes DNS, prunes images or rolls back automatically.
 
-Record the commit, schema, image identities and recovery results privately. Verify scheduled execution, authenticated checkout, test webhook delivery, vendor fulfillment and tracking. Rehearse backup and restore on disposable data. Real order email delivery and retry evidence are separate [M1 tasks](IMPLEMENTATION_PLAN.md#active-delivery-milestones). Watch memory, Redis backlog and disk use with Portainer or `docker stats`. The stack has no fixed memory ceiling.
+Record the commit, schema, image identities and recovery results privately. Verify scheduled execution, authenticated checkout, test webhook delivery, vendor fulfillment and tracking. Rehearse backup and restore on disposable data. The [M1 rehearsal](M1_RELEASE_PROOF.md) records the selected recovery target, the catalog check and the deferred email work. Watch memory, Redis backlog and disk use with Portainer or `docker stats`. The stack has no fixed memory ceiling.
 
 ## Local regression checks
 
