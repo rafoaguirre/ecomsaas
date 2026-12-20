@@ -46,7 +46,7 @@ external-service limits are defined in the [deployment guide](../infra/terraform
 
 ### M1 — Release proof and documentation baseline
 
-**Status:** Local code, migration, and container checks completed; live release proof remains open.
+**M1 is complete for the test release.** See the [release and recovery record](M1_RELEASE_PROOF.md). Transactional email verification is deferred.
 
 **Outcome:** One selected environment has a reproducible release and recovery procedure.
 
@@ -54,13 +54,13 @@ external-service limits are defined in the [deployment guide](../infra/terraform
 - [x] Reconcile the project overview, architecture, decisions, and implementation inventory with current code and replace the stale calendar with M1–M4.
 - [x] Apply the [account role policy](../packages/domain/src/commerce-roles.ts) before vendor onboarding and checkout. Test denied creation requests, direct visits and refreshes with the wrong account. Repeat the [auth checklist](SUPABASE_AUTH.md) in the selected release environment.
 - [x] Route Next.js server requests over the [private Compose network](../docker-compose.portainer.yml) and check the rendered storefront catalog in the [release verification](../scripts/ops/release_portainer.py).
-- [ ] Pass GitHub PR checks for the release candidate and record the exact schema version, immutable API/worker images where applicable, and queue/runtime configuration.
-- [ ] Rehearse backup/restore and a supported rollback in a disposable environment. Retain the additive recovery schema; earlier unversioned JSON notification clients require patched v2 images.
-- [ ] Apply and smoke one chosen low-cost environment, including profile-specific scheduled execution, payment/webhook processing in test mode, notification delivery, and external-service configuration.
-- [ ] Verify a real test order and status change deliver through the transactional outbox, including retries and deduplication. The relay and local regressions are in place.
-- [ ] Run one browser journey from customer checkout through vendor fulfillment and order tracking, and record the known limitations.
-- [ ] Verify the selected environment's identity, secrets, health, and DNS/TLS configuration where used; record cost assumptions and external frontend hosting.
-- [ ] Publish a reproducible demo script and release evidence alongside the runbook.
+- [x] Pass release CI and record the tested schema version, immutable image identities and queue configuration. The isolated restore verified the migration ledger through `20261213000001`.
+- [x] Rehearse backup/restore and a supported rollback in a disposable environment. Retain the additive recovery schema; earlier unversioned JSON notification clients require patched v2 images.
+- [x] Verify the selected deployment, scheduled reconciliation, Stripe sandbox payment and signed webhook processing.
+- [ ] Verify delivery of order and status emails, retries and deduplication with an approved test sender. **Deferred outside M1.**
+- [x] Run one browser journey from customer checkout through vendor fulfillment and order tracking, and record the known limitations.
+- [x] Verify HTTPS, release identity, application health and Stripe test configuration. Keep environment details and cost assumptions in the private record.
+- [x] Document the [repeatable demo and release evidence](M1_RELEASE_PROOF.md) alongside the runbook.
 
 **Release ordering** Keep `GCP_DEMO_AUTO_DEPLOY` unset during bootstrap and schema upgrades.
 After successful CI on current main, use `publish-only` to prepare the initial image.
@@ -244,8 +244,8 @@ clients/vendor/        # Next.js — vendor dashboard frontend shell
 
 **Remaining / Deferred:**
 
-- [ ] Complete one deployed environment and recovery rehearsal with evidence (M1).
-- [ ] Frontend hosting configuration and a deployed browser journey for the selected environment (M1); backend profiles do not host the two Next.js apps.
+- [x] Complete one deployed environment and recovery rehearsal with evidence (M1).
+- [x] Frontend hosting configuration and a deployed browser journey for the selected environment (M1); backend profiles do not host the two Next.js apps.
 - [ ] Per-PR previews, cleanup, and preview URL comments, after the routine release path is proven and costs/credential isolation are defined.
 
 **Current layout:**
@@ -437,7 +437,7 @@ and implemented by infrastructure adapter(s), preserving clean boundaries and SR
 
 **Goal:** Establish comprehensive testing strategy
 
-**Status:** Vitest unit tests and supertest API e2e tests are implemented. Browser-level frontend journeys remain M1/M2 work; API e2e tests do not prove browser or live-provider behavior.
+**Status:** Vitest unit tests and supertest API e2e tests are implemented. M1 covered one deployed browser purchase through fulfillment. M2 covers interrupted checkout and retry scenarios.
 
 **Deliverables:**
 
@@ -765,7 +765,7 @@ not persist the checkout sessions or per-store payment progress, which is M2 wor
 - [x] Webhook handling (payment_intent.succeeded, payment_intent.payment_failed)
 - [x] Idempotent ConfirmOrder use case
 - [x] Automated gateway/webhook tests with provider doubles
-- [ ] Record the deployed Stripe test-mode browser/webhook journey (M1/M2)
+- [x] Record the [deployed Stripe test-mode browser and webhook journey](M1_RELEASE_PROOF.md).
 - [ ] Stripe Connect setup for vendors (deferred)
 - [ ] Platform fee calculation (deferred)
 - [ ] Refund capability (deferred)
@@ -786,7 +786,8 @@ not persist the checkout sessions or per-store payment progress, which is M2 wor
 - [x] Order state machine (domain VALID_TRANSITIONS + DB trigger enforcement)
 - [x] Atomic order save RPC with sequence-based reference IDs
 - [x] Security hardening: RLS, vendor update trigger, RPC lockdown
-- [ ] Connect order transitions to the Phase 7.3 email handlers and prove delivery in M1.
+- [x] Connect order transitions to the Phase 7.3 email handlers through the outbox.
+- [ ] Verify external delivery after the deferred sender setup.
 
 ### 6.4 Order Management UI ✅
 
@@ -953,14 +954,14 @@ Worker (`scheduler` or `all`) → Redis/BullMQ → Worker (`consumer` or `all`)
 - Historical audit remediation recorded; current release audit findings reviewed (7.0)
 - Reviewed business mutation paths use API/application boundaries; remaining checkout orchestration cleanup is tracked in M2 (7.1)
 - Redis + BullMQ operational, Bull Board accessible (7.2)
-- Order emails sending end-to-end (7.3)
+- Order email delivery evidence deferred until a test sender is configured (7.3)
 - Worker running scheduled jobs with real business behavior rather than stub handlers (7.4)
 
 ### 7.5 Demo Redis Removal Direction
 
 **Goal:** Keep the low-cost `gcp/` demo stack Redis-free after the low-idle redesign while preserving Redis in `gcp-scale/` as the scalable reference architecture.
 
-**Status:** Implemented in the `gcp/` Terraform composition; live deployment proof remains M1
+**Status** The cloud demo configuration is implemented. Live GCP verification remains separate from M1.
 
 **Decisions:**
 
@@ -1228,9 +1229,8 @@ and completed background automation.
 - [x] The demo keeps queue delegation disabled; local/Portainer deployments can run in-process cron while scale uses Cloud Scheduler.
 - [x] A dedicated consumer is optional by environment and justified today by scheduled automation in scale/Portainer.
 
-**Follow-up:** Prove the selected environment's scheduler, consumer ownership,
-notification behavior, and recovery procedure in M1. Revisit queue topology only
-for measured latency, reliability, or cost requirements. Avoid reimplementing
+M1 verified scheduled reconciliation and recovery. External email verification remains deferred.
+Revisit queue topology only for measured latency, reliability or cost requirements. Avoid reimplementing
 already separated scheduler/consumer modes.
 
 See [deployment profiles and costs](../infra/terraform/README.md#deployment-profiles-and-costs)
@@ -1387,8 +1387,7 @@ Each phase should meet:
 
 ## Next Steps
 
-1. Complete M1 live release and recovery evidence, maintaining the reconciled documentation baseline.
-2. Implement M2 durable, resumable checkout as the next product slice, including focused application/persistence improvements and browser failure-path coverage.
-3. Begin M3 correlation and failure visibility alongside M2; measure performance before broad optimization or scale claims.
-4. Finish the M4 commerce demo and currency-correct metrics before introducing the bounded read-only copilot.
-5. Re-estimate at milestone boundaries. Pull additional Phase 8–11 work only after the active slice's exit criteria are met and its user value is explicit.
+1. Finish M2 checkout recovery, including browser storage loss, interrupted payments and concurrent attempts.
+2. Begin M3 correlation and failure visibility alongside M2. Measure performance before broad optimization or scale claims.
+3. Finish the M4 commerce demo and currency-correct metrics before introducing the bounded read-only copilot.
+4. Re-estimate at milestone boundaries. Pull additional Phase 8–11 work only after the active slice's exit criteria are met and its user value is explicit.
