@@ -19,7 +19,7 @@ Actual API and worker images have been started and exercised, including HTTP
 startup, Redis-backed consumption, restart, and duplicate-delivery paths using
 synthetic external-service credentials. Terraform validation and PostgreSQL
 upgrade/rollback compatibility regressions also passed. Apply the pending
-migrations through `20261213000001` before the updated backend images, with producers paused
+migrations through `20261220000001` before the updated backend images, with producers paused
 and consumers drained as described in the [upgrade runbook](../infra/terraform/README.md#backend-upgrade-and-rollback).
 Live GCP IAM, domain ownership, certificate activation, provider integrations,
 and capacity remain environment validation work. Local image checks do not
@@ -82,11 +82,14 @@ An untested scale deployment is described as a reference, without capacity claim
 - [x] Reuse a persisted browser attempt on retry. Derive a buyer- and store-scoped order ID, check the purchase fingerprint and recover the attached provider intent.
 - [x] Use stable provider keys, atomic intent and ledger attachment, and authenticated payment verification before removing paid quantities from the cart.
 - [x] Move checkout and normalized webhook handling into application use cases. Batch product reads and share checkout response types.
-- [x] Show fulfillment and payment separately in buyer and vendor history. The printable invoice displays the payment status. In My Orders, resume a pending Stripe reservation only in the original browser with matching buyer, store, saved attempt, cart lines and shipping. A paid return can verify the receipt without another payment submission.
+- [x] Show fulfillment and payment separately in buyer and vendor history. The printable invoice displays the payment status. When a browser attempt exists, require the matching buyer, store, attempt, cart lines and shipping to resume it from My Orders. A paid return can verify the receipt without another payment submission.
 - [x] Exercise interrupted same-browser checkout locally with Stripe test mode. The stock API handled a decline and retry, signed success delivery, duplicate delivery, delayed delivery and fulfillment. One paid ledger entry and one stock deduction were observed per completed order. Deploy the API with `POST /api/v1/stores/:storeId/checkout/:orderId/resume` before the matching storefront. The resume route requires an existing order and attached intent.
 - [x] Close stale payment forms and recheck each approval against the current buyer, reservation, persisted basket and Stripe intent in [payment-approval.ts](../clients/storefront/src/lib/payment-approval.ts). Clear abandoned shipping drafts even when the last line disappears from Review.
 - [x] Repair missing checkout links after a lost response or interrupted storage write through the authenticated attempt lookup. Allow explicit retirement of verified terminal records without line identifiers. See [checkout-repair.ts](../clients/storefront/src/lib/checkout-repair.ts) and [recovery checks](STRIPE_SETUP.md#interrupted-payments-and-upgrades).
-- [ ] Support recovery after loss of browser storage. Define self-service handling for edited shipping inputs and expired or ambiguous attempts. These require review today.
+- [x] Recover a pending reservation from My Orders after browser storage loss. [RecoverCheckout](../packages/application/src/use-cases/orders/RecoverCheckout.ts) verifies the owner, store, purchase and attached intent. [Order recovery](../clients/storefront/src/lib/order-recovery.ts) requires explicit review and preserves unrelated cart lines.
+- [x] Verify interrupted redirects using the authenticated order and matching payment ID. Keep expired, unresolved or conflicting attempts out of payment submission. [Recovery checks](STRIPE_SETUP.md#interrupted-payments-and-upgrades) document the review path.
+- [x] Serialize identical open purchases and competing approvals across devices with [database checks](../supabase/migrations/20261220000001_checkout_recovery.sql). Cover replay, cross-account isolation, missing storage and provider ambiguity in [storefront](../clients/storefront/src/lib/checkout.test.ts), [API](../backends/api/src/checkout/checkout.service.spec.ts) and [database](../test/db/payment-recovery.test.mjs) tests.
+- [ ] Handle edited shipping, buyer cancellation and safe stock release. Define the resolution workflow for expired or ambiguous attempts that still require support.
 - [ ] Exercise concurrent tabs, later-store failure, interrupted redirects, provider timeout, delayed or replayed webhooks and cross-user isolation in the deployed browser flow.
 
 **Exit criteria** A retry of the same purchase preserves paid stores and creates no extra reservations, orders or payments across the supported failure cases.

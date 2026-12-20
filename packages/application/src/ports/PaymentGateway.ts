@@ -59,6 +59,9 @@ export interface PaymentGateway {
   /** Identifier for this payment provider (e.g. 'stripe', 'crypto'). */
   readonly provider: string;
 
+  readPaymentIntent(
+    input: CreatePaymentIntentInput & { existingIntentId: string }
+  ): Promise<PaymentIntentResult | undefined>;
   createPaymentIntent(input: CreatePaymentIntentInput): Promise<PaymentIntentResult>;
   confirmPaymentIntent(paymentIntentId: string): Promise<{ status: string }>;
   cancelPaymentIntent(paymentIntentId: string): Promise<void>;

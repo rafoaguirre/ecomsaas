@@ -1,9 +1,10 @@
 import type { CheckoutSessionResponse } from '@ecomsaas/contracts';
 import { ApiError } from './api-client';
+import { requestRecovery } from './checkout-recovery-api';
 import { cartKey } from './cart-scope';
 import { readCart } from './cart-store';
-import { attemptKey, withCartLock, type CheckoutCart } from './checkout-access';
-import { linkedAttempt, readOrder } from './checkout-receipt';
+import { attemptKey, pendingKey, withCartLock, type CheckoutCart } from './checkout-access';
+import { linkedAttempt, readOrder, readOwnedOrder } from './checkout-receipt';
 import { originalPurchase, requireMatch, sameBasket } from './checkout-request';
 
 export type PaymentTarget = Pick<
@@ -11,19 +12,32 @@ export type PaymentTarget = Pick<
   'orderId' | 'paymentIntentId' | 'amount' | 'currency'
 > & {
   storeId: string;
-  attemptId: string;
+  buyerId: string;
+  attemptId?: string;
   fingerprint: string;
   clientSecret: string;
 };
 type ProviderState = { id: string; amount: number; currency: string; status: string };
 type Submission = { kind: 'retry'; message: string } | { kind: 'submitted' | 'uncertain' };
-export type PaymentIssue = 'stale' | 'uncertain' | 'throttled';
-type Decision = Submission | { kind: 'stale' | 'throttled' };
+export type PaymentIssue = 'stale' | 'uncertain' | 'throttled' | 'busy';
+type Decision = Submission | { kind: 'stale' | 'throttled' | 'busy' };
+
+// Keep a one-use retry capability only on the form that observed a definite decline.
+const retries = new WeakMap<PaymentTarget, string>();
+const submitted = new WeakSet<PaymentTarget>();
 
 // Read the durable basket directly. A storage event can arrive after a submit click.
 function currentAttempt(cart: CheckoutCart, target: PaymentTarget) {
   const key = cartKey(cart.scope);
   requireMatch(cart.isActive() && key && cart.scope.kind === 'buyer' && !cart.scope.restricted);
+  requireMatch(cart.scope.id === target.buyerId && !submitted.has(target));
+  if (target.attemptId === undefined) {
+    requireMatch(
+      localStorage.getItem(attemptKey(target.buyerId, target.storeId)) === null &&
+        localStorage.getItem(pendingKey(target.buyerId, target.paymentIntentId)) === null
+    );
+    return;
+  }
   const { storeId, attempt } = linkedAttempt(cart.scope.id, target.paymentIntentId);
   requireMatch(
     !attempt.confirming &&
@@ -55,12 +69,17 @@ export async function confirmPurchase(
   try {
     return await withCartLock<Decision>(
       cart,
-      async ({ user, check, confirm }) => {
+      async (access) => {
+        const { user, check, confirm } = access;
         const attempt = currentAttempt(cart, target);
-        const order = await readOrder(user, target.storeId, attempt, signal, true);
+        const order = attempt
+          ? await readOrder(user, target.storeId, attempt, signal, true)
+          : await readOwnedOrder(access, target.orderId, signal);
         check();
         requireMatch(
           order &&
+            order.storeId === target.storeId &&
+            order.payment.providerPaymentId === target.paymentIntentId &&
             order.status === 'PLACED' &&
             order.payment.status === 'PENDING' &&
             order.total.amount === target.amount &&
@@ -82,18 +101,44 @@ export async function confirmPurchase(
         const fresh = currentAttempt(cart, target);
         requireMatch(JSON.stringify(fresh) === JSON.stringify(attempt));
 
-        // The lock protects approval. The marker outlives redirects, a lost Stripe
-        // response and delayed webhooks. Only a definite decline or validation error
-        // may re-enable the same form. A verified receipt retires the entire record.
+        const started = Date.now();
+        const approval = await requestRecovery(
+          access,
+          target.storeId,
+          target.orderId,
+          {
+            mode: 'approve',
+            paymentIntentId: target.paymentIntentId,
+            fingerprint: target.fingerprint,
+            amount: target.amount,
+            currency: target.currency,
+            previousApproval: retries.get(target),
+          },
+          signal
+        );
+        if (approval.kind === 'busy') return { kind: 'busy' };
+        requireMatch(approval.kind === 'approved' && approval.approvalId);
+        await confirm();
+        check();
+        requireMatch(
+          Date.now() - started < 60000 &&
+            JSON.stringify(currentAttempt(cart, target)) === JSON.stringify(fresh)
+        );
         const key = attemptKey(user, target.storeId);
-        const marked = JSON.stringify({ ...fresh, confirming: true });
-        localStorage.setItem(key, marked);
+        const marked = JSON.stringify({ ...fresh, confirming: true, confirmingAt: Date.now() });
+        if (fresh) localStorage.setItem(key, marked);
+        submitted.add(target);
+        retries.delete(target);
         try {
           const result = await submit();
           if (result.kind === 'retry') {
             check();
-            requireMatch(localStorage.getItem(key) === marked);
-            localStorage.setItem(key, JSON.stringify(fresh));
+            if (fresh) {
+              requireMatch(localStorage.getItem(key) === marked);
+              localStorage.setItem(key, JSON.stringify(fresh));
+            }
+            submitted.delete(target);
+            retries.set(target, approval.approvalId);
             if (!paymentIsCurrent(cart, target)) return { kind: 'stale' };
           }
           return result;

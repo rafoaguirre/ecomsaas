@@ -20,8 +20,12 @@ import {
 } from '@nestjs/swagger';
 import { checkoutRoles } from '@ecomsaas/domain';
 import { Throttle } from '@nestjs/throttler';
-import type { CreateCheckoutSessionRequest, CheckoutSessionResponse } from '@ecomsaas/contracts';
-import { CheckoutRequestSchema } from '@ecomsaas/validation/schemas';
+import type {
+  CheckoutRecoveryRequest,
+  CreateCheckoutSessionRequest,
+  CheckoutSessionResponse,
+} from '@ecomsaas/contracts';
+import { CheckoutRecoverySchema, CheckoutRequestSchema } from '@ecomsaas/validation/schemas';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -66,6 +70,20 @@ export class CheckoutController {
     @CurrentUser() user: AuthUser
   ): Promise<CheckoutSessionResponse> {
     return this.checkoutService.createCheckoutSession(body, storeId, user);
+  }
+
+  @Post('stores/:storeId/checkout/:orderId/recover')
+  @Header('Cache-Control', 'private, no-store')
+  @Roles(...checkoutRoles)
+  @Throttle({ strict: { ttl: 60_000, limit: 10 } })
+  @ApiOperation({ summary: 'Reopen an attached payment or claim one explicit submission' })
+  recover(
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body(new ZodValidationPipe(CheckoutRecoverySchema)) body: CheckoutRecoveryRequest,
+    @CurrentUser() user: AuthUser
+  ) {
+    return this.checkoutService.recover(body, storeId, orderId, user);
   }
 
   @Post('stores/:storeId/checkout/:orderId/resume')

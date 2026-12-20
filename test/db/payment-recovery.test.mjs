@@ -1023,8 +1023,9 @@ test('only a verified webhook may recover an unattached checkout receipt', async
 test('commerce guards, atomic provider link and durable event relay', async () => {
   await db.exec(`alter table auth.users add column email text default 'customer@example.com';`);
   await db.exec(migration('20261213000001_commerce_integrity.sql'));
+  await db.exec(migration('20261220000001_checkout_recovery.sql'));
   const payload = await placementPayload();
-  payload.order.metadata = { paymentSetup: 'started' };
+  payload.order.metadata = { paymentSetup: 'started', fingerprint: 'a'.repeat(64) };
   await db.exec('update public.stores set is_active=false');
   await assert.rejects(place(payload), /Store is no longer active/);
   assert.equal((await state()).quantity,8);
@@ -1067,6 +1068,7 @@ test('commerce guards, atomic provider link and durable event relay', async () =
     );
   await link('example');
   await link('example');
+  await verifyCheckoutRecovery(placed.id, payload);
   await assert.rejects(
     db.query(`update public.orders set payment=payment||'{"status":"PAID"}',status='CONFIRMED' where id=$1`,[placed.id]),
     /Payment-aware/);
@@ -1118,3 +1120,49 @@ test('commerce guards, atomic provider link and durable event relay', async () =
   );
   assert.equal((await state()).quantity, 8);
 });
+
+async function verifyCheckoutRecovery(orderId, payload) {
+  // Another device lost its browser attempt and tried a fresh purchase.
+  const other = await placementPayload();
+  other.order.metadata = payload.order.metadata;
+  await assert.rejects(place(other), /Existing checkout requires review/);
+  assert.equal((await state()).quantity, 6);
+  assert.equal((await place(payload)).id, orderId);
+  const check = async (approval = null, previous = null, user = ids.buyer, role = 'service_role') =>
+    asRole(role, async () => {
+      const { rows } = await db.query(
+        "select public.check_checkout_payment($1,$2,$3,'example',$4,2000,'USD',$5,$6) as result",
+        [orderId, user, ids.store, payload.order.metadata.fingerprint, approval, previous]
+      );
+      return rows[0].result;
+    });
+  for (const role of ['anon', 'authenticated']) {
+    await assert.rejects(check(null, null, ids.buyer, role), /permission denied/);
+    await assert.rejects(asRole(role, () => db.query('select * from public.checkout_approvals')), /permission denied/);
+  }
+  assert.equal(await check(randomUUID(), null, ids.vendor), 'review');
+  assert.equal(await check(), 'ready');
+  assert.equal((await db.query('select * from public.checkout_approvals')).rows.length, 0);
+  const first = randomUUID();
+  assert.equal(await check(first), 'ready');
+  assert.equal(await check(), 'busy');
+  assert.equal(await check(randomUUID()), 'busy');
+  assert.equal(await check(randomUUID(), randomUUID()), 'busy');
+  assert.equal(await check(randomUUID(), first), 'ready');
+  assert.equal(await check(randomUUID(), first), 'busy');
+  await db.exec("update public.checkout_approvals set expires_at = now() - interval '1 second'");
+  assert.equal(await check(), 'ready');
+  await db.query('insert into public.stale_payment_cancellations values ($1)', [orderId]);
+  assert.equal(await check(randomUUID()), 'review');
+  await db.query('delete from public.stale_payment_cancellations where order_id=$1', [orderId]);
+  await db.query('update public.order_inventory_reservations set reserved_quantity=1 where order_id=$1', [orderId]);
+  assert.equal(await check(randomUUID()), 'review');
+  await db.query('update public.order_inventory_reservations set reserved_quantity=2 where order_id=$1', [orderId]);
+  await db.query('update public.payments set amount=1 where order_id=$1',[orderId]);
+  assert.equal(await check(randomUUID()), 'review');
+  await db.query('update public.payments set amount=2000 where order_id=$1',[orderId]);
+  await db.query("update public.orders set created_at=now()-interval '72 hours' where id=$1",[orderId]);
+  assert.equal(await check(randomUUID()), 'review');
+  await db.query('update public.orders set created_at=now() where id=$1',[orderId]);
+  assert.equal(await check(randomUUID()), 'ready');
+}

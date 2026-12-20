@@ -3,6 +3,7 @@ import {
   PlaceOrder,
   ConfirmOrder,
   HandlePaymentEvent,
+  RecoverCheckout,
   StartCheckout,
 } from '@ecomsaas/application/use-cases';
 import type {
@@ -12,7 +13,12 @@ import type {
   PaymentRepository,
   WebhookEventLog,
 } from '@ecomsaas/application/ports';
-import type { CheckoutSessionResponse, CreateCheckoutSessionRequest } from '@ecomsaas/contracts';
+import type {
+  CheckoutRecoveryRequest,
+  CheckoutRecoveryResponse,
+  CheckoutSessionResponse,
+  CreateCheckoutSessionRequest,
+} from '@ecomsaas/contracts';
 import { PaymentMethod } from '@ecomsaas/domain';
 import { createHash } from 'node:crypto';
 
@@ -46,6 +52,25 @@ export class CheckoutService {
     @Inject(PAYMENT_REPOSITORY) private readonly paymentRepository: PaymentRepository,
     @Inject('CHECKOUT_IDS') private readonly idGen: IdGenerator
   ) {}
+
+  async recover(
+    body: CheckoutRecoveryRequest,
+    storeId: string,
+    orderId: string,
+    user: AuthUser
+  ): Promise<CheckoutRecoveryResponse> {
+    return new RecoverCheckout(
+      this.orderRepository,
+      this.paymentGateway,
+      this.paymentRepository,
+      this.idGen
+    ).execute({
+      ...body,
+      userId: user.id,
+      storeId: storeId.toLowerCase(),
+      orderId: orderId.toLowerCase(),
+    });
+  }
 
   async findAttempt(storeId: string, attemptId: string, user: AuthUser) {
     const id = orderIdForAttempt(user.id, storeId, attemptId);

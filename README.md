@@ -47,7 +47,7 @@ flowchart LR
 - **Multi-Tenant Stores**: Vendors manage stores accessible through `/stores/[slug]`; custom subdomain routing remains planned
 - **Marketplace**: Central discovery platform for all vendor stores
 - **Account access** — Customers shop and vendors manage stores with separate accounts. Both apps offer a way to switch accounts before entering shipping or store details.
-- **Order recovery** — Buyers can review a matching reservation from My Orders after an interrupted checkout in the original browser. Existing orders retain the original shipping address. Payment forms recheck the cart, order and Stripe status before approval. [Recovery instructions](docs/STRIPE_SETUP.md#interrupted-payments-and-upgrades) cover lost responses, earlier purchases and uncertain outcomes.
+- **Order recovery** — Sign back into the original account and open **My Orders → Review payment** to resume an eligible reservation, even on a different device. Review the original items, total and shipping address before paying. Without a matching browser receipt, the current cart stays unchanged. [Recovery instructions](docs/STRIPE_SETUP.md#interrupted-payments-and-upgrades) cover lost responses, earlier purchases and uncertain outcomes.
 - **Multi-Vendor Cart**: Customers shop across stores, with a separate order and payment per store. Each buyer has a separate browser cart and can review guest items before moving them into an empty cart
 - **Stripe Payments**: Payment processing with provider-neutral gateway abstraction
 - **Clean Architecture**: Shared domain and application layers with ports & adapters
@@ -80,12 +80,12 @@ flowchart LR
 
 The December 2026 rebaseline prioritizes completing and proving the commerce journey. The [implementation plan](docs/IMPLEMENTATION_PLAN.md) defines acceptance criteria and dependencies. Milestones replace the old week-based schedule; calendar estimates require current availability and measured progress.
 
-| Milestone                                                | Outcome                                                                                                                                          |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **M1 — Release proof**                                   | [Test release verified](docs/M1_RELEASE_PROOF.md) with browser checkout, fulfillment and isolated recovery. Email testing is deferred.           |
-| **M2 — Resumable checkout**                              | Finish recovery after lost browser storage and verify concurrent tabs, delayed webhooks and partial payments across stores                       |
-| **M3 — Operational visibility and measured performance** | Correlate requests and jobs, expose actionable failures, strengthen critical security coverage, and measure checkout/order-list performance      |
-| **M4 — Commerce demo and bounded copilot**               | Polish customer/vendor flows and currency-correct metrics, then ship a tenant-scoped read-only copilot with repeatable evaluations               |
+| Milestone                                                | Outcome                                                                                                                                     |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| **M1 — Release proof**                                   | [Test release verified](docs/M1_RELEASE_PROOF.md) with browser checkout, fulfillment and isolated recovery. Email testing is deferred.      |
+| **M2 — Resumable checkout**                              | Verify recovery on multiple devices, edited shipping, delayed webhooks and partial payments across stores                                   |
+| **M3 — Operational visibility and measured performance** | Correlate requests and jobs, expose actionable failures, strengthen critical security coverage, and measure checkout/order-list performance |
+| **M4 — Commerce demo and bounded copilot**               | Polish customer/vendor flows and currency-correct metrics, then ship a tenant-scoped read-only copilot with repeatable evaluations          |
 
 Retain Supabase authentication, the modular API and worker, and the existing deployment profiles. Full storefront publishing, broad analytics/realtime expansion, AI write actions, and blockchain remain later backlog. Remaining worker cleanup is scoped to a demonstrated runtime need.
 
@@ -202,7 +202,7 @@ Configure [session verification and email redirects](docs/SUPABASE_AUTH.md) for 
 npx supabase db push
 ```
 
-Apply all pending migrations through `20261213000001_commerce_integrity.sql` before
+Apply all pending migrations through `20261220000001_checkout_recovery.sql` before
 the matching backend images. Hosted API startup checks the schema. Payments with
 a mismatched capture stay in review, and stale cleanup requires a record of the
 stock actually deducted. For a new cloud demo, follow the

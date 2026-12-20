@@ -12,3 +12,15 @@ export interface CheckoutSessionResponse {
   /** Provider-specific data (e.g. Stripe clientSecret, crypto wallet address). */
   providerData: Record<string, unknown>;
 }
+
+export type CheckoutRecoveryRequest = Pick<
+  CheckoutSessionResponse,
+  'paymentIntentId' | 'amount' | 'currency'
+> & {
+  fingerprint: string;
+} & ({ mode: 'resume' } | { mode: 'approve'; previousApproval?: string });
+
+export type CheckoutRecoveryResponse =
+  | { kind: 'ready'; session: CheckoutSessionResponse }
+  | { kind: 'approved'; approvalId: string }
+  | { kind: 'verify' | 'expired' | 'review' | 'busy' };

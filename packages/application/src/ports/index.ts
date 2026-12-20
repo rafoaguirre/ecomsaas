@@ -2,7 +2,7 @@ export type { StoreRepository } from './StoreRepository';
 export type { ProductRepository } from './ProductRepository';
 export type { OrderRepository } from './OrderRepository';
 export type { OrderPlacementStore } from './OrderPlacementStore';
-export type { PaymentRepository } from './PaymentRepository';
+export type { PaymentRepository, CheckoutSnapshot } from './PaymentRepository';
 export type { CustomerNameReader } from './CustomerNameReader';
 export type { UserRepository } from './UserRepository';
 export type { VendorProfileRepository } from './VendorProfileRepository';
