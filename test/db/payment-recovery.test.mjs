@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { after, before, beforeEach, test } from 'node:test';
+import { after, before, beforeEach, describe, test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 
 // Execute the production PL/pgSQL and schema in an isolated PostgreSQL WASM
@@ -1020,10 +1020,116 @@ test('only a verified webhook may recover an unattached checkout receipt', async
   assert.equal((await state()).order.payment.status, 'PAID');
 });
 
-test('commerce guards, atomic provider link and durable event relay', async () => {
-  await db.exec(`alter table auth.users add column email text default 'customer@example.com';`);
-  await db.exec(migration('20261213000001_commerce_integrity.sql'));
-  await db.exec(migration('20261220000001_checkout_recovery.sql'));
+describe('commerce and checkout recovery', () => {
+  before(async () => {
+    await db.exec(`alter table auth.users add column email text default 'customer@example.com';`);
+    await db.exec(migration('20261213000001_commerce_integrity.sql'));
+    await db.exec(migration('20261220000001_checkout_recovery.sql'));
+  });
+
+  test('commerce guards, atomic provider link and durable event relay', verifyCommerceGuards);
+  test('a reconciled payment can resume and claim one approval after interrupted authentication', async () => {
+    const { id, check, observe } = await pendingCheckout();
+    assert.equal(await check(), 'ready');
+    assert.equal(await check(randomUUID()), 'ready');
+    // Worker event IDs are stable even if authentication is interrupted twice.
+    for (let cycle = 0; cycle < 2; cycle++) {
+      await observe('PENDING', 'PROCESSING', 'requires_action');
+      assert.equal(await check(), 'review');
+      assert.equal(await check(randomUUID()), 'review');
+      await observe('PROCESSING', 'PENDING', 'requires_payment_method');
+      assert.equal(await check(randomUUID()), 'busy');
+      await db.query('update public.checkout_approvals set expires_at=now() where order_id=$1', [id]);
+      assert.equal(await check(), 'ready');
+      assert.equal(await check(randomUUID()), 'ready');
+      assert.equal(await check(randomUUID()), 'busy');
+    }
+    const { quantity, count } = await state();
+    assert.equal(quantity, 6);
+    assert.equal(count, 3); // One attachment and two distinct observations.
+  });
+
+  test('retry requires consistent worker evidence and no conflicting receipt', async () => {
+    const { id, check, observe } = await pendingCheckout();
+    await observe('PENDING', 'PROCESSING', 'requires_action');
+    await observe('PROCESSING', 'PENDING', 'requires_payment_method');
+    assert.equal(await check(), 'ready');
+
+    // Corrupt one piece of the same history at a time, keeping the summary pending.
+    const pending = (assignment) =>
+      `update public.payments set ${assignment} where order_id=$1 and status='PENDING'`;
+    const processing = (assignment) =>
+      `update public.payments set ${assignment} where order_id=$1 and status='PROCESSING'`;
+    for (const change of [
+      "delete from public.payments where order_id=$1 and status='PENDING'",
+      pending('provider_event_id=null'),
+      pending('provider_payment_id=null'),
+      pending('amount=1'),
+      pending("currency='CAD'"),
+      pending("metadata=metadata-'source'"),
+      pending("metadata=metadata-'rawStatus'"),
+      pending("metadata=jsonb_set(metadata,'{rawStatus}',to_jsonb('processing'::text))"),
+      processing("provider_event_id='another-event'"),
+      processing("metadata=metadata-'source'"),
+      processing("metadata=metadata-'rawStatus'"),
+      processing("status='PAID'"),
+      processing("status='PARTIALLY_PAID'"),
+      processing("status='REVIEW_REQUIRED'"),
+      processing("status='CANCELLED'"),
+      processing("status='REFUNDED'"),
+    ]) {
+      await db.exec('begin');
+      try {
+        await db.query(change, [id]);
+        assert.equal(await check(), 'review', change);
+        assert.equal(await check(randomUUID()), 'review', change);
+      } finally {
+        await db.exec('rollback');
+      }
+    }
+  });
+});
+
+function checkoutCheck(orderId, fingerprint) {
+  return async (approval = null, previous = null, user = ids.buyer, role = 'service_role') =>
+    asRole(role, async () => {
+      const { rows } = await db.query(
+        "select public.check_checkout_payment($1,$2,$3,'example',$4,2000,'USD',$5,$6) as result",
+        [orderId, user, ids.store, fingerprint, approval, previous]
+      );
+      return rows[0].result;
+    });
+}
+
+async function pendingCheckout() {
+  const payload = await placementPayload();
+  const fingerprint = 'a'.repeat(64);
+  payload.order.metadata.fingerprint = fingerprint;
+  const { id } = await place(payload);
+  await asRole('service_role', () =>
+    db.query("select public.attach_checkout_intent($1,$2,'stripe','example')", [id, ids.buyer])
+  );
+  const observe = (prior, status, rawStatus) => {
+    const record = payment({
+      order_id: id,
+      provider_payment_id: 'example',
+      provider_event_id: 'reconciliation:example:' + status,
+      status,
+      metadata: { source: 'payment-reconciliation', rawStatus },
+    });
+    return asRole('service_role', () =>
+      db.query(
+        "select public.reconcile_payment_outcome($1,'PLACED',$2,'example','PLACED',$3::jsonb)",
+        [id, prior, JSON.stringify(record)]
+      )
+    );
+  };
+  return { id, check: checkoutCheck(id, fingerprint), observe };
+}
+
+async function verifyCommerceGuards() {
+  // Exclude the fixture order inserted by beforeEach from the placement assertions.
+  await db.query('delete from public.order_email_outbox where order_id=$1', [ids.order]);
   const payload = await placementPayload();
   payload.order.metadata = { paymentSetup: 'started', fingerprint: 'a'.repeat(64) };
   await db.exec('update public.stores set is_active=false');
@@ -1119,7 +1225,7 @@ test('commerce guards, atomic provider link and durable event relay', async () =
     /conflict/
   );
   assert.equal((await state()).quantity, 8);
-});
+}
 
 async function verifyCheckoutRecovery(orderId, payload) {
   // Another device lost its browser attempt and tried a fresh purchase.
@@ -1128,14 +1234,7 @@ async function verifyCheckoutRecovery(orderId, payload) {
   await assert.rejects(place(other), /Existing checkout requires review/);
   assert.equal((await state()).quantity, 6);
   assert.equal((await place(payload)).id, orderId);
-  const check = async (approval = null, previous = null, user = ids.buyer, role = 'service_role') =>
-    asRole(role, async () => {
-      const { rows } = await db.query(
-        "select public.check_checkout_payment($1,$2,$3,'example',$4,2000,'USD',$5,$6) as result",
-        [orderId, user, ids.store, payload.order.metadata.fingerprint, approval, previous]
-      );
-      return rows[0].result;
-    });
+  const check = checkoutCheck(orderId, payload.order.metadata.fingerprint);
   for (const role of ['anon', 'authenticated']) {
     await assert.rejects(check(null, null, ids.buyer, role), /permission denied/);
     await assert.rejects(asRole(role, () => db.query('select * from public.checkout_approvals')), /permission denied/);

@@ -51,13 +51,33 @@ begin
     for update;
   if not found
     or exists (select from public.stale_payment_cancellations where order_id = p_order_id)
-    or (select count(*) from public.payments where order_id = p_order_id and status = 'INITIATED') <> 1
-    or exists (select from public.payments where order_id = p_order_id and (
-      store_id <> p_store_id or provider <> 'stripe' or provider_payment_id is distinct from p_intent
-      or method <> 'STRIPE' or amount <> p_amount or currency <> p_currency
-      or status not in ('INITIATED', 'FAILED')))
     or not public.has_verified_inventory_reservation(p_order_id)
   then return 'review'; end if;
+
+  -- Reconciliation records one row per intent/status, even across repeated attempts.
+  -- The locked order must be pending now. A past processing observation is safe
+  -- only alongside a verified return to requires_payment_method for this intent.
+  if not exists (
+    select from public.payments where order_id = p_order_id
+    having count(*) filter (where status = 'INITIATED') = 1
+      and (count(*) filter (where status = 'PROCESSING') = 0
+        or count(*) filter (where status = 'PENDING') = 1)
+      -- IS TRUE prevents bool_and from skipping a row with missing evidence.
+      and bool_and((
+        store_id = p_store_id and provider = 'stripe' and provider_payment_id = p_intent
+        and method = 'STRIPE' and amount = p_amount and currency = p_currency
+        and (status in ('INITIATED', 'FAILED') or (
+          metadata->>'source' = 'payment-reconciliation'
+          and provider_event_id = 'reconciliation:' || p_intent || ':' || status::text
+          and case status
+            when 'PENDING' then metadata->>'rawStatus' = 'requires_payment_method'
+            when 'PROCESSING' then metadata->>'rawStatus' in
+              ('processing', 'requires_action', 'requires_capture', 'requires_confirmation')
+            else false
+          end
+        ))
+      ) is true)
+  ) then return 'review'; end if;
 
   if exists (select from public.checkout_approvals where order_id = p_order_id
       and expires_at > clock_timestamp()
