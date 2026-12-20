@@ -317,7 +317,9 @@ def public_checks():
             page = request(https_origin(setting(var)), '/login', raw=True)
             if marker not in page or b'name="email"' not in page:
                 return False
-        return True
+        # A failed catalog fetch still renders an HTTP 200 error page.
+        page = request(https_origin(setting('STOREFRONT_URL')), '/', raw=True)
+        return re.search(rb'data-store-count="[0-9]+"', page) is not None
     except (Stop, OSError, http.client.HTTPException, ValueError):
         return False
 

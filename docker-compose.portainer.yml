@@ -9,9 +9,15 @@ x-release: &release
   cap_drop:
     - ALL
 
+# Only Next.js servers use this origin. The browser still uses NEXT_PUBLIC_API_URL.
+x-web: &web
+  <<: *release
+  environment:
+    INTERNAL_API_URL: http://api:3000
+
 services:
   storefront:
-    <<: *release
+    <<: *web
     image: '${REGISTRY:?Set REGISTRY}/ecomsaas/storefront@${STOREFRONT_DIGEST:?Set STOREFRONT_DIGEST}'
     ports:
       - target: 3001
@@ -19,7 +25,7 @@ services:
         host_ip: 127.0.0.1
 
   vendor:
-    <<: *release
+    <<: *web
     image: '${REGISTRY:?Set REGISTRY}/ecomsaas/vendor@${VENDOR_DIGEST:?Set VENDOR_DIGEST}'
     ports:
       - target: 3002
@@ -37,6 +43,7 @@ services:
       redis:
         condition: service_healthy
     networks:
+      - default
       - ecomsaas_net
     environment:
       NODE_ENV: production

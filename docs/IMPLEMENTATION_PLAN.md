@@ -53,6 +53,7 @@ external-service limits are defined in the [deployment guide](../infra/terraform
 - [x] Validate build, types, lint, unit/API tests, deployment regressions, actual container startup, and historical database upgrade contracts for the reviewed deployment changes.
 - [x] Reconcile the project overview, architecture, decisions, and implementation inventory with current code and replace the stale calendar with M1–M4.
 - [x] Apply the [account role policy](../packages/domain/src/commerce-roles.ts) before vendor onboarding and checkout. Test denied creation requests, direct visits and refreshes with the wrong account. Repeat the [auth checklist](SUPABASE_AUTH.md) in the selected release environment.
+- [x] Route Next.js server requests over the [private Compose network](../docker-compose.portainer.yml) and check the rendered storefront catalog in the [release verification](../scripts/ops/release_portainer.py).
 - [ ] Pass GitHub PR checks for the release candidate and record the exact schema version, immutable API/worker images where applicable, and queue/runtime configuration.
 - [ ] Rehearse backup/restore and a supported rollback in a disposable environment. Retain the additive recovery schema; earlier unversioned JSON notification clients require patched v2 images.
 - [ ] Apply and smoke one chosen low-cost environment, including profile-specific scheduled execution, payment/webhook processing in test mode, notification delivery, and external-service configuration.
