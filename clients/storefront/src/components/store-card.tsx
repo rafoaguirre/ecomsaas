@@ -1,5 +1,5 @@
+import Image from 'next/image';
 import Link from 'next/link';
-import { ShadcnBadge } from '@ecomsaas/ui/shadcn';
 import type { StoreListItem } from '@/lib/api';
 import { STORE_TYPE_LABELS } from '@/lib/constants';
 
@@ -7,32 +7,40 @@ export function StoreCard({ store }: { store: StoreListItem }) {
   return (
     <Link
       href={`/stores/${store.slug}`}
-      className="group block rounded-[--radius-md] border border-border bg-white shadow-sm transition-all hover:shadow-md hover:border-brand-200"
+      className="group block overflow-hidden rounded-2xl border border-border bg-white shadow-sm transition-shadow hover:shadow-md"
     >
-      {/* Placeholder banner */}
-      <div className="flex h-32 items-center justify-center rounded-t-[--radius-md] bg-gradient-to-br from-brand-50 to-brand-100">
-        <span className="text-4xl font-bold text-brand-300">
-          {store.name.charAt(0).toUpperCase()}
-        </span>
-      </div>
-
-      <div className="p-4">
-        <div className="flex items-start justify-between gap-2">
-          <h3 className="font-display text-base font-semibold text-foreground group-hover:text-brand-600 transition-colors">
-            {store.name}
-          </h3>
-          <ShadcnBadge variant="secondary" className="shrink-0 text-[11px]">
-            {STORE_TYPE_LABELS[store.storeType] ?? store.storeType}
-          </ShadcnBadge>
-        </div>
-
-        {store.description && (
-          <p className="mt-1.5 line-clamp-2 text-sm text-muted">{store.description}</p>
+      <div className="relative flex aspect-[9/5] items-center justify-center bg-gradient-to-br from-slate-100 to-stone-200">
+        {store.coverImage ? (
+          <Image
+            src={store.coverImage}
+            fill
+            alt=""
+            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 400px"
+            className="object-cover"
+          />
+        ) : (
+          <span aria-hidden="true" className="font-serif text-6xl text-slate-600">
+            {store.name.charAt(0).toUpperCase()}
+          </span>
         )}
-
-        {/* <p className="mt-3 text-xs text-muted">
-          by <span className="font-medium text-foreground">{store.vendorName}</span>
-        </p> */}
+      </div>
+      <div className="p-5">
+        <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#366259]">
+          {STORE_TYPE_LABELS[store.storeType] ?? store.storeType}
+        </p>
+        <div className="mt-1 flex items-center justify-between gap-2">
+          <h2 className="font-display text-xl font-bold tracking-tight text-foreground group-hover:text-brand-600">
+            {store.name}
+          </h2>
+          <span aria-hidden="true" className="text-xl text-muted">
+            ↗
+          </span>
+        </div>
+        {store.description && (
+          <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-muted">
+            {store.description}
+          </p>
+        )}
       </div>
     </Link>
   );

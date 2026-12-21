@@ -15,6 +15,7 @@ Use `docs/AGENT_GUIDE.md` as the primary instruction source for this repository.
 
 ## Current Delivery Context
 
+- Keep the [portfolio demo](../docs/PORTFOLIO_DEMO.md) opt-in. The catalog is operator-run and insert-only. The test listener is separate from the five-service release.
 - Follow the December 2026 milestones in [the implementation plan](../docs/IMPLEMENTATION_PLAN.md). Prioritize release proof, durable resumable checkout, operational visibility and measured performance, then a polished commerce demo and bounded read-only copilot.
 - Keep Supabase authentication, the modular API and worker, and the existing deployment profiles. Scope architecture improvements to an active feature or a demonstrated operational need.
 - The [five-service Portainer release](../docs/PORTAINER_DEPLOYMENT.md) is operator-initiated. Keep builds free of server credentials and the deployment endpoint outside CI. Use the private API origin only for server requests. Keep browser origins public and Redis isolated from web clients. Preserve the separate three-service backend stack.

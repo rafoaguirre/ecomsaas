@@ -97,6 +97,8 @@ jobs:
           bash scripts/ops/tests/test-publish.sh
       - name: Smoke the private Redis configuration with disposable data
         run: bash scripts/ops/tests/smoke-portainer-redis.sh
+      - name: Verify the private Stripe listener with an offline CLI stub
+        run: bash scripts/ops/tests/smoke-stripe-test.sh
       - name: Build and smoke the two standalone clients without publishing
         env:
           NEXT_PUBLIC_API_URL: https://api.example.test

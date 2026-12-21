@@ -21,16 +21,16 @@ export function ProductCard({
   return (
     <Link
       href={`/stores/${storeSlug}/products/${product.id}`}
-      className="group block rounded-[--radius-md] border border-border bg-white shadow-sm transition-all hover:shadow-md hover:border-brand-200"
+      className="group block overflow-hidden rounded-2xl border border-border bg-white shadow-sm transition-all hover:shadow-md hover:border-brand-200"
     >
       {/* Image / placeholder */}
-      <div className="relative flex h-48 items-center justify-center rounded-t-[--radius-md] bg-neutral-50">
+      <div className="relative flex aspect-[5/4] items-center justify-center rounded-t-[--radius-md] bg-neutral-50">
         {mainImage ? (
           <Image
             src={mainImage.src}
             alt={mainImage.alt ?? product.name}
             fill
-            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 400px"
             className="rounded-t-[--radius-md] object-cover"
           />
         ) : (

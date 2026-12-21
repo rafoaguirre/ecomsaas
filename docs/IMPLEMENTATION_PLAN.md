@@ -71,6 +71,13 @@ explicitly opt in to automatic deployment after a verified first rollout.
 the browser and automation smoke scenarios, and has a rehearsed recovery target.
 An untested scale deployment is described as a reference, without capacity claims.
 
+### M1.5 — Portfolio demonstration
+
+- [x] Provide an [opt-in test catalog](PORTFOLIO_DEMO.md) with original product illustrations, storefront covers and vendor inventory previews.
+- [x] Exercise the public browsing and private fulfillment screens with synthetic data and record the [walkthrough](media/commerce-demo.mp4).
+- [x] Check import isolation, replay and rollback, and exercise the separate Stripe CLI container with an offline fixture.
+- [ ] After operator opt-in, verify the catalog on the selected test deployment and confirm one new sandbox payment through the Compose listener. Keep test identities and deployment details private.
+
 ### M2 — Durable, resumable checkout
 
 **Status** In progress. An attempt identifies one buyer, store and basket. Each store is paid independently.

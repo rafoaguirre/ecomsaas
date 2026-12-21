@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import { ListCell } from '@/components/list-cell';
 import Link from 'next/link';
 import {
@@ -11,6 +12,23 @@ import {
 import { createClient } from '@/lib/supabase/server';
 import { requireStoreId } from '@/lib/auth';
 import { DeleteButton } from './delete-button';
+
+function CatalogThumbnail({ images }: { images: unknown }) {
+  const origin = process.env.NEXT_PUBLIC_STOREFRONT_URL;
+  if (!origin || !Array.isArray(images)) return null;
+  const src = (images.find((image) => image?.main) ?? images[0])?.src;
+  if (typeof src !== 'string' || !/^\/catalog\/[a-z0-9-]{1,64}\.webp$/.test(src)) return null;
+  return (
+    <Image
+      src={origin + src}
+      width={52}
+      height={52}
+      alt=""
+      unoptimized
+      className="shrink-0 rounded-lg"
+    />
+  );
+}
 
 export default async function ProductsPage() {
   const storeId = await requireStoreId();
@@ -99,23 +117,32 @@ export default async function ProductsPage() {
                       className="hover:bg-gray-50 max-sm:grid max-sm:grid-cols-1 max-sm:gap-2 max-sm:p-4"
                     >
                       <ListCell label="Product">
-                        <div>
-                          <p className="font-medium text-gray-900">{product.name}</p>
-                          {product.description && (
-                            <p className="mt-0.5 line-clamp-1 text-xs text-gray-500">
-                              {product.description}
-                            </p>
-                          )}
+                        <div className="flex items-center gap-3">
+                          <CatalogThumbnail images={product.images} />
+                          <div className="min-w-0">
+                            <p className="font-medium text-gray-900">{product.name}</p>
+                            {product.description && (
+                              <p className="mt-0.5 line-clamp-1 text-xs text-gray-500">
+                                {product.description}
+                              </p>
+                            )}
+                          </div>
                         </div>
                       </ListCell>
-                      <ListCell label="Price" className="text-gray-700">
+                      <ListCell
+                        label="Price"
+                        className="whitespace-nowrap text-gray-700 tabular-nums"
+                      >
                         {(product.price_amount / 100).toLocaleString('en-US', {
                           style: 'currency',
                           currency: product.price_currency || 'USD',
                         })}
                       </ListCell>
                       <ListCell label="Status">
-                        <ShadcnBadge variant={product.is_active ? 'success' : 'secondary'}>
+                        <ShadcnBadge
+                          className="whitespace-nowrap"
+                          variant={product.is_active ? 'success' : 'secondary'}
+                        >
                           {product.is_active ? 'Active' : 'Inactive'}
                         </ShadcnBadge>
                       </ListCell>
@@ -131,9 +158,14 @@ export default async function ProductsPage() {
                         >
                           {product.availability.replace(/_/g, ' ')}
                         </ShadcnBadge>
+                        {product.inventory?.trackQuantity && (
+                          <p className="mt-1 whitespace-nowrap text-xs text-gray-500">
+                            {product.inventory.quantity} in stock
+                          </p>
+                        )}
                       </ListCell>
                       <ListCell className="text-right">
-                        <div className="flex flex-wrap items-center justify-end gap-2">
+                        <div className="flex items-center justify-end gap-2">
                           <Link
                             href={`/dashboard/products/${product.id}`}
                             className={buttonVariants({ variant: 'ghost', size: 'sm' })}

@@ -2,6 +2,8 @@
 
 Use one isolated **Docker Standalone** stack for the API, worker, Redis, storefront and vendor dashboard. Supabase, Stripe test mode, email and durable media storage remain external. The existing [backend-only stack](../docker-compose.ecomsaas.local.yml) remains available. A Git pull updates source. An operator publishes or changes the running release explicitly.
 
+For an isolated test catalog or hands-free sandbox webhooks, follow the [portfolio demo runbook](PORTFOLIO_DEMO.md). Both are optional. Run the listener as a separate Compose project on the same host to keep the release template and rollback procedure unchanged.
+
 ## Prepare the host once
 
 Use a trusted Linux host with a local Docker Engine 28+ on `/var/run/docker.sock`, BuildKit/buildx, Bash, Git, Python 3.12+ and GitHub CLI with repository and Actions read access. Use the same operator account for releases and rollback. Restrict Docker access to trusted operators. No application container needs the Docker socket. Keep Portainer, the registry and the Docker API private. Never run unreviewed pull request code on this host or attach the host to public CI.

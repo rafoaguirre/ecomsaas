@@ -55,10 +55,11 @@ export function SearchBar({
       </svg>
       <ShadcnInput
         type="search"
+        aria-label="Search stores"
         placeholder="Search stores…"
         defaultValue={defaultValue}
         onChange={handleChange}
-        className="pl-9"
+        className="h-12 bg-white pl-9 shadow-sm"
       />
     </div>
   );

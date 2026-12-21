@@ -34,7 +34,7 @@ export default async function AllStoresPage({ searchParams }: PageProps) {
       sortDirection: 'asc',
     });
   } catch {
-    error = 'Unable to load stores. Make sure the API is running.';
+    error = 'We couldn’t load the stores. Refresh the page to try again.';
   }
 
   return (
@@ -66,7 +66,7 @@ export default async function AllStoresPage({ searchParams }: PageProps) {
           </p>
 
           {stores.stores.length > 0 ? (
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {stores.stores.map((store) => (
                 <StoreCard key={store.id} store={store} />
               ))}

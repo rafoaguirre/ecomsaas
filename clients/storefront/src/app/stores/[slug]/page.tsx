@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -62,12 +63,22 @@ export default async function StorePage({ params }: PageProps) {
 
       {/* Store header */}
       <section className="border-b border-border bg-gradient-to-b from-brand-50/40 to-white">
-        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-14">
-          <div className="flex items-start gap-6">
-            {/* Avatar */}
-            <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-brand-100 text-3xl font-bold text-brand-600">
-              {store.name.charAt(0).toUpperCase()}
-            </div>
+        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-8">
+          <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:gap-10">
+            {store.coverImage ? (
+              <Image
+                src={store.coverImage}
+                width={576}
+                height={320}
+                priority
+                alt=""
+                className="w-full rounded-2xl sm:w-2/5 sm:max-w-md"
+              />
+            ) : (
+              <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-3xl font-bold text-brand-600">
+                {store.name.charAt(0).toUpperCase()}
+              </div>
+            )}
 
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-3">
@@ -84,10 +95,7 @@ export default async function StorePage({ params }: PageProps) {
               )}
 
               <div className="mt-3 flex flex-wrap items-center gap-4 text-sm text-muted">
-                {/* <span>
-                  by <span className="font-medium text-foreground">{store.vendorName}</span>
-                </span> */}
-                {cityLine && <span>📍 {cityLine}</span>}
+                {cityLine && <span>{cityLine}</span>}
                 <span>
                   Joined{' '}
                   {new Date(store.createdAt).toLocaleDateString('en-US', {
@@ -110,7 +118,7 @@ export default async function StorePage({ params }: PageProps) {
         </div>
 
         {products.products.length > 0 ? (
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {products.products.map((product) => (
               <ProductCard key={product.id} product={product} storeSlug={slug} />
             ))}

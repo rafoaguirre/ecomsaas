@@ -34,6 +34,8 @@ NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_YOUR_PUBLISHABLE_KEY_HERE
 
 Stripe needs to reach your local server to deliver webhook events (e.g., `payment_intent.succeeded`).
 
+For a private Docker deployment, use the [optional Compose listener](PORTFOLIO_DEMO.md#stripe-test-listener) instead of the workstation commands below. Only one delivery path should forward the same sandbox events.
+
 ### Install Stripe CLI
 
 ```bash

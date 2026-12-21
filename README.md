@@ -2,6 +2,12 @@
 
 A multi-tenant TypeScript e-commerce platform enabling vendors to create and manage online stores with Supabase authentication, Stripe payments, and shared domain and application layers.
 
+[Watch the customer and vendor walkthrough](docs/media/commerce-demo.mp4) · [Run the sample catalog](docs/PORTFOLIO_DEMO.md) · [Read the Stripe sandbox evidence](docs/M1_RELEASE_PROOF.md)
+
+[![Three sample shops in the EcomSaaS marketplace](docs/media/marketplace.jpg)](docs/PORTFOLIO_DEMO.md)
+
+The walkthrough uses synthetic data in the two Next.js clients. It follows a coffee purchase through address review, then shows a sample paid order through packing, shipment and delivery. The recording makes no charge.
+
 > **Portfolio Project**: This project demonstrates modern full-stack development practices, clean architecture, monorepo organization, and integration of production technologies including TypeScript, NestJS, Next.js, Supabase, and Stripe.
 
 > **🤖 AI-Assisted Development**: Generative AI tools were used to accelerate drafting and iteration, but architecture, implementation decisions, and final code quality remain developer-owned, reviewed, and tested.
@@ -80,12 +86,12 @@ flowchart LR
 
 The December 2026 rebaseline prioritizes completing and proving the commerce journey. The [implementation plan](docs/IMPLEMENTATION_PLAN.md) defines acceptance criteria and dependencies. Milestones replace the old week-based schedule; calendar estimates require current availability and measured progress.
 
-| Milestone                                                | Outcome                                                                                                                                          |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **M1 — Release proof**                                   | [Test release verified](docs/M1_RELEASE_PROOF.md) with browser checkout, fulfillment and isolated recovery. Email testing is deferred.           |
-| **M2 — Resumable checkout**                              | Finish recovery after lost browser storage and verify concurrent tabs, delayed webhooks and partial payments across stores                       |
-| **M3 — Operational visibility and measured performance** | Correlate requests and jobs, expose actionable failures, strengthen critical security coverage, and measure checkout/order-list performance      |
-| **M4 — Commerce demo and bounded copilot**               | Polish customer/vendor flows and currency-correct metrics, then ship a tenant-scoped read-only copilot with repeatable evaluations               |
+| Milestone                                                | Outcome                                                                                                                                     |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| **M1 — Release proof**                                   | [Test release verified](docs/M1_RELEASE_PROOF.md) with browser checkout, fulfillment and isolated recovery. Email testing is deferred.      |
+| **M2 — Resumable checkout**                              | Verify recovery on multiple devices, edited shipping, delayed webhooks and partial payments across stores                                   |
+| **M3 — Operational visibility and measured performance** | Correlate requests and jobs, expose actionable failures, strengthen critical security coverage, and measure checkout/order-list performance |
+| **M4 — Commerce demo and bounded copilot**               | Polish customer/vendor flows and currency-correct metrics, then ship a tenant-scoped read-only copilot with repeatable evaluations          |
 
 Retain Supabase authentication, the modular API and worker, and the existing deployment profiles. Full storefront publishing, broad analytics/realtime expansion, AI write actions, and blockchain remain later backlog. Remaining worker cleanup is scoped to a demonstrated runtime need.
 
@@ -232,7 +238,7 @@ pnpm --filter @ecomsaas/vendor dev     # Vendor     → http://localhost:3002
 
 ### Stripe Webhooks (Local Dev)
 
-To receive payment confirmations locally, run in a separate terminal:
+For a private Docker test stack, use the [Compose listener](docs/PORTFOLIO_DEMO.md#stripe-test-listener). For local development without that listener, run in a separate terminal.
 
 ```bash
 stripe listen --forward-to localhost:3000/api/v1/webhooks/stripe

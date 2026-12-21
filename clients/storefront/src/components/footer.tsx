@@ -10,7 +10,7 @@ export function Footer() {
           <div>
             <Logo />
             <p className="mt-3 text-sm text-muted">
-              Multi-vendor marketplace connecting customers with amazing stores.
+              Discover independent shops and their collections in one marketplace.
             </p>
           </div>
 

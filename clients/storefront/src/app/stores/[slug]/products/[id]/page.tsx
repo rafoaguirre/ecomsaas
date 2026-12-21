@@ -79,14 +79,14 @@ export default async function ProductDetailPage({ params }: PageProps) {
       <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-2">
           {/* Image */}
-          <div className="relative flex items-center justify-center rounded-[--radius-lg] border border-border bg-neutral-50 min-h-[300px]">
+          <div className="relative aspect-square overflow-hidden rounded-2xl border border-border bg-neutral-50">
             {mainImage ? (
               <Image
                 src={mainImage.src}
                 alt={mainImage.alt ?? product.name}
                 fill
                 sizes="(max-width: 1024px) 100vw, 50vw"
-                className="rounded-[--radius-lg] object-contain p-4"
+                className="object-contain"
               />
             ) : (
               <div className="flex h-80 w-full items-center justify-center">
