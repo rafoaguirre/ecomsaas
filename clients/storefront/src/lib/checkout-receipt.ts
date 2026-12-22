@@ -1,5 +1,5 @@
 import type { OrderResponse } from '@ecomsaas/contracts';
-import { api, ApiError } from './api-client';
+import { api, ApiError, checkoutClient } from './api-client';
 import {
   attemptKey,
   pendingKey,
@@ -27,6 +27,7 @@ export type LegacyAttempt = OrderIdentity & { cartVersion?: never };
 export type Attempt = OrderIdentity & {
   cartVersion: 2;
   confirming?: true;
+  confirmingAt?: number;
   lineIds: Record<string, string | null>;
 };
 function parse(raw: string) {
@@ -72,6 +73,8 @@ export function readSavedAttempt(key: string): Attempt | LegacyAttempt | undefin
   if (
     a.cartVersion !== 2 ||
     (a.confirming !== undefined && a.confirming !== true) ||
+    (a.confirmingAt !== undefined &&
+      (!a.confirming || !Number.isSafeInteger(a.confirmingAt) || a.confirmingAt <= 0)) ||
     !a.lineIds ||
     typeof a.lineIds !== 'object' ||
     Array.isArray(a.lineIds) ||
@@ -126,6 +129,35 @@ export function lines(group: { items: { productId: string; quantity: number }[] 
     a.productId.localeCompare(b.productId)
   );
 }
+// Order history and redirects can identify a reservation without a cart receipt.
+// Never infer the identity of any current cart lines from this lookup.
+export async function readOwnedOrder(
+  access: CheckoutAccess,
+  orderId: string,
+  signal?: AbortSignal
+) {
+  const { user, check } = access;
+  const order = await checkoutClient(user, check).get<OrderResponse>(
+    '/api/v1/orders/' + encodeURIComponent(orderId),
+    { cache: 'no-store', signal }
+  );
+  check();
+  if (
+    order.userId !== user ||
+    order.id !== orderId ||
+    !validId(order.referenceId) ||
+    !validId(order.storeId) ||
+    order.payment?.method !== 'STRIPE' ||
+    order.payment.provider !== 'stripe' ||
+    !validId(order.payment.providerPaymentId) ||
+    order.metadata?.paymentSetup !== 'started' ||
+    !Array.isArray(order.items) ||
+    !order.items.length
+  )
+    throw new Unlinked();
+  return order;
+}
+
 export async function readOrder(
   user: string,
   storeId: string,
@@ -193,7 +225,7 @@ export function canSettle(order: OrderResponse) {
 }
 export async function reconcile(
   access: CheckoutAccess,
-  attempt: Attempt,
+  attempt: Attempt | undefined,
   order: OrderResponse
 ): Promise<Verification> {
   const { cart, user, check, confirm } = access;
@@ -201,7 +233,7 @@ export async function reconcile(
   const status = order.payment.status;
   if (['REFUNDED', 'PARTIALLY_REFUNDED'].includes(order.status)) return { kind: 'review' };
   if (status === 'CANCELLED') {
-    if (order.status === 'CANCELLED') {
+    if (attempt && order.status === 'CANCELLED') {
       await confirm();
       check();
       retire(user, order.storeId, attempt);
@@ -214,6 +246,7 @@ export async function reconcile(
     return { kind: 'pending', order: receipt(order) };
   if (status !== 'PAID' || !order.payment.providerPaymentId) return { kind: 'review' };
   await confirm();
+  if (!attempt) return { kind: 'paid', order: receipt(order) };
   await cart.persist.rehydrate();
   check();
   const { items, receipts } = cart.getState();
@@ -267,8 +300,14 @@ export async function verifyPurchase(
       cart,
       async (access) => {
         const { user, check } = access;
-        const { storeId, attempt } = linkedAttempt(user, intent);
-        if (expectedOrderId && attempt.orderId !== expectedOrderId) return { kind: 'unlinked' };
+        let link: ReturnType<typeof linkedAttempt> | undefined;
+        try {
+          link = linkedAttempt(user, intent);
+        } catch (error) {
+          if (!(error instanceof Unlinked) || !expectedOrderId) throw error;
+        }
+        if (link && expectedOrderId && link.attempt.orderId !== expectedOrderId)
+          return { kind: 'unlinked' };
         for (const delay of [0, 1000, 2000, 4000]) {
           check();
           if (delay)
@@ -282,10 +321,12 @@ export async function verifyPurchase(
               signal?.addEventListener('abort', finish, { once: true });
             });
           check();
-          const order = await readOrder(user, storeId, attempt, signal);
+          let order: OrderResponse | undefined;
+          if (link) order = await readOrder(user, link.storeId, link.attempt, signal);
+          else if (expectedOrderId) order = await readOwnedOrder(access, expectedOrderId, signal);
           check();
-          if (!order) return { kind: 'unlinked' };
-          const result = await reconcile(access, attempt, order);
+          if (!order || order.payment.providerPaymentId !== intent) return { kind: 'unlinked' };
+          const result = await reconcile(access, link?.attempt, order);
           if (result.kind !== 'pending' || delay === 4000) return result;
         }
         return { kind: 'unavailable' };

@@ -42,6 +42,16 @@ export class StripePaymentGateway implements PaymentGateway {
     return this._stripe;
   }
 
+  async readPaymentIntent(input: CreatePaymentIntentInput & { existingIntentId: string }) {
+    if (!input.existingIntentId) return;
+    try {
+      return this.payable(input, await this.stripe.paymentIntents.retrieve(input.existingIntentId));
+    } catch {
+      // Never expose raw provider exceptions or create a replacement on lookup failure.
+      return undefined;
+    }
+  }
+
   async createPaymentIntent(input: CreatePaymentIntentInput): Promise<PaymentIntentResult> {
     const paymentIntent = input.existingIntentId
       ? await this.stripe.paymentIntents.retrieve(input.existingIntentId)
@@ -59,16 +69,25 @@ export class StripePaymentGateway implements PaymentGateway {
           },
           { idempotencyKey: 'checkout-' + input.orderId }
         );
+    const result = this.payable(input, paymentIntent);
+    if (!result) throw new Error('Check the payment outcome before retrying');
+    return result;
+  }
+
+  private payable(
+    input: CreatePaymentIntentInput,
+    paymentIntent: Awaited<ReturnType<InstanceType<typeof Stripe>['paymentIntents']['retrieve']>>
+  ): PaymentIntentResult | undefined {
     if (
+      (input.existingIntentId !== undefined && paymentIntent.id !== input.existingIntentId) ||
       paymentIntent.metadata.orderId !== input.orderId ||
       BigInt(paymentIntent.amount) !== input.amount.amount ||
       paymentIntent.currency.toUpperCase() !== input.currency ||
-      ['canceled', 'processing', 'succeeded'].includes(paymentIntent.status)
+      !['requires_payment_method', 'requires_confirmation'].includes(paymentIntent.status) ||
+      paymentIntent.amount_received !== 0 ||
+      !paymentIntent.client_secret
     )
-      throw new Error('Check the payment outcome before retrying');
-    if (!paymentIntent.client_secret) {
-      throw new Error('Stripe did not return a client secret');
-    }
+      return;
 
     return {
       paymentIntentId: paymentIntent.id,

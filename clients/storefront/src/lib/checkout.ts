@@ -176,6 +176,7 @@ export async function prepareCheckout(
       if (typeof secret !== 'string' || !secret) throw new Error('Payment setup is incomplete.');
       sessions.push({
         ...session,
+        buyerId: user,
         clientSecret: secret,
         storeName: group.storeName,
         storeId: group.storeId,

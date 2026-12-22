@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Post,
@@ -112,6 +113,7 @@ export class OrdersController {
   }
 
   @Get('orders/:id')
+  @Header('Cache-Control', 'private, no-store')
   @Roles('Customer', 'Buyer', 'Vendor', 'Admin')
   @ApiOperation({ summary: 'Get order by ID' })
   @ApiOkResponse({ description: 'Order found and returned' })

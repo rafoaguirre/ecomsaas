@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { PaymentRepository } from '@ecomsaas/application/ports';
+import type { PaymentRepository, CheckoutSnapshot } from '@ecomsaas/application/ports';
 import { err, ok, type Result } from '@ecomsaas/domain';
 import type { Payment, PaymentStatus, CurrencyCode, PaymentMethod } from '@ecomsaas/domain';
 import {
@@ -28,6 +28,27 @@ type PaymentRow = {
 @Injectable()
 export class SupabasePaymentRepository implements PaymentRepository {
   constructor(@Inject(SUPABASE_CLIENT) private readonly supabase: SupabaseClient) {}
+
+  async checkCheckoutPayment(
+    snapshot: CheckoutSnapshot,
+    approvalId?: string,
+    previousApproval?: string
+  ): Promise<'ready' | 'busy' | 'review'> {
+    const { data, error } = await this.supabase.rpc('check_checkout_payment', {
+      p_order_id: snapshot.orderId,
+      p_user_id: snapshot.userId,
+      p_store_id: snapshot.storeId,
+      p_intent: snapshot.paymentIntentId,
+      p_fingerprint: snapshot.fingerprint,
+      p_amount: snapshot.amount,
+      p_currency: snapshot.currency,
+      p_approval_id: approvalId ?? null,
+      p_previous_approval: previousApproval ?? null,
+    });
+    if (error || (data !== 'ready' && data !== 'busy' && data !== 'review'))
+      throw new Error('Could not verify checkout approval');
+    return data;
+  }
 
   async attachIntent(orderId: string, userId: string, provider: string, intent: string) {
     const { error } = await this.supabase.rpc('attach_checkout_intent', {

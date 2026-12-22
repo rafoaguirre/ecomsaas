@@ -33,6 +33,7 @@ describe('CheckoutService', () => {
     } as unknown as OrderRepository;
     paymentGateway = {
       provider: 'stripe',
+      readPaymentIntent: vi.fn(),
       createPaymentIntent: vi.fn(),
       confirmPaymentIntent: vi.fn(),
       cancelPaymentIntent: vi.fn(),
@@ -44,6 +45,7 @@ describe('CheckoutService', () => {
       record: vi.fn(),
     };
     paymentRepository = {
+      checkCheckoutPayment: vi.fn().mockResolvedValue('ready'),
       attachIntent: vi.fn(),
       record: vi.fn(),
       findByOrderId: vi.fn(),
@@ -346,5 +348,145 @@ describe('CheckoutService', () => {
     );
     expect(paymentRepository.attachIntent).not.toHaveBeenCalled();
     expect(placeOrder.execute).toHaveBeenCalledTimes(1);
+    vi.mocked(paymentRepository.checkCheckoutPayment).mockResolvedValue('busy');
+    await expect(service.createCheckoutSession(body, 'store', user, first.orderId)).rejects.toThrow(
+      'My Orders'
+    );
+    await expect(service.createCheckoutSession(body, 'store', user)).rejects.toThrow('My Orders');
+    expect(paymentRepository.attachIntent).not.toHaveBeenCalled();
+  });
+  describe('authenticated order recovery', () => {
+    const snapshot = {
+      paymentIntentId: 'pi_original',
+      amount: '2000',
+      currency: 'USD',
+      fingerprint: 'a'.repeat(64),
+    };
+    const recover = (mode: 'resume' | 'approve' = 'resume', buyer = 'buyer', store = 'store') =>
+      service.recover({ ...snapshot, mode }, store, 'order', { id: buyer } as AuthUser);
+    const reservation = () => ({
+      id: 'order',
+      storeId: 'store',
+      userId: 'buyer',
+      createdAt: new Date(),
+      status: 'PLACED',
+      metadata: { paymentSetup: 'started', fingerprint: snapshot.fingerprint },
+      payment: {
+        method: 'STRIPE',
+        provider: 'stripe',
+        providerPaymentId: snapshot.paymentIntentId,
+        status: 'PENDING',
+      },
+      total: { amount: 2000n, currency: 'USD' as const },
+    });
+    function setup(order = reservation()) {
+      vi.mocked(orderRepository.findById).mockResolvedValue(ok(order) as never);
+      vi.mocked(paymentGateway.readPaymentIntent).mockResolvedValue({
+        paymentIntentId: snapshot.paymentIntentId,
+        amount: order.total,
+        currency: 'USD',
+        providerData: { clientSecret: 'fixture' },
+      });
+      vi.mocked(paymentRepository.checkCheckoutPayment).mockResolvedValue('ready');
+    }
+
+    it('reads the original payment and returns no provider data on approval', async () => {
+      setup();
+      expect(await recover()).toMatchObject({
+        kind: 'ready',
+        session: {
+          orderId: 'order',
+          paymentIntentId: 'pi_original',
+          providerData: { clientSecret: 'fixture' },
+        },
+      });
+      expect(await recover('approve')).toEqual({ kind: 'approved', approvalId: 'test' });
+      expect(paymentRepository.checkCheckoutPayment).toHaveBeenLastCalledWith(
+        { ...snapshot, userId: 'buyer', storeId: 'store', orderId: 'order' },
+        'test',
+        undefined
+      );
+      expect(placeOrder.execute).not.toHaveBeenCalled();
+      expect(paymentGateway.createPaymentIntent).not.toHaveBeenCalled();
+      expect(paymentRepository.attachIntent).not.toHaveBeenCalled();
+    });
+    it('refuses foreign, missing and wrong-store orders before contacting the provider', async () => {
+      setup();
+      await expect(recover('resume', 'other')).rejects.toThrow(/not found/i);
+      await expect(recover('approve', 'buyer', 'other')).rejects.toThrow(/not found/i);
+      vi.mocked(orderRepository.findById).mockResolvedValue(err(new Error('missing')) as never);
+      await expect(recover()).rejects.toThrow(/not found/i);
+      expect(paymentGateway.readPaymentIntent).not.toHaveBeenCalled();
+      expect(paymentRepository.checkCheckoutPayment).not.toHaveBeenCalled();
+    });
+    it.each([
+      'expired',
+      'paid',
+      'missing intent',
+      'other intent',
+      'provider',
+      'method',
+      'currency',
+      'total',
+      'fingerprint',
+      'cancelled',
+      'processing',
+      'underpaid',
+    ])('withholds payment data for %s', async (reason) => {
+      const order = reservation();
+      switch (reason) {
+        case 'expired':
+          order.createdAt = new Date(Date.now() - 72 * 3600000);
+          break;
+        case 'paid':
+          order.payment.status = 'PAID';
+          break;
+        case 'missing intent':
+          order.payment.providerPaymentId = '';
+          break;
+        case 'other intent':
+          order.payment.providerPaymentId = 'pi_other';
+          break;
+        case 'provider':
+          order.payment.provider = 'different';
+          break;
+        case 'method':
+          order.payment.method = 'CASH';
+          break;
+        case 'currency':
+          Object.assign(order.total, { currency: 'CAD' });
+          break;
+        case 'total':
+          order.total.amount = 1000n;
+          break;
+        case 'fingerprint':
+          order.metadata.fingerprint = 'different';
+          break;
+        case 'cancelled':
+          order.status = 'CANCELLED';
+          break;
+        case 'processing':
+          order.payment.status = 'PROCESSING';
+          break;
+        case 'underpaid':
+          order.payment.status = 'REVIEW_REQUIRED';
+          break;
+      }
+      setup(order);
+      expect(await recover('approve')).toEqual({
+        kind: reason === 'paid' ? 'verify' : reason === 'expired' ? 'expired' : 'review',
+      });
+      expect(paymentGateway.readPaymentIntent).not.toHaveBeenCalled();
+      expect(paymentRepository.checkCheckoutPayment).not.toHaveBeenCalled();
+    });
+    it('withholds secrets on an uncertain read or a competing approval', async () => {
+      setup();
+      vi.mocked(paymentGateway.readPaymentIntent).mockResolvedValueOnce(undefined);
+      expect(await recover()).toEqual({ kind: 'review' });
+      expect(paymentRepository.checkCheckoutPayment).not.toHaveBeenCalled();
+      vi.mocked(paymentRepository.checkCheckoutPayment).mockResolvedValue('busy');
+      expect(await recover()).toEqual({ kind: 'busy' });
+      expect(await recover('approve')).toEqual({ kind: 'busy' });
+    });
   });
 });

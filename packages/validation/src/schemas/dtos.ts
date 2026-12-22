@@ -195,3 +195,16 @@ export const PresignedUploadRequestSchema = z.object({
     .max(255)
     .regex(/^[a-zA-Z0-9._\- ]+$/, 'Filename contains invalid characters'),
 });
+
+const checkoutSnapshot = z.object({
+  paymentIntentId: z.string().regex(/^pi_[A-Za-z0-9]{1,128}$/),
+  amount: z.string().regex(/^[1-9][0-9]{0,7}$/),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export const CheckoutRecoverySchema = z.discriminatedUnion('mode', [
+  checkoutSnapshot.extend({ mode: z.literal('resume') }).strict(),
+  checkoutSnapshot
+    .extend({ mode: z.literal('approve'), previousApproval: z.string().uuid().optional() })
+    .strict(),
+]);

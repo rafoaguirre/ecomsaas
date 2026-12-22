@@ -2,12 +2,14 @@ import { InvariantError, PaymentStatus, OrderStatus } from '@ecomsaas/domain';
 import type { OrderRepository, PaymentGateway, PaymentRepository } from '../../ports';
 import type { PlaceOrder, PlaceOrderInput } from './PlaceOrder';
 
+import { checkoutExpired } from './checkoutExpiry';
+
 export class StartCheckout {
   constructor(
     private readonly place: PlaceOrder,
     private readonly orders: Pick<OrderRepository, 'findById'>,
     private readonly provider: Pick<PaymentGateway, 'provider' | 'createPaymentIntent'>,
-    private readonly payments: Pick<PaymentRepository, 'attachIntent'>
+    private readonly payments: Pick<PaymentRepository, 'attachIntent' | 'checkCheckoutPayment'>
   ) {}
   async execute(
     input: PlaceOrderInput & { checkoutId: string; fingerprint: string; resumeOrderId?: string }
@@ -58,23 +60,33 @@ export class StartCheckout {
       throw new InvariantError('Check the existing order before retrying payment');
     const existingIntentId = order.payment.providerPaymentId;
     // Beyond the provider retry window an ambiguous setup requires manual reconciliation.
-    if (!existingIntentId && Date.now() - order.createdAt.getTime() > 22 * 3600000)
-      throw new InvariantError('Expired payment setup requires review');
+    if (checkoutExpired(order)) throw new InvariantError('Expired payment setup requires review');
     const intent = await this.provider.createPaymentIntent({
       orderId: order.id,
       amount: order.total,
       currency: order.total.currency,
       existingIntentId,
     });
-    if (resumeOrderId !== undefined && intent.paymentIntentId !== existingIntentId)
+    if (existingIntentId && intent.paymentIntentId !== existingIntentId)
       throw new InvariantError('The original payment changed. Review the order.');
-    if (resumeOrderId === undefined)
+    if (existingIntentId) {
+      const state = await this.payments.checkCheckoutPayment({
+        ...summary,
+        userId: order.userId,
+        storeId: order.storeId,
+        fingerprint,
+        paymentIntentId: existingIntentId,
+      });
+      if (state !== 'ready')
+        throw new InvariantError('Check the original payment in My Orders before continuing.');
+    } else {
       await this.payments.attachIntent(
         order.id,
         order.userId,
         this.provider.provider,
         intent.paymentIntentId
       );
+    }
     return {
       ...summary,
       paymentIntentId: intent.paymentIntentId,

@@ -1,8 +1,24 @@
-import { type NextRequest } from 'next/server';
+import { paymentReturn } from './lib/payment-return';
+import { NextResponse, type NextRequest } from 'next/server';
 import { updateSession } from '@/lib/supabase/middleware';
 
 export async function middleware(request: NextRequest) {
-  return await updateSession(request);
+  if (request.nextUrl.pathname !== '/checkout/confirmation') return updateSession(request);
+  const params = paymentReturn(request.nextUrl.searchParams);
+  const search = params.size ? '?' + params.toString() : '';
+  const response =
+    search === request.nextUrl.search
+      ? await updateSession(request)
+      : NextResponse.redirect(
+          new URL(
+            '/checkout/confirmation' + search,
+            process.env.NEXT_PUBLIC_SITE_URL || request.nextUrl.origin
+          ),
+          303
+        );
+  response.headers.set('Cache-Control', 'private, no-store');
+  response.headers.set('Referrer-Policy', 'no-referrer');
+  return response;
 }
 
 export const config = {

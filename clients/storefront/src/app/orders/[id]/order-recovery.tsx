@@ -26,7 +26,17 @@ type Screen =
   | { kind: 'checking' | 'blocked' | 'throttled' | 'done' | 'retired' | 'opening' }
   | { kind: 'confirm'; intent: string; issue?: PaymentIssue };
 
+const recoveryGuidance = {
+  throttled: 'Wait a minute, then reload to check this order before paying again.',
+  unlinked: 'We couldn’t match this order to a payment. Do not start another checkout.',
+  expired: 'This payment window has expired. Your reservation needs review.',
+  busy: 'Another payment may be in progress. Check the order again in two minutes.',
+  review: 'The payment outcome is unclear. Check the order status before trying again.',
+  blocked: 'We couldn’t verify the original checkout. Reload to check the latest status.',
+};
+
 function recoveryError(error: unknown): Screen {
+  if (error instanceof ApiError && error.status === 422) return { kind: 'review' };
   return { kind: error instanceof ApiError && error.status === 429 ? 'throttled' : 'blocked' };
 }
 export function OrderRecovery({
@@ -162,12 +172,8 @@ export function OrderRecovery({
   if (screen.kind !== 'resume')
     return (
       <p className="mb-6 rounded-lg bg-amber-50 p-4 text-sm text-amber-900" role="status">
-        {screen.kind === 'throttled'
-          ? 'Wait a minute, then reload to check this order before paying again.'
-          : screen.kind === 'unlinked'
-            ? 'This browser has no matching checkout. Try the browser you used to place the order.'
-            : 'We couldn’t verify the original checkout. Reload to check the latest status.'}{' '}
-        If you need help, contact support with {storeName} · {referenceId} before paying again.
+        {recoveryGuidance[screen.kind]} If you need help, contact support with {storeName} ·{' '}
+        {referenceId} before paying again.
       </p>
     );
   if (!reviewing)
@@ -195,6 +201,7 @@ export function OrderRecovery({
         Total {formatPrice({ amount: screen.amount, currency: screen.currency })}
       </p>
       <p>Only this order will resume. It will ship to the original address.</p>
+      {!screen.attemptId && <p>Your current cart is separate and will stay unchanged.</p>}
       <address className="break-words not-italic">
         {fullName}
         <br />

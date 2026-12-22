@@ -59,7 +59,12 @@ export function PaymentForm({ payment, onSuccess, onUncertain }: PaymentFormProp
       async () => {
         const { error, paymentIntent } = await stripe.confirmPayment({
           elements,
-          confirmParams: { return_url: window.location.origin + '/checkout/confirmation' },
+          confirmParams: {
+            return_url:
+              window.location.origin +
+              '/checkout/confirmation?order=' +
+              encodeURIComponent(payment.orderId),
+          },
           redirect: 'if_required',
         });
         if (error && ['card_error', 'validation_error'].includes(error.type))
