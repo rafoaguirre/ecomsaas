@@ -2,9 +2,9 @@
 
 > **Version:** 1.0.0
 >
-> **Last Updated:** December 4, 2026
+> **Last updated** December 22, 2026
 >
-> **Status:** Active portfolio development. Core commerce, scheduled automation, notification recovery, and backend deployment tooling are implemented. Local container and database upgrade/rollback checks pass. Live cloud release proof, durable checkout recovery, essential observability, and commerce polish are the active priorities before a bounded read-only copilot. See [the active roadmap](IMPLEMENTATION_PLAN.md#active-delivery-milestones).
+> [M1](M1_RELEASE_PROOF.md) verified checkout and fulfillment on the test deployment. Backup, restore and rollback were rehearsed in isolation. [Current work](IMPLEMENTATION_PLAN.md#active-delivery-milestones) covers portfolio deployment checks, checkout recovery and operational visibility. Live GCP validation and transactional email delivery remain separate tasks.
 
 ## Overview
 
@@ -122,11 +122,11 @@ MCP, mobile clients, realtime product experiences, and blockchain integrations r
 #### **Infrastructure**
 
 - **Cloud Provider:** GCP Terraform reference deployments (`infra/terraform/gcp` and `gcp-scale`)
-- **Edge / DNS:** Cloudflare modules are available in Terraform
+- GCP uses Terraform for optional Cloudflare DNS. The Portainer test stack supports a remotely managed **Cloudflare Tunnel**.
 - **CI/CD:** GitHub Actions
 - **Secret Scanning:** Gitleaks in CI (`secret-scan` job + `.gitleaks.toml`)
 - **Containers:** Docker
-- **Runtime Shapes:** Cloud Run + Cloud Scheduler for the demo path, Cloud Run + Redis + worker VM for the scale reference path
+- The **GCP demo** uses Cloud Run and Cloud Scheduler. The **scale reference** adds Redis and a worker VM. **Portainer** runs Docker Compose on an existing host.
 
 ## Clean Architecture Implementation
 
@@ -553,7 +553,8 @@ unversioned JSON clients require patched images before rollback. Follow the
 Backend bootstrap loads `.env` and then `.env.local`; shell-provided values retain precedence. Environment-specific cloud values are injected through deployment configuration and the explicit secrets preload. Files such as `.env.staging` or `.env.production` are not automatically selected by backend bootstrap.
 
 ```text
-portainer.env.example           # Template for Compose/Portainer stack variables
+portainer-build.env.example     # Registry and build platform only
+portainer.env.example           # Runtime settings for Compose or Portainer
 ```
 
 **Secrets Management:**
@@ -566,19 +567,19 @@ portainer.env.example           # Template for Compose/Portainer stack variables
 
 **Local Development Infrastructure:**
 
-- Root `docker-compose.yml` runs Redis and the standalone worker. It does not provision PostgreSQL, MinIO, or either frontend.
+- Root `docker-compose.yml` runs authenticated Redis on host loopback and a standalone worker. Use the [local Redis setup](../README.md#local-infrastructure-optional) before starting the services.
 - Supabase local services are managed separately with Supabase tooling; a configured hosted project is another option.
-- `docker-compose.ecomsaas.local.yml` is the Portainer/backend deployment stack for API, Redis, and worker.
+- The [backend-only template](../docker-compose.ecomsaas.local.yml) runs the API, Redis and worker. Only the API publishes a host port, bound to loopback.
 - Run the Next.js clients and API through workspace development commands when using the local development setup. Configure worker credentials before exercising database/provider-backed processors.
 
 ### Testing and Verification
 
-- Unit tests cover domain rules, application workflows, adapters, and backend components.
+- Vitest covers domain rules, application workflows, adapters, backend components and both Next.js clients.
 - API HTTP e2e tests run under `backends/api/test/e2e`.
 - PostgreSQL migration/recovery tests under `test/db` cover upgrade paths and supported notification contracts. The frozen earlier unversioned JSON client regression proves that it needs a patched v2 image before rollback.
 - CI starts actual API/worker container commands and exercises HTTP startup and Redis-backed work with synthetic external-service credentials.
 - Terraform checks initialize without a backend and validate all six stack layers. Delivery tests cover traffic promotion, digest verification, and rollback-pinned services.
-- Browser-level customer/vendor journeys, live cloud deployment/rollback proof, and measured load/capacity remain active roadmap work. Local checks do not establish production readiness.
+- The [M1 evidence](M1_RELEASE_PROOF.md) covers one deployed browser purchase and isolated recovery. The new tunnel, automatic test listener and interrupted checkout scenarios still need verification on the selected deployment.
 
 ### Current Deployment Pipeline
 
@@ -600,45 +601,19 @@ flowchart TD
 
 Prepare pending database migrations before allowing new backend images to deploy. Follow the [consumer-drain, migration, release-pair, and supported rollback procedure](../infra/terraform/README.md#backend-upgrade-and-rollback). Main CI success alone does not perform those operator steps.
 
-A staging-to-production promotion pipeline with manual approval is a future capability. Live IAM, DNS/TLS activation, environment health, and capacity evidence remain outstanding release-proof tasks. See the [active roadmap](IMPLEMENTATION_PLAN.md#active-delivery-milestones) for their acceptance criteria.
+A staging-to-production promotion pipeline with manual approval is a future capability. Live GCP IAM, DNS/TLS activation, environment health and capacity still need verification.
 
 ## Local Hosting Strategy (Alternative to GCP)
 
-**Alternative to GCP**: Use a local Docker registry + Portainer to avoid additional cloud compute charges on an existing host. Hardware, electricity, registry hosting, and external services still have costs.
+The [Portainer test stack](PORTAINER_DEPLOYMENT.md) runs six services. The storefront, vendor dashboard, API and worker use four image digests from one reviewed commit. Redis holds queue state. The [Stripe test listener](PORTFOLIO_DEMO.md#stripe-test-listener) forwards sandbox events internally and shares the signing secret with the API through an in-memory volume.
 
-The [five-service test stack](PORTAINER_DEPLOYMENT.md) also hosts the storefront and vendor dashboard. A trusted operator publishes four images from one verified main commit. Portainer runs them by digest alongside Redis. The host proxy terminates HTTPS and forwards to loopback. Server credentials remain in the operator environment and Portainer.
+The two Next.js servers read their public settings at runtime. Server requests use the private API. Browser checkout uses a [same-origin route](../clients/storefront/src/app/api/v1/[...path]/route.ts) on the storefront. The storefront loads [approved external images](PORTAINER_DEPLOYMENT.md#storefront-image-origins) directly in the browser and optimizes only bundled artwork.
+
+A host proxy can serve the web apps over HTTPS through loopback. The optional [Cloudflare Tunnel](PORTAINER_DEPLOYMENT.md#optional-cloudflare-tunnel) adds a seventh service. It reaches the two web apps on the edge network. Configure Access before publishing either hostname and keep the API private.
 
 ### Backend-only deployment
 
-1. **Build images locally** with `scripts/ops/build-ecomsaas-images.sh`:
-
-   ```bash
-   scripts/ops/build-ecomsaas-images.sh --branch main
-   ```
-
-   - Generates tags like `localhost:5000/ecomsaas/api:<tag>` and `localhost:5000/ecomsaas/worker:<tag>`
-   - Both images pass startup checks before either push. Each invocation appends a unique release ID to the tag prefix. Deploy only the pair tag printed after both pushes succeed.
-   - Pushes images to local Docker registry (`REGISTRY` env var, default `localhost:5000`)
-
-2. **Configure Portainer** to pull from the same registry:
-
-   ```bash
-   export ECOMSAAS_IMAGE_TAG=<output-from-build-script>
-   ```
-
-3. **Deploy via Portainer UI** using `docker-compose.ecomsaas.local.yml`. Set the variables from `portainer.env.example` in the stack UI, including registry, image tag, Redis password, and server credentials. The Compose file explicitly maps each service's settings and supports Git or upload deployment.
-
-### Environment Config Pattern
-
-Compose CLI reads `portainer.env` through `--env-file`. Portainer reads the same keys from stack variables. Both paths interpolate explicit service environments from `docker-compose.ecomsaas.local.yml`. Package-level `.env.prod.example` files describe standalone backend configuration. Keep live credential files outside Git and image contexts.
-
-### Deployment Flow
-
-```
-Build → Push to Registry → Portainer Pulls Image → Deploy via docker-compose.ecomsaas.local.yml
-```
-
-This can avoid additional cloud compute charges on an existing host. Hardware, electricity, and external services still contribute to cost. The deployment includes the backend services. The two Next.js clients need separate hosting. See [deployment profiles, cost assumptions, and upgrades](../infra/terraform/README.md#deployment-profiles-and-costs).
+The [backend-only setup](../README.md#backend-only-portainer-deployment) runs three services. It requires separate client hosting and webhook delivery. See [deployment profiles and costs](../infra/terraform/README.md#deployment-profiles-and-costs) for the tradeoffs between an existing host and GCP.
 
 ## References
 

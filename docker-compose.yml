@@ -1,16 +1,32 @@
 services:
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    user: redis
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
     ports:
-      - '6379:6379'
+      - target: 6379
+        published: '6379'
+        host_ip: 127.0.0.1
+    environment:
+      REDIS_PASSWORD: '${REDIS_PASSWORD:?Set a private local REDIS_PASSWORD using openssl rand -hex 32}'
     volumes:
       - redis-data:/data
     # noeviction is required by BullMQ: any other policy can silently evict
     # in-flight job state and corrupt the queue. Pair with monitoring so the
     # 256MiB cap is observed before it's hit.
-    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
+    # Only accept hex and pass the configuration over stdin, outside argv.
+    command:
+      - sh
+      - -ec
+      - |
+        case "$$REDIS_PASSWORD" in *[!a-f0-9]*) exit 1 ;; esac
+        test "$${#REDIS_PASSWORD}" -eq 64
+        exec redis-server - --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction <<EOF
+        requirepass $$REDIS_PASSWORD
+        EOF
     healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
+      test: ['CMD-SHELL', 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -qx PONG']
       interval: 10s
       timeout: 3s
       retries: 5
@@ -24,7 +40,9 @@ services:
       redis:
         condition: service_healthy
     environment:
-      REDIS_URL: redis://redis:6379
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
+      REDIS_PASSWORD: '${REDIS_PASSWORD:?Set a private local REDIS_PASSWORD using openssl rand -hex 32}'
       NODE_ENV: production
       LOG_LEVEL: info
     restart: unless-stopped

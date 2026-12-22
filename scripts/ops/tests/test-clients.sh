@@ -4,6 +4,7 @@ set -euo pipefail
 script="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/build-clients.sh"
 export NEXT_PUBLIC_API_URL=https://api.example.test NEXT_PUBLIC_SUPABASE_URL=https://db.example.test
 export STOREFRONT_URL=https://shop.example.test VENDOR_URL=https://vendor.example.test
+export STOREFRONT_IMAGE_ORIGINS=https://runtime-only.example.test
 export NEXT_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_fixture NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_fixture
 export SUPABASE_SERVICE_ROLE_KEY=private-fixture STRIPE_SECRET_KEY=private-fixture PORTAINER_API_KEY=private-fixture
 export BUILDX_BUILDER=unexpected DOCKER_BUILDKIT=0
@@ -20,6 +21,7 @@ docker() {
       [[ "$BUILDX_BUILDER" == default && "$DOCKER_BUILDKIT" == 1 ]] || exit 28
       [[ "$*" == *"-f infra/docker/clients.Dockerfile "* && "$*" == *"--load --platform linux/amd64 "* ]] || exit 29
       [[ "$*" != *NEXT_PUBLIC* && "$*" != *WEB_* && "$*" != *CLIENT_PORT* ]] || exit 30
+      [[ -z "${STOREFRONT_IMAGE_ORIGINS-}" && "$*" != *IMAGE_ORIGINS* ]] || exit 32
       [[ -z "${NEXT_PUBLIC_SUPABASE_ANON_KEY-}${STOREFRONT_URL-}${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY-}" ]] || exit 31
       if [[ "$*" == *CLIENT=storefront* ]]; then
         [[ "$*" == *"CLIENT=storefront "* && "$*" == *"storefront:fixture-pair ." ]] || exit 24
@@ -41,7 +43,14 @@ docker() {
             return Response.redirect(fixtureSite + "/email-error?flow=" + (path === "/auth/confirm" ? "recovery" : "signup"), 303);
           }
           if (path === "/login") {
-            return new Response(title + (fixturePort === "3001" ? fixtureSite + "sb_publishable_" + fixtureSuffix + "pk_test_" + fixtureSuffix : "") + "<input name=\"email\"><script src=\"/_next/static/main.js\"></script>");
+            const origin = "https://images-" + fixtureSuffix + ".example.test";
+            return new Response(title + (fixturePort === "3001" ? origin + fixtureSite + "sb_publishable_" + fixtureSuffix + "pk_test_" + fixtureSuffix : "") + "<input name=\"email\"><script src=\"/_next/static/main.js\"></script>", {
+              headers: { "content-security-policy": "img-src \x27self\x27 " + origin }
+            });
+          }
+          if (path === "/_next/image") {
+            const src = new URL(url).searchParams.get("url");
+            return new Response("", { status: src.startsWith("/catalog/") ? 200 : 400 });
           }
           return new Response("", { status: path === "/_next/static/main.js" && process.env.FAIL_PORT !== fixturePort ? 200 : 404 });
         };

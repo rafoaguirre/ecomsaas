@@ -26,6 +26,14 @@ Prepare a separate Supabase test project. Apply migrations through at least `202
 
 For upgrades, pause checkout and schedulers, drain the API and worker and back up the database before migrating. Check readiness, then roll out all four images from the same commit together. Checkout requires an `attemptId` and old clients must reload. Keep the schema on rollback and use a tested compatible release. Exercise the new order email outbox only with test accounts and a test sender during rehearsal.
 
+## Storefront image origins
+
+Bundled `/catalog/*.webp` artwork needs no configuration. Before adopting this template, inventory existing product image sources and approve only the public HTTPS origins you trust. Enter a comma-separated list in the storefront stack setting, for example `STOREFRONT_IMAGE_ORIGINS=https://images.example.test,https://assets.example.test:8443`. The list is public in the page settings and image policy. Keep credentials, private endpoints and signed URLs out of it.
+
+Use exact lowercase DNS names, with a non-default port if needed. Omit trailing slashes, paths, query strings and wildcards. An empty, invalid or oversized list (over 2048 characters) disables external images. Other products and previously saved cart items still render with placeholders. The browser loads approved images directly without a referrer. The server optimizer handles bundled artwork only. Make sure public storage accepts direct browser requests and any redirect destination is also approved.
+
+The extra optional setting changes the template fingerprint. The release command refuses to overwrite an older template. Save its images, receipt and settings before the [one-time template upgrade](#upgrade-an-existing-test-deployment). Afterward, changing the list requires recreating the storefront with the same digest and reloading open pages. Check a store, a product detail page and a saved cart. No rebuild, database migration or catalog import is needed.
+
 ## Optional Cloudflare Tunnel
 
 The default template works behind an existing trusted HTTPS proxy. To use the [tunnel overlay](../docker-compose.tunnel.yml), create a dedicated remotely managed tunnel and configure [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) **before** publishing either hostname. Restrict both applications to invited testers. A tunnel alone can expose an application to the Internet.

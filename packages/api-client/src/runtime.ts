@@ -43,12 +43,34 @@ function origin(value: string, local: boolean) {
   }
 }
 
-export function runtimeValue(field: PublicField): string | undefined {
-  if (typeof document !== 'undefined') {
-    const data = document.getElementById('ecomsaas-public-settings')?.textContent;
-    if (!data) throw new Error('Missing runtime web settings');
-    return JSON.parse(data)[field];
+function browserSettings() {
+  const data = document.getElementById('ecomsaas-public-settings')?.textContent;
+  if (!data) throw new Error('Missing runtime web settings');
+  return JSON.parse(data) as Partial<Record<PublicField, string>> & { IMAGE_ORIGINS?: string[] };
+}
+
+// This list also enters the browser's img-src policy. Only publish canonical,
+// exact HTTPS origins. A malformed list leaves the bundled catalog available.
+export function imageOrigins(): string[] {
+  if (typeof document !== 'undefined') return browserSettings().IMAGE_ORIGINS ?? [];
+  const input = process.env.STOREFRONT_IMAGE_ORIGINS?.trim();
+  if (!input || input.length > 2048) return [];
+  const origins = new Set(input.split(',').map((value) => value.trim()));
+  for (const value of origins) {
+    if (!origin(value, false)) return [];
+    const { hostname, port } = new URL(value);
+    if (
+      !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(hostname) ||
+      /\.(?:localhost|local|internal|home|lan|arpa|localdomain)$/.test(hostname) ||
+      port === '0'
+    )
+      return [];
   }
+  return [...origins];
+}
+
+export function runtimeValue(field: PublicField): string | undefined {
+  if (typeof document !== 'undefined') return browserSettings()[field];
   // Indexed reads prevent Next from replacing values when compiling bundles.
   const env = process.env;
   const managed = env.WEB_RUNTIME === 'test';
@@ -74,6 +96,7 @@ export function publicSettings() {
     SUPABASE_ANON_KEY: runtimeValue('SUPABASE_ANON_KEY'),
     VENDOR_URL: runtimeValue('VENDOR_URL'),
     STRIPE_PUBLISHABLE_KEY: runtimeValue('STRIPE_PUBLISHABLE_KEY'),
+    IMAGE_ORIGINS: imageOrigins(),
   };
   return JSON.stringify(settings).replace(/</g, '\\u003c');
 }

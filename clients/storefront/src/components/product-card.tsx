@@ -4,6 +4,7 @@ import type { ProductResponse } from '@/lib/api';
 import { ShadcnBadge } from '@ecomsaas/ui/shadcn';
 import { AVAILABILITY } from '@/lib/constants';
 import { formatPrice } from '@/lib/formatting';
+import { catalogImage } from '@/lib/catalog-image';
 
 export function ProductCard({
   product,
@@ -17,6 +18,7 @@ export function ProductCard({
     variant: 'secondary' as const,
   };
   const mainImage = product.images.find((img) => img.main) ?? product.images[0];
+  const image = catalogImage(mainImage?.src);
 
   return (
     <Link
@@ -25,10 +27,10 @@ export function ProductCard({
     >
       {/* Image / placeholder */}
       <div className="relative flex aspect-[5/4] items-center justify-center rounded-t-[--radius-md] bg-neutral-50">
-        {mainImage ? (
+        {image ? (
           <Image
-            src={mainImage.src}
-            alt={mainImage.alt ?? product.name}
+            {...image}
+            alt={mainImage?.alt ?? product.name}
             fill
             sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 400px"
             className="rounded-t-[--radius-md] object-cover"

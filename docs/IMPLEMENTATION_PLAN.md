@@ -1,12 +1,12 @@
 # Implementation Plan
 
-> **Status:** Active portfolio development. Core commerce, scheduled automation, recovery migrations, and backend deployment tooling are implemented. Live environment proof, resumable checkout, operational visibility, and product polish remain open.
+> The [M1 test release](M1_RELEASE_PROOF.md) passed. M1.5 needs deployment verification for Access, the sample catalog and automatic Stripe delivery. M2 supports recovery across devices, with shipping changes, cancellation and deployed failure tests still open. Transactional email verification remains deferred.
 >
 > **Original Start Date:** January 22, 2026
 >
 > **Roadmap Rebaseline:** December 4, 2026. Milestones M1–M4 below replace the historical 30–33 week estimate. Dates will be estimated from available capacity and milestone results.
 
-The active delivery order is M1–M4. The numbered phases remain an implementation inventory and longer-term backlog, with their original calendar week labels removed. A checked code deliverable records implementation, not proof of live deployment or production readiness. Deferred items remain explicit even in phases whose core slice is complete.
+The [active milestones](#active-delivery-milestones) include the M1.5 portfolio demonstration between M1 and M2. The numbered phases retain the implementation inventory and longer-term backlog. A checked code deliverable records implementation. Deployment verification and deferred work have separate entries.
 
 ## Deployment branch verification (December 2026)
 
@@ -27,16 +27,14 @@ establish those results. PR checks must pass for the proposed merge commit.
 
 ## Active delivery milestones
 
-Keep one product slice active at a time, with a small release/observability track
-alongside it. Use the low-cost GCP demo as the routine cloud release path when an
-account is available; local Docker/Portainer can support development on an
-existing host. Keep the paid scale deployment as a separately validated reference.
-Do not provision every stack to satisfy a release milestone. Profile costs and
-external-service limits are defined in the [deployment guide](../infra/terraform/README.md#deployment-profiles-and-costs).
+Use the [Portainer test stack](PORTAINER_DEPLOYMENT.md) for portfolio verification.
+Keep one product slice active alongside release and observability work. The GCP
+demo and scale reference require separate validation if selected. See the
+[deployment profiles](../infra/terraform/README.md#deployment-profiles-and-costs) for costs and service limits.
 
 ### M0 — Stabilize the deployment branch
 
-**Status** Implementation and local verification complete. Live release proof belongs to M1.
+**M0 is complete.** M1 records the deployment evidence.
 
 - [x] Keep mismatched captures in review and block fulfillment until the provider receipt matches.
 - [x] Restore only recorded inventory deductions once, paginate low-stock alerts and continue after a store fails.
@@ -62,7 +60,7 @@ external-service limits are defined in the [deployment guide](../infra/terraform
 - [x] Verify HTTPS, release identity, application health and Stripe test configuration. Keep environment details and cost assumptions in the private record.
 - [x] Document the [repeatable demo and release evidence](M1_RELEASE_PROOF.md) alongside the runbook.
 
-**Release ordering** Keep `GCP_DEMO_AUTO_DEPLOY` unset during bootstrap and schema upgrades.
+For the **GCP demo**, keep `GCP_DEMO_AUTO_DEPLOY` unset during bootstrap and schema upgrades.
 After successful CI on current main, use `publish-only` to prepare the initial image.
 Apply the schema before starting the service. Use `deploy` for later releases or
 explicitly opt in to automatic deployment after a verified first rollout.
@@ -73,11 +71,14 @@ An untested scale deployment is described as a reference, without capacity claim
 
 ### M1.5 — Portfolio demonstration
 
+**The walkthrough and deployment tooling are ready.** Follow the [upgrade procedure](PORTAINER_DEPLOYMENT.md#upgrade-an-existing-test-deployment) before the remaining checks. Importing the sample catalog requires a separate operator action.
+
 - [x] Provide an [opt-in test catalog](PORTFOLIO_DEMO.md) with original product illustrations, storefront covers and vendor inventory previews.
 - [x] Exercise the public browsing and private fulfillment screens with synthetic data and record the [walkthrough](media/commerce-demo.mp4).
 - [x] Check import isolation, replay and rollback, and exercise the integrated test listener and signing-secret rotation with an offline fixture.
 - [x] Supply runtime configuration to both web apps, use a same-origin checkout route and provide an optional [Cloudflare Tunnel profile](PORTAINER_DEPLOYMENT.md#optional-cloudflare-tunnel).
 - [x] Test anonymous Access denial, explicit public storefront verification, listener reconnects and delivery failure recovery with isolated fixtures.
+- [x] Restrict external catalog images to [runtime-approved origins](PORTAINER_DEPLOYMENT.md#storefront-image-origins), authenticate development Redis and limit published development Redis and backend-only API ports to loopback.
 - [ ] Verify Access, redirects and signed-out denial on the chosen test hostnames before sharing.
 - [ ] After operator opt-in, verify the catalog on the selected test deployment and confirm one new sandbox payment through the Compose listener. Keep test identities and deployment details private.
 
@@ -239,14 +240,14 @@ clients/vendor/        # Next.js — vendor dashboard frontend shell
 
 ### 0.5 CI/CD & Infrastructure Foundation
 
-**Status:** Backend images, reference infrastructure, and CI/deployment code are implemented. Live release proof is M1. The optional Portainer stack packages both clients. Per-PR previews remain deferred.
+M1 verified one test release. The full Portainer stack packages both clients. GCP validation and per-PR previews remain separate work.
 
 **Implemented:**
 
 - [x] Multi-stage API image in `infra/docker/api.Dockerfile` and Portainer API image in `backends/api/Dockerfile`.
 - [x] Standalone worker image in `backends/worker/Dockerfile`.
 - [x] Root `.dockerignore` excluding local credentials, dependencies, and generated outputs from build contexts.
-- [x] Redis and worker development Compose in `docker-compose.yml`; API/Redis/worker hosting in `docker-compose.ecomsaas.local.yml`. The [Portainer release](PORTAINER_DEPLOYMENT.md) adds standalone Next.js images in `docker-compose.portainer.yml`.
+- [x] Development Compose runs authenticated Redis and a worker. The [backend-only stack](../docker-compose.ecomsaas.local.yml) also runs the API. The [full Portainer stack](PORTAINER_DEPLOYMENT.md) includes both Next.js clients and the Stripe test listener, with an optional Cloudflare Tunnel.
 - [x] Demo and scale Terraform compositions in `infra/terraform/gcp/` and `gcp-scale/`, each with `access`, `data`, and `deployments` layers and shared modules.
 - [x] Artifact Registry, Cloud Run, IAM/WIF, DNS, Scheduler, secrets bootstrap, and optional scale networking/worker/Redis configuration.
 - [x] Terraform Cloud state/workspace configuration and documented environment inputs.
@@ -274,7 +275,9 @@ infra/
 backends/worker/Dockerfile
 backends/api/Dockerfile      # Portainer API image
 docker-compose.yml          # Redis + worker development stack
-docker-compose.ecomsaas.local.yml
+docker-compose.ecomsaas.local.yml  # Backend only
+docker-compose.portainer.yml       # Full test stack
+docker-compose.tunnel.yml          # Optional connector overlay
 ```
 
 See [infrastructure guidance](../infra/README.md) for the actual commands, inputs,
@@ -729,11 +732,10 @@ Vendor actions use `clients/vendor/src/lib/server-api-client.ts` on the server. 
 - [x] Cart preview (sidebar)
 - [x] Empty cart state
 
-**Current cart structure:** `clients/storefront/src/lib/cart-store.ts` persists a
-flat `CartItem[]` with product/store IDs, display metadata, quantity, and price
-`{ amount: string, currency: string }`. `groupedByStore()` derives store groups;
-`subtotalsByCurrency()` derives currency-specific totals. Persisted cart items do
-not persist the checkout sessions or per-store payment progress, which is M2 work.
+[Cart storage](../clients/storefront/src/lib/cart-store.ts) keeps items and consumed
+receipt identifiers together for each cart. `groupedByStore()` derives store groups
+and `subtotalsByCurrency()` derives currency-specific totals. Checkout saves
+attempts separately for each buyer and store. Shipping drafts stay in memory.
 
 **Completion Criteria:**
 
@@ -750,7 +752,7 @@ not persist the checkout sessions or per-store payment progress, which is M2 wor
 
 **Goal:** Complete checkout implementation
 
-**Status:** Core happy path implemented — Review → Shipping → Payment, one order/PaymentIntent per store, and Stripe PaymentElement. Durable attempt identity, retry/reload recovery, partial-payment resume, and browser regressions remain M2 work.
+Checkout uses one order and PaymentIntent per store. A persisted attempt supports retries. [Order recovery](STRIPE_SETUP.md#interrupted-payments-and-upgrades) can resume an attached intent after storage loss. M2 still needs deployed tests for interrupted payments and failures after an earlier store was paid.
 
 **Deliverables:**
 
@@ -760,7 +762,7 @@ not persist the checkout sessions or per-store payment progress, which is M2 wor
 - [x] Order summary
 - [x] Multi-vendor order splitting
 - [x] Loading and error states
-- [x] Basic order confirmation page for Stripe redirects; authoritative redirect/resume behavior remains M2 work
+- [x] Verify redirect receipts against the authenticated order and require a matching local attempt before clearing paid cart lines.
 
 ### 6.2 Stripe Payment Integration ✅
 
@@ -875,7 +877,7 @@ not persist the checkout sessions or per-store payment progress, which is M2 wor
 
 **Goal:** Address Clean Architecture drift, SOLID/DRY violations, and scalability impediments identified during Phase 6 review.
 
-**Status:** Initial review actions implemented — ownership verification, provider ports, durable webhook tracking, atomic stock/order placement, configuration/body-limit/shutdown hardening, shared API client, onboarding API routing, and image component migration. Remaining checkout workflow placement and response-contract duplication are tracked in M2; this milestone does not certify all future architecture or scalability behavior.
+The initial review actions are implemented. Checkout and normalized webhook handling now use application use cases and shared checkout response contracts. The [architecture assessment](ARCHITECTURE.md#current-architecture-assessment) describes the current boundaries.
 
 **Deliverables:**
 
@@ -962,7 +964,7 @@ Worker (`scheduler` or `all`) → Redis/BullMQ → Worker (`consumer` or `all`)
 **Completion Criteria:**
 
 - Historical audit remediation recorded; current release audit findings reviewed (7.0)
-- Reviewed business mutation paths use API/application boundaries; remaining checkout orchestration cleanup is tracked in M2 (7.1)
+- Reviewed business mutations and checkout orchestration use API and application boundaries (7.1).
 - Redis + BullMQ operational, Bull Board accessible (7.2)
 - Order email delivery evidence deferred until a test sender is configured (7.3)
 - Worker running scheduled jobs with real business behavior rather than stub handlers (7.4)
@@ -984,7 +986,7 @@ Worker (`scheduler` or `all`) → Redis/BullMQ → Worker (`consumer` or `all`)
 
 ## Roadmap rebaseline and delivery evidence (December 2026)
 
-Deployment recovery update, December 2026. Actual API container entrypoints, local env precedence, Portainer variable mapping, supported Scheduler retries, rendered worker startup, and environment-scoped secret loading have regression coverage. Scale and Portainer run automation and email consumers on distinct queues. Production order events still need an email producer. Database migration tests cover legacy notification clients, the versioned lease RPC, historical Stripe states, per-order failure isolation, and payment-aware inventory release. The backend upgrade procedure requires drained consumers and preserves the old notification RPC for rollback. Live GCP application, certificate activation, and capacity measurements remain environment validation tasks. See [deployment and cost guidance](../infra/terraform/README.md#deployment-profiles-and-costs).
+Deployment recovery update, December 2026. Actual API container entrypoints, local env precedence, Portainer variable mapping, supported Scheduler retries, rendered worker startup, and environment-scoped secret loading have regression coverage. Scale and Portainer run automation and email consumers on distinct queues. The [API relay](../backends/api/src/email/order-email-relay.ts) dispatches order emails from the outbox. Provider delivery still needs verification. Database migration tests cover legacy notification clients, the versioned lease RPC, historical Stripe states, per-order failure isolation, and payment-aware inventory release. The backend upgrade procedure requires drained consumers and preserves the old notification RPC for rollback. Live GCP application, certificate activation, and capacity measurements remain environment validation tasks. See [deployment and cost guidance](../infra/terraform/README.md#deployment-profiles-and-costs).
 
 The final review fixes add a forward payment migration tested against a recorded earlier schema, cursor pagination through retained stale orders, and a stateful rollout test for traffic pinned after rollback. Bootstrap tests exercise organization versus project IAM grants and the Binary Authorization attestor role. Portainer and Terraform Cloud setup instructions now use their actual credential input paths.
 
@@ -1227,7 +1229,7 @@ and completed background automation.
 
 ### 10.5 Low-Idle Worker Redesign
 
-**Status:** Current runtime/composition changes implemented. Live environment evidence is M1; further worker redesign is not an independent prerequisite for the next product slice.
+The worker modes are implemented. M1 verified scheduled reconciliation in the selected test environment. Further redesign depends on measured needs.
 
 **Implemented:**
 
@@ -1239,7 +1241,7 @@ and completed background automation.
 - [x] The demo keeps queue delegation disabled; local/Portainer deployments can run in-process cron while scale uses Cloud Scheduler.
 - [x] A dedicated consumer is optional by environment and justified today by scheduled automation in scale/Portainer.
 
-M1 verified scheduled reconciliation and recovery. External email verification remains deferred.
+External email verification remains deferred.
 Revisit queue topology only for measured latency, reliability or cost requirements. Avoid reimplementing
 already separated scheduler/consumer modes.
 
@@ -1397,7 +1399,8 @@ Each phase should meet:
 
 ## Next Steps
 
-1. Finish M2 checkout recovery, including browser storage loss, interrupted payments and concurrent attempts.
-2. Begin M3 correlation and failure visibility alongside M2. Measure performance before broad optimization or scale claims.
-3. Finish the M4 commerce demo and currency-correct metrics before introducing the bounded read-only copilot.
-4. Re-estimate at milestone boundaries. Pull additional Phase 8–11 work only after the active slice's exit criteria are met and its user value is explicit.
+1. Complete M1.5 verification. Check Access and both auth flows before sharing. After operator approval, [import the demo catalog](PORTFOLIO_DEMO.md) and verify one sandbox payment through the Compose listener.
+2. Finish M2 shipping edits, buyer cancellation, safe stock release and the support path for ambiguous attempts. Exercise cross-device recovery, concurrent tabs, delayed webhooks, interrupted redirects and multi-store failures on the deployment.
+3. Begin M3 correlation and failure visibility alongside M2. Measure performance before broad optimization or scale claims.
+4. Finish the M4 commerce demo and currency-correct metrics before introducing the bounded read-only copilot.
+5. Re-estimate at milestone boundaries. Pull additional Phase 8–11 work only after the active slice's exit criteria are met and its user value is explicit.

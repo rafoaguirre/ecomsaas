@@ -6,6 +6,7 @@ import { ShadcnBadge } from '@ecomsaas/ui/shadcn';
 import { fetchProduct, fetchStoreBySlug } from '@/lib/api';
 import { AVAILABILITY } from '@/lib/constants';
 import { formatPrice } from '@/lib/formatting';
+import { catalogImage } from '@/lib/catalog-image';
 import { AddToCartButton } from '@/components/add-to-cart-button';
 
 interface PageProps {
@@ -53,6 +54,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
     canBuy: false,
   };
   const mainImage = product.images.find((img) => img.main) ?? product.images[0];
+  const image = catalogImage(mainImage?.src);
   const hasComparePrice =
     product.compareAtPrice && Number(product.compareAtPrice.amount) > Number(product.price.amount);
 
@@ -80,10 +82,10 @@ export default async function ProductDetailPage({ params }: PageProps) {
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-2">
           {/* Image */}
           <div className="relative aspect-square overflow-hidden rounded-2xl border border-border bg-neutral-50">
-            {mainImage ? (
+            {image ? (
               <Image
-                src={mainImage.src}
-                alt={mainImage.alt ?? product.name}
+                {...image}
+                alt={mainImage?.alt ?? product.name}
                 fill
                 sizes="(max-width: 1024px) 100vw, 50vw"
                 className="object-contain"
@@ -144,7 +146,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
                   name: product.name,
                   slug: product.slug,
                   price: product.price,
-                  image: mainImage?.src,
+                  image: image?.src,
                 }}
                 store={{
                   id: store?.id ?? product.storeId,

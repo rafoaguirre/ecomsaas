@@ -8,7 +8,9 @@ services:
     image: '${REGISTRY:-localhost:5000}/ecomsaas/api:${ECOMSAAS_IMAGE_TAG:?Set the published API and worker pair tag}'
     restart: always
     ports:
-      - '3000:3000'
+      - target: 3000
+        published: '${API_HOST_PORT:-3000}'
+        host_ip: 127.0.0.1
     depends_on:
       redis:
         condition: service_healthy
