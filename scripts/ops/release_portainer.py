@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """One test-stack release from a committed EcomSaaS checkout. Default is an offline plan."""
 import argparse
+import base64
 import hashlib
 import http.client
 import io
@@ -21,8 +22,8 @@ BUILDER = 'scripts/ops/build-ecomsaas-images.sh'
 CLIENT_BUILDER = 'scripts/ops/build-clients.sh'
 COMPOSE = 'docker-compose.portainer.yml'
 TAG = 'ECOMSAAS_IMAGE_TAG'
-PUBLIC = ('STOREFRONT_URL', 'VENDOR_URL', 'NEXT_PUBLIC_API_URL', 'NEXT_PUBLIC_SUPABASE_URL',
-          'NEXT_PUBLIC_SUPABASE_ANON_KEY', 'NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY')
+TUNNEL = 'docker-compose.tunnel.yml'
+WEB_ORIGINS = ('STOREFRONT_URL', 'VENDOR_URL')
 SERVICES = ('api', 'worker', 'storefront', 'vendor')
 DIGEST = r'sha256:[0-9a-f]{64}'
 RELEASE = r'[0-9a-f]{12}-[0-9a-f]{32}'
@@ -43,7 +44,7 @@ def setting(name):
     return value
 
 
-def run(command, cwd, binary=False, client=False):
+def run(command, cwd, binary=False):
     # Never export stack credentials, Portainer access or CI tokens to builders.
     allowed = {'HOME', 'USER', 'PATH', 'LANG', 'TMPDIR', 'XDG_RUNTIME_DIR'}
     env = {k: v for k, v in os.environ.items() if k in allowed}
@@ -55,8 +56,6 @@ def run(command, cwd, binary=False, client=False):
         # The image smokes mount local fixtures. Ignore saved remote contexts.
         env.update(DOCKER_HOST='unix:///var/run/docker.sock', BUILDX_BUILDER='default',
                    DOCKER_BUILDKIT='1')
-        if client:
-            env.update({k: setting(k) for k in PUBLIC})
     result = subprocess.run(command, cwd=cwd, env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, check=False)
     require(result.returncode == 0,
@@ -68,8 +67,17 @@ def compose(sha):
     return run(['git', 'show', f'{sha}:{COMPOSE}'], REPO) + '\n'
 
 
+def with_tunnel(body, overlay):
+    # Portainer's single-file editor cannot consume Compose overlays directly.
+    prefix, marker, services = overlay.partition('\nservices:\n')
+    require(marker and services.startswith('  cloudflared:\n') and
+            all(line.startswith('#') for line in prefix.splitlines()) and
+            body.count('\nservices:\n') == 1, 'Unexpected tunnel overlay.')
+    return body.replace(marker, marker + services.rstrip() + '\n\n', 1)
+
+
 def exact_main(sha):
-    root = 'repos/rafoaguirre/ecomsass'
+    root = 'repos/rafoaguirre/ecomsaas'
     main = run(['gh', 'api', root + '/branches/main', '--jq', '.commit.sha'], REPO)
     require(main == sha, 'HEAD differs from GitHub main.')
     path = f'{root}/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha={sha}'
@@ -102,9 +110,9 @@ def publish(sha, registry, platform, fingerprint):
     run(['docker', 'info', '--format', '{{.ServerVersion}}'], REPO)
     with tempfile.TemporaryDirectory(prefix='ecomsaas-release-') as root:
         extract_build_context(sha, root)
-        # Validate every public value before pushing any backend images.
+        # Validate the build target before publishing any backend images.
         run(['bash', CLIENT_BUILDER, '--validate-only', registry, sha[:12], platform],
-            root, client=True)
+            root)
         out = run(['bash', BUILDER, '--registry', registry, '--platform', platform,
                    '--tag', sha[:12]], root)
         last = out.splitlines()[-2:]
@@ -112,7 +120,7 @@ def publish(sha, registry, platform, fingerprint):
                 re.fullmatch(f'{TAG}={sha[:12]}-[0-9a-f]{{32}}', last[1]),
                 'Missing completed API and worker publication record.')
         tag = last[1].split('=', 1)[1]
-        run(['bash', CLIENT_BUILDER, registry, tag, platform], root, client=True)
+        run(['bash', CLIENT_BUILDER, registry, tag, platform], root)
 
     digests = {}
     for service in SERVICES:
@@ -161,11 +169,19 @@ def https_origin(value):
     return url
 
 
-def request(origin, path, key=None, payload=None, raw=False):
+def request(origin, path, key=None, payload=None, raw=False, access=False, challenge=False):
     # No HTTP redirects. Only the Portainer client supplies an API key.
     ctx = ssl.create_default_context(cafile=os.environ.get('PORTAINER_CA_FILE') if key else None)
     conn = http.client.HTTPSConnection(origin.hostname, origin.port, context=ctx, timeout=12)
     headers = {'Cache-Control': 'no-cache'}
+    if challenge:
+        require(not access and key is None and payload is None, 'Expected an anonymous GET.')
+        headers['Accept'] = 'text/html'
+    if access:
+        require(not key and payload is None and origin.geturl() in {setting(k) for k in WEB_ORIGINS},
+                'Access probes require operator-approved web origins.')
+        headers['CF-Access-Client-Id'] = setting('CF_ACCESS_CLIENT_ID')
+        headers['CF-Access-Client-Secret'] = setting('CF_ACCESS_CLIENT_SECRET')
     if key:
         headers['X-API-Key'] = key
     if payload is not None:
@@ -174,6 +190,14 @@ def request(origin, path, key=None, payload=None, raw=False):
         conn.request('PUT' if payload is not None else 'GET', path,
                      None if payload is None else json.dumps(payload).encode(), headers)
         resp = conn.getresponse()
+        if challenge:
+            # Recognize only the standard Access login for this host. Never follow
+            # the redirect or record its signed query string.
+            location = resp.getheader('Location', '')
+            expected = re.escape(origin.hostname)
+            return resp.status == 302 and re.fullmatch(
+                rf'https://[a-z0-9-]+\.cloudflareaccess\.com/cdn-cgi/access/login/{expected}(\?[^\s#]*)?',
+                location) is not None
         require(resp.status == 200, f'HTTP {resp.status}. '
                 'Check status before retrying. No further update attempted.')
         data = resp.read(4_194_305)
@@ -181,6 +205,43 @@ def request(origin, path, key=None, payload=None, raw=False):
         return data if raw else json.loads(data)
     finally:
         conn.close()
+
+
+def valid_anon(value):
+    if re.fullmatch(r'sb_publishable_[A-Za-z0-9_-]+', value):
+        return True
+    try:
+        if not re.fullmatch(r'[\w-]+\.[\w-]+\.[\w-]+', value, re.ASCII):
+            return False
+        head, body, sig = (base64.urlsafe_b64decode(p + '=' * (-len(p) % 4)) for p in value.split('.'))
+        return (json.loads(head).get('alg') == 'HS256' and len(sig) == 32 and
+                json.loads(body).get('role') == 'anon')
+    except (ValueError, AttributeError):
+        return False
+
+
+def check_runtime(env):
+    origins = [env[k] for k in (*WEB_ORIGINS, 'SUPABASE_URL')]
+    require(len(set(origins)) == 3, 'Client and Supabase origins must differ.')
+    for value in origins:
+        url = https_origin(value)
+        require(value == value.lower() and url.port != 443 and
+                re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}', url.hostname)
+                and url.hostname.split('.')[-1] not in ('localhost','local','internal','home','lan','arpa','localdomain'),
+                'Use lowercase HTTPS domain names without paths or default ports.')
+    require(valid_anon(env['SUPABASE_ANON_KEY']) and env['SUPABASE_ANON_KEY'] != env['SUPABASE_SERVICE_ROLE_KEY'],
+            'Expected a Supabase publishable or anon key.')
+    require(re.fullmatch(r'pk_test_[A-Za-z0-9_]+', env['STRIPE_PUBLISHABLE_KEY']),
+            'Expected a Stripe test publishable key.')
+    require(not env.get('STRIPE_WEBHOOK_SECRET'), 'Remove the legacy signing secret before automatic forwarding.')
+    if env.get('CORS_ORIGIN'):
+        require(set(env['CORS_ORIGIN'].split(',')) == set(origins[:2]), 'Remove stale CORS settings.')
+    # Credentials for protected probes must never come from the target stack.
+    access = os.getenv('CF_ACCESS_CLIENT_ID') or os.getenv('CF_ACCESS_CLIENT_SECRET')
+    if access or env.get('CLOUDFLARE_TUNNEL_TOKEN'):
+        require(setting('CF_ACCESS_CLIENT_ID') and setting('CF_ACCESS_CLIENT_SECRET') and
+                all(setting(name) == env[name] for name in WEB_ORIGINS),
+                'Verify the two web origins before sending Access credentials.')
 
 
 class Portainer:
@@ -233,11 +294,7 @@ class Portainer:
         require(re.fullmatch(r'[a-f0-9]{64}', env['REDIS_PASSWORD']),
                 'Use 32 random bytes encoded as lowercase hex for Redis.')
         require(env.get('LOG_LEVEL', 'info') == 'info', 'Set worker LOG_LEVEL to info.')
-        origins = {v.strip() for v in env['CORS_ORIGIN'].split(',')}
-        require(origins == {setting('STOREFRONT_URL'), setting('VENDOR_URL')}
-                and env['SUPABASE_URL'] == setting('NEXT_PUBLIC_SUPABASE_URL')
-                and env['SUPABASE_ANON_KEY'] == setting('NEXT_PUBLIC_SUPABASE_ANON_KEY'),
-                'Client origins or Supabase settings do not match the stack.')
+        check_runtime(env)
         if env.get('STORAGE_ENDPOINT'):
             https_origin(env['STORAGE_ENDPOINT'])
         return body, env, st.get('UpdateDate')
@@ -248,10 +305,12 @@ class Portainer:
         self.call(self.path + f'?endpointId={self.endpoint}', payload={
             'StackFileContent': body, 'Env': pairs, 'Prune': False, 'RepullImageAndRedeploy': False})
 
-    def sample(self, release):
+    def sample(self, release, tunnel=False):
         query = urlencode({'filters': json.dumps({'label': ['com.docker.compose.project=' + self.name]})})
         rows = self.docker('/containers/json?' + query)
-        wanted = set(SERVICES) | {'redis'}
+        wanted = set(SERVICES) | {'redis', 'stripe'}
+        if tunnel:
+            wanted.add('cloudflared')
         live = {}
         for row in rows:
             labels = row['Labels']
@@ -262,10 +321,9 @@ class Portainer:
                 return None
             cid = row['Id']
             require(re.fullmatch(r'[a-f0-9]{64}', cid), 'Unexpected Docker ID.')
-            if svc == 'redis':
-                if '(healthy)' not in row['Status']:
-                    return None
-            else:
+            if svc in ('redis', 'api', 'stripe', 'cloudflared') and '(healthy)' not in row['Status']:
+                return None
+            if svc in SERVICES:
                 if labels.get('com.ecomsaas.release') != release['tag']:
                     return None
                 img = row['ImageID']
@@ -286,7 +344,7 @@ class Portainer:
             return None
         return live
 
-    def verify(self, release, timeout):
+    def verify(self, release, timeout, *, tunnel=False, public_storefront=False):
         deadline = time.monotonic() + timeout
         prior = None
         while time.monotonic() < deadline:
@@ -296,29 +354,44 @@ class Portainer:
                 values = {v['name']: v['value'] for v in st['Env']}
                 require(all(values.get(k) == v for k, v in release_vars(release).items()),
                         'The stack reports a different release.')
-                current = self.sample(release)
-                if current is not None and current == prior and public_checks():
-                    print('Verified the application images, worker, Redis and HTTPS routes.')
+                check_runtime(values)
+                require(tunnel == bool(values.get('CLOUDFLARE_TUNNEL_TOKEN')),
+                        'Tunnel settings changed during verification.')
+                current = self.sample(release, tunnel)
+                if current is not None and current == prior and public_checks(values, public_storefront):
+                    print('Verified the application images, worker, Redis, Stripe listener and HTTPS routes.')
                     return
                 prior = current
             time.sleep(3)
         raise Stop('Verification timed out. Inspect stack, health and worker logs before retrying.')
 
 
-def public_checks():
+def check_challenges(env, public_storefront):
+    # Probe all private routes before sending any service credentials.
+    routes = {'VENDOR_URL': ('/', '/login', '/dashboard')}
+    if not public_storefront:
+        routes['STOREFRONT_URL'] = ('/', '/login', '/checkout')
+    for name, paths in routes.items():
+        for path in paths:
+            require(request(https_origin(env[name]), path, challenge=True) is True,
+                    f'Expected an anonymous Cloudflare Access challenge on {name} {path}.')
+
+
+def public_checks(env, public_storefront=False):
     try:
-        status = request(https_origin(setting('NEXT_PUBLIC_API_URL')), '/health')
-        if status.get('status') != 'ok' or any(
-            status.get('checks', {}).get(k) != 'ok' for k in ('database', 'redis')
-        ):
-            return False
+        check_runtime(env)
+        if env.get('CLOUDFLARE_TUNNEL_TOKEN'):
+            check_challenges(env, public_storefront)
+        access = bool(os.getenv('CF_ACCESS_CLIENT_ID'))
+        shop_access = access and not public_storefront
         for var, marker in [('STOREFRONT_URL', b'Welcome back to EcomSaaS'),
                             ('VENDOR_URL', b'Vendor Login')]:
-            page = request(https_origin(setting(var)), '/login', raw=True)
+            page = request(https_origin(env[var]), '/login', raw=True,
+                           access=shop_access if var == 'STOREFRONT_URL' else access)
             if marker not in page or b'name="email"' not in page:
                 return False
         # A failed catalog fetch still renders an HTTP 200 error page.
-        page = request(https_origin(setting('STOREFRONT_URL')), '/', raw=True)
+        page = request(https_origin(env['STOREFRONT_URL']), '/', raw=True, access=shop_access)
         return re.search(rb'data-store-count="[0-9]+"', page) is not None
     except (Stop, OSError, http.client.HTTPException, ValueError):
         return False
@@ -332,11 +405,18 @@ def main():
                                                  'deploy', 'rollback'], default='plan')
     p.add_argument('tag', nargs='?', help='Previously published tag for rollback only')
     p.add_argument('--timeout', default=240, type=int, help='Verification window in seconds')
+    p.add_argument('--tunnel', action='store_true', help='Include the Cloudflare Tunnel connector')
+    p.add_argument('--public-storefront', action='store_true',
+                   help='Expect anonymous storefront access with --tunnel. Vendor stays private.')
     args = p.parse_args()
+    require(not args.public_storefront or (args.tunnel and args.action in ('check', 'deploy', 'rollback')),
+            'Use --public-storefront only with check, deploy or rollback and --tunnel.')
     require((args.action == 'rollback') == bool(args.tag), 'Supply a tag only for rollback.')
     require(args.timeout >= 10, 'Timeout too short.')
     sha = run(['git', 'rev-parse', '--verify', 'HEAD'], REPO)
     body = compose(sha)
+    if args.tunnel:
+        body = with_tunnel(body, run(['git', 'show', f'{sha}:{TUNNEL}'], REPO))
     if args.action == 'compose':
         sys.stdout.write(body)
         return
@@ -350,12 +430,8 @@ def main():
             'Use a registry hostname with a domain or port and no scheme.')
     platform = os.environ.get('DOCKER_PLATFORM', 'linux/amd64')
     require(platform in ('linux/amd64', 'linux/arm64'), 'Use linux/amd64 or linux/arm64.')
-    for name in PUBLIC[:4]:
-        https_origin(setting(name))
-    origins = [setting(name) for name in PUBLIC[:4]]
-    require(len(set(origins)) == len(origins) and all(v == v.lower() and not v.endswith(':443') for v in origins),
-            'Use distinct lowercase API, client and Supabase origins without the default port.')
-    profile = [body, platform, *(setting(k) for k in PUBLIC)]
+    # Image compatibility is independent of runtime URLs and credentials.
+    profile = [body, platform]
     fingerprint = hashlib.sha256(json.dumps(profile).encode()).hexdigest()
 
     if args.action in ('publish', 'deploy'):
@@ -368,9 +444,18 @@ def main():
 
     target = Portainer()
     before = target.snapshot(body, registry)
+    require(args.tunnel == bool(before[1].get('CLOUDFLARE_TUNNEL_TOKEN')),
+            'Use the matching tunnel template and token settings.')
     previous = before[1][TAG]
+    policy = dict(tunnel=args.tunnel, public_storefront=args.public_storefront)
+    if args.tunnel and args.action == 'deploy':
+        require(public_checks(before[1], args.public_storefront),
+                'Check the Access challenge, service token and application routes before deploying.')
+    elif args.tunnel:
+        # A rollback must still be possible if the current app cannot serve pages.
+        check_challenges(before[1], args.public_storefront)
     if args.action == 'check':
-        target.verify(read_receipt(previous, registry, fingerprint), args.timeout)
+        target.verify(read_receipt(previous, registry, fingerprint), args.timeout, **policy)
         return
     if args.action == 'rollback':
         release = read_receipt(args.tag, registry, fingerprint)
@@ -381,12 +466,14 @@ def main():
                 'Current stack differs from its receipt. Review before deploying.')
         release = publish(sha, registry, platform, fingerprint)
         exact_main(sha)
+        if args.tunnel:
+            check_challenges(before[1], args.public_storefront)
     require(before == target.snapshot(body, registry),
             'Stack changed during preparation. Update cancelled.')
     if any(before[1][k] != v for k, v in release_vars(release).items()):
         print(f'Submitting one stack update. Previous tag: {previous}', flush=True)
         target.change(before, release)
-    target.verify(release, args.timeout)
+    target.verify(release, args.timeout, **policy)
 
 
 if __name__ == '__main__':

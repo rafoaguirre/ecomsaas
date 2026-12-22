@@ -1,5 +1,6 @@
 'use client';
 
+import { runtimeValue } from '@ecomsaas/api-client';
 import { ShadcnButton, buttonVariants } from '@ecomsaas/ui/shadcn';
 import { MobileMenu } from '@ecomsaas/ui/mobile-menu';
 import Link from 'next/link';
@@ -35,8 +36,8 @@ function StoreLinks({ signedIn }: { signedIn: boolean }) {
 export function Header({ user }: { user: { email?: string } | null }) {
   const { scope } = useCartApi();
   const vendor =
-    process.env.NEXT_PUBLIC_VENDOR_URL ??
-    (process.env.NEXT_PUBLIC_SITE_URL?.startsWith('http://localhost:')
+    runtimeValue('VENDOR_URL') ??
+    (runtimeValue('SITE_URL')?.startsWith('http://localhost:')
       ? 'http://localhost:3002'
       : undefined);
   return (

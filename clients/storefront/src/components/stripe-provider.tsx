@@ -1,12 +1,11 @@
 'use client';
 
+import { runtimeValue } from '@ecomsaas/api-client';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements } from '@stripe/react-stripe-js';
 import type { ReactNode } from 'react';
 
-const stripePublishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
-
-const stripePromise = stripePublishableKey ? loadStripe(stripePublishableKey) : null;
+let stripePromise: ReturnType<typeof loadStripe> | undefined;
 
 interface StripeProviderProps {
   clientSecret: string;
@@ -14,7 +13,8 @@ interface StripeProviderProps {
 }
 
 export function StripeProvider({ clientSecret, children }: StripeProviderProps) {
-  if (!stripePromise) {
+  const key = runtimeValue('STRIPE_PUBLISHABLE_KEY');
+  if (!key) {
     return (
       <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
         Stripe is not configured. Set <code>NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY</code> in your
@@ -25,7 +25,7 @@ export function StripeProvider({ clientSecret, children }: StripeProviderProps) 
 
   return (
     <Elements
-      stripe={stripePromise}
+      stripe={(stripePromise ??= loadStripe(key))}
       options={{
         clientSecret,
         appearance: {

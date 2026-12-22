@@ -1,5 +1,6 @@
 'use client';
 
+import { runtimeValue } from '@ecomsaas/api-client';
 import { useState, useCallback, useEffect } from 'react';
 import { sharesCartLine, type CartItem } from '@/lib/cart-store';
 import { CartLine } from '@/components/cart-line';
@@ -325,7 +326,7 @@ function Checkout() {
             </StripeProvider>
           </div>
 
-          {process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.startsWith('pk_test_') && (
+          {runtimeValue('STRIPE_PUBLISHABLE_KEY')?.startsWith('pk_test_') && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-700">
               <strong>Test Mode:</strong> Use card number{' '}
               <code className="rounded bg-amber-100 px-1 py-0.5 text-xs">4242 4242 4242 4242</code>{' '}

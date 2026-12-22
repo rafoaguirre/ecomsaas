@@ -1,0 +1,35 @@
+# Customer and vendor demo
+
+[Watch the walkthrough (MP4)](media/commerce-demo.mp4) · [Marketplace](media/marketplace.jpg) · [Vendor inventory](media/inventory.jpg)
+
+The recording uses local production builds with synthetic sessions, a disposable catalog and a simulated order API. Checkout stops before submitting payment. The second half follows a sample paid order. See [M1 release evidence](M1_RELEASE_PROOF.md) for the separate Stripe test and replay checks.
+
+## Import three shops and 18 products
+
+The [SQL script](../scripts/ops/demo-catalog.sql) adds six CAD listings per shop. The illustrations ship inside the storefront, so there is no third-party download or storage upload. The script changes no schema, permissions, authentication records, existing inventory or orders. It runs only when an operator invokes it. Never add it to migrations or startup.
+
+1. Deploy the reviewed API and both clients together using the normal [release procedure](PORTAINER_DEPLOYMENT.md). Use a test project. Existing stores remain visible. New stores will be visible to every shopper with access to that environment.
+2. Register and confirm **three separate test vendor accounts** using the vendor app. Stop at onboarding, before creating a shop. The dashboard selects the first shop for each vendor. Use controlled test addresses, distinct from real sellers. Copy each Auth **user UUID** privately from the intended Supabase project.
+3. Open a private copy of the script in that project's SQL editor. In `owners`, replace `array[null, null, null]` with `array['<coffee-user-uuid>', '<home-user-uuid>', '<outdoors-user-uuid>']`. The order is Atlantic Roasters, Northline Living, Harbour & Field. Keep the identifiers out of Git.
+4. Leave `mode` at `'preview'` and run the whole block. Check the result notice for **3 new stores, 18 new products** on a fresh import. For a local copy outside the repository, an alternative is `psql -X -v ON_ERROR_STOP=1 -d "service=ecomsaas_test" -f /private/path/catalog.sql` with an existing secure PostgreSQL service definition.
+5. Confirm the target and change only `mode` to `'apply-test-catalog'`. Run once. Repeat the preview and expect zero additions. Allow the storefront cache to refresh, then open each shop. Check the vendor inventory and one buyer cart with a separate test buyer.
+
+An invalid account, duplicate owner, existing unrelated shop (including hidden shops), conflicting slug or incomplete marked catalog aborts the transaction. A replay skips existing marked listings, preserving price and stock changes. It does not reset inventory or resurrect a removed listing. Use the vendor dashboard to hide a demo shop and deactivate its listings after completing outstanding orders. Keep order history. For a pristine reset, use a disposable database.
+
+![Vendor inventory for the coffee shop](media/inventory.jpg)
+
+## Stripe test listener
+
+The [Portainer test stack](PORTAINER_DEPLOYMENT.md) includes the listener. Supply one dedicated sandbox’s `STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY` in the stack. The former is private. The latter is a browser key. Verify the sandbox permits CLI access and stop other workstation listeners and duplicate webhook destinations for these events before the first deployment. The listener sees matching events across the sandbox.
+
+1. The pinned [Stripe CLI](https://docs.stripe.com/cli/listen) rejects live keys through its startup wrapper. It retrieves the signing secret, starts the listener, requires a matching reported secret and publishes the result atomically in a private memory-backed volume. The wrapper filters both CLI streams in memory and logs only fixed messages.
+2. The API waits for Redis and up to 60 seconds for the signing file. This lets it start even while the listener reports a failed delivery. Only the API mounts the signing volume as a reader. It checks the file at startup, rereads it for each signature verification and rejects missing or malformed data. Only `payment_intent.succeeded` and `payment_intent.payment_failed` go to the internal webhook route. No inbound webhook URL, manual CLI session or separate signing credential is required.
+3. Confirm healthy containers and the fixed message `Test listener ready`. Place one sandbox order. Verify one paid receipt, one stock deduction, one vendor order and successful delivery. A running process alone cannot verify a payment.
+
+Health requires a verified signing file and a WebSocket heartbeat less than 15 seconds old. A disconnect clears readiness until a new heartbeat arrives. An expired session also requires a fresh signing check. A failed POST, unreadable response or non-2xx response keeps that listener unhealthy across reconnects until the API accepts a subsequent event. Check the API, reconcile each affected payment and verify a fresh sandbox delivery. Restarting the container clears its local failure marker. A later healthy check cannot prove that an earlier event was processed.
+
+To rotate credentials, replace both keys together in Portainer and redeploy. For a failed listener, pause checkout, verify sandbox permissions and connectivity, then redeploy. Review interrupted payments before retrying. CLI forwarding can miss events during downtime. Leave signature verification enabled. A production deployment should use a registered [signed Stripe endpoint](https://docs.stripe.com/webhooks) with its own signing secret and delivery retries. Never mix both paths.
+
+## Offline verification
+
+Run `node --test test/db/demo-catalog.test.mjs` after installing dependencies. Run `bash scripts/ops/tests/smoke-stripe-test.sh` with Docker Compose. The test uses a disposable project, internal network, test signing volume and CLI stub. Neither test needs a real account.

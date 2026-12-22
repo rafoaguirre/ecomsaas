@@ -9,15 +9,26 @@ x-release: &release
   cap_drop:
     - ALL
 
-# Only Next.js servers use this origin. The browser still uses NEXT_PUBLIC_API_URL.
+# Only the Next.js servers use Docker DNS. Browser checkout stays on the storefront origin.
 x-web: &web
   <<: *release
-  environment:
-    INTERNAL_API_URL: http://api:3000
+  networks: [default, edge]
+
+x-web-env: &web-env
+  INTERNAL_API_URL: http://api:3000
+  WEB_RUNTIME: test
+  WEB_SUPABASE_URL: '${SUPABASE_URL:?Set SUPABASE_URL}'
+  WEB_SUPABASE_ANON_KEY: '${SUPABASE_ANON_KEY:?Set SUPABASE_ANON_KEY}'
 
 services:
   storefront:
     <<: *web
+    environment:
+      <<: *web-env
+      PORT: '3001'
+      WEB_SITE_URL: '${STOREFRONT_URL:?Set STOREFRONT_URL}'
+      WEB_VENDOR_URL: '${VENDOR_URL:?Set VENDOR_URL}'
+      WEB_STRIPE_PUBLISHABLE_KEY: '${STRIPE_PUBLISHABLE_KEY:?Set STRIPE_PUBLISHABLE_KEY}'
     image: '${REGISTRY:?Set REGISTRY}/ecomsaas/storefront@${STOREFRONT_DIGEST:?Set STOREFRONT_DIGEST}'
     ports:
       - target: 3001
@@ -26,11 +37,102 @@ services:
 
   vendor:
     <<: *web
+    environment:
+      <<: *web-env
+      PORT: '3002'
+      WEB_SITE_URL: '${VENDOR_URL:?Set VENDOR_URL}'
+      WEB_STOREFRONT_URL: '${STOREFRONT_URL:?Set STOREFRONT_URL}'
     image: '${REGISTRY:?Set REGISTRY}/ecomsaas/vendor@${VENDOR_DIGEST:?Set VENDOR_DIGEST}'
     ports:
       - target: 3002
         published: '${VENDOR_HOST_PORT:-3002}'
         host_ip: 127.0.0.1
+
+  stripe:
+    image: stripe/stripe-cli:v1.57.0@sha256:06cd14c5758daa6f7b5155b911a8d7b6c0499d069fdad5f3a05a6e4d11779585
+    restart: unless-stopped
+    init: true
+    read_only: true
+    user: '1000:1000'
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=4m,mode=1777
+    environment:
+      HOME: /tmp
+      STRIPE_API_KEY: '${STRIPE_SECRET_KEY:?Set STRIPE_SECRET_KEY}'
+    networks: [payments]
+    volumes:
+      - signing:/run/stripe
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        set -o pipefail
+        umask 077
+        rm -f /run/stripe/signing /tmp/heartbeat /tmp/delivery-failed
+        case "$$STRIPE_API_KEY" in
+          *[!A-Za-z0-9_]*) exit 1 ;;
+          sk_test_?*|rk_test_?*) ;;
+          *) echo 'Expected a Stripe test key'; exit 1 ;;
+        esac
+        secret="$$(stripe listen --skip-update --print-secret 2>/dev/null)" || {
+          echo 'Cannot authenticate the test listener'; exit 1;
+        }
+        case "$$secret" in
+          *[!A-Za-z0-9_]*) exit 1 ;;
+          whsec_?*) ;;
+          *) echo 'Invalid signing secret'; exit 1 ;;
+        esac
+        # The pinned CLI reports socket loss and pongs only at debug level.
+        # Keep both streams inside this pipe. Never print or save raw messages.
+        endpoint=http://api:3000/api/v1/webhooks/stripe
+        stripe listen --skip-update --color off --log-level debug \
+          --events payment_intent.succeeded,payment_intent.payment_failed \
+          --forward-to "$$endpoint" 2>&1 |
+        while IFS= read -r message; do
+          case "$$message" in
+            'Getting ready...'*|'Session expired, reconnecting...'*)
+              rm -f /tmp/heartbeat /run/stripe/signing ;;
+            'Ready! '*'Your webhook signing secret is '"$$secret"' (^C to quit)')
+              printf '%s' "$$secret" > /run/stripe/staging
+              mv /run/stripe/staging /run/stripe/signing
+              echo 'Test listener ready' ;;
+            'Ready!'*)
+              rm -f /tmp/heartbeat /run/stripe/signing
+              echo 'Cannot verify signing secret'; exit 1 ;;
+            time=*' level=debug msg="Received pong message" prefix=websocket.Client.readPump')
+              if [ -s /run/stripe/signing ]; then
+                date +%s > /tmp/latest
+                mv /tmp/latest /tmp/heartbeat
+              fi ;;
+            time=*' prefix=websocket.Client.Run')
+              case "$$message" in
+                *'Disconnected from Stripe'*|*'Resetting the connection'*|*'Failed to connect to Stripe'*)
+                  rm -f /tmp/heartbeat
+                  echo 'Test listener reconnecting' ;;
+              esac ;;
+            time=*) ;;
+            *'<--  [2'[0-9][0-9]'] POST '"$$endpoint"' '*)
+              rm -f /tmp/delivery-failed
+              echo 'API accepted event' ;;
+            *'<--'*|*'Failed to POST'*|*'Failed to read response from endpoint'*)
+              touch /tmp/delivery-failed
+              echo 'Check test listener and API delivery' ;;
+          esac
+        done
+        exit 1
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - |
+          test -s /run/stripe/signing && test ! -f /tmp/delivery-failed &&
+          read -r stamp < /tmp/heartbeat &&
+          age=$$(( $$(date +%s) - stamp )) &&
+          test "$$age" -ge 0 && test "$$age" -lt 15
+      interval: 3s
+      timeout: 3s
+      start_period: 45s
+      retries: 1
 
   api:
     <<: *release
@@ -42,9 +144,23 @@ services:
     depends_on:
       redis:
         condition: service_healthy
-    networks:
-      - default
-      - ecomsaas_net
+      stripe:
+        condition: service_started
+    networks: [default, ecomsaas_net, payments]
+    volumes:
+      - signing:/run/stripe:ro
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:3000/health').then(r=>r.json()).then(h=>{
+          if(h.status!=='ok'||h.checks?.database!=='ok'||h.checks?.redis!=='ok')process.exit(1);
+          }).catch(()=>process.exit(1))
+      interval: 15s
+      timeout: 5s
+      retries: 4
     environment:
       NODE_ENV: production
       REQUIRE_STRIPE_TEST_KEY: 'true'
@@ -59,8 +175,8 @@ services:
       SUPABASE_JWT_MODE: '${SUPABASE_JWT_MODE:-jwks}'
       SUPABASE_JWT_SECRET: '${SUPABASE_JWT_SECRET:-}'
       STRIPE_SECRET_KEY: '${STRIPE_SECRET_KEY:?Set STRIPE_SECRET_KEY}'
-      STRIPE_WEBHOOK_SECRET: '${STRIPE_WEBHOOK_SECRET:?Set STRIPE_WEBHOOK_SECRET}'
-      CORS_ORIGIN: '${CORS_ORIGIN:?Set both HTTPS client origins}'
+      STRIPE_WEBHOOK_SECRET_FILE: /run/stripe/signing
+      CORS_ORIGIN: '${STOREFRONT_URL:?Set STOREFRONT_URL},${VENDOR_URL:?Set VENDOR_URL}'
       RESEND_API_KEY: '${RESEND_API_KEY:-}'
       EMAIL_FROM: '${EMAIL_FROM:-noreply@example.com}'
       EMAIL_FROM_NAME: '${EMAIL_FROM_NAME:-EcomSaaS}'
@@ -132,8 +248,16 @@ services:
       retries: 5
 
 networks:
+  edge:
+  payments:
   ecomsaas_net:
     driver: bridge
 
 volumes:
   redis_data:
+  signing:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: 'uid=1000,gid=1000,mode=0700,size=64k,nosuid,nodev,noexec'

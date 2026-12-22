@@ -76,6 +76,29 @@ describe('StoresService', () => {
     expect(result).not.toHaveProperty('metadata');
   });
 
+  it.each([
+    ['/catalog/demo-store.webp', '/catalog/demo-store.webp'],
+    ['/catalog/other-store.webp', undefined],
+    ['https://example.test/tracker.webp', undefined],
+    ['/catalog/../account.webp', undefined],
+    ['/catalog/x.webp?private=1', undefined],
+    [null, undefined],
+  ])('limits public cover assets in listings and details (%s)', async (cover, expected) => {
+    const store = StoreModel.fromData({
+      ...baseStore,
+      metadata: { cover, privateSetting: 'hidden' },
+    });
+    vi.mocked(getStore.execute).mockResolvedValue(ok(store));
+    vi.mocked(storeRepository.searchActive).mockResolvedValue({ data: [store], total: 1 });
+    for (const result of [
+      await service.getBySlugPublic(store.slug),
+      (await service.listForMarketplace()).stores[0],
+    ]) {
+      expect(result?.coverImage).toBe(expected);
+      expect(result).not.toHaveProperty('metadata');
+    }
+  });
+
   it('hides inactive stores on public endpoint', async () => {
     const store = StoreModel.fromData({ ...baseStore, isActive: false });
     vi.mocked(getStore.execute).mockResolvedValue(ok(store));

@@ -10,8 +10,17 @@ function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
+// Only project-owned cover assets are eligible for public display.
+function publicCover(store: StoreModel) {
+  const path = asString(store.metadata.cover);
+  return path === `/catalog/${store.slug}.webp` && /^[a-z0-9-]{1,64}$/.test(store.slug)
+    ? { coverImage: path }
+    : {};
+}
+
 export function toPublicStoreResponse(store: StoreModel): PublicStoreResponse {
   return {
+    ...publicCover(store),
     id: store.id,
     name: store.name,
     description: store.description,
@@ -49,6 +58,7 @@ export function toStoreResponse(store: StoreModel): StoreResponse {
 
 export function toStoreSummary(store: StoreModel): StoreSummary {
   return {
+    ...publicCover(store),
     id: store.id,
     name: store.name,
     description: store.description,

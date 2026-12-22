@@ -71,6 +71,16 @@ explicitly opt in to automatic deployment after a verified first rollout.
 the browser and automation smoke scenarios, and has a rehearsed recovery target.
 An untested scale deployment is described as a reference, without capacity claims.
 
+### M1.5 — Portfolio demonstration
+
+- [x] Provide an [opt-in test catalog](PORTFOLIO_DEMO.md) with original product illustrations, storefront covers and vendor inventory previews.
+- [x] Exercise the public browsing and private fulfillment screens with synthetic data and record the [walkthrough](media/commerce-demo.mp4).
+- [x] Check import isolation, replay and rollback, and exercise the integrated test listener and signing-secret rotation with an offline fixture.
+- [x] Supply runtime configuration to both web apps, use a same-origin checkout route and provide an optional [Cloudflare Tunnel profile](PORTAINER_DEPLOYMENT.md#optional-cloudflare-tunnel).
+- [x] Test anonymous Access denial, explicit public storefront verification, listener reconnects and delivery failure recovery with isolated fixtures.
+- [ ] Verify Access, redirects and signed-out denial on the chosen test hostnames before sharing.
+- [ ] After operator opt-in, verify the catalog on the selected test deployment and confirm one new sandbox payment through the Compose listener. Keep test identities and deployment details private.
+
 ### M2 — Durable, resumable checkout
 
 **Status** In progress. An attempt identifies one buyer, store and basket. Each store is paid independently.
@@ -236,7 +246,7 @@ clients/vendor/        # Next.js — vendor dashboard frontend shell
 - [x] Multi-stage API image in `infra/docker/api.Dockerfile` and Portainer API image in `backends/api/Dockerfile`.
 - [x] Standalone worker image in `backends/worker/Dockerfile`.
 - [x] Root `.dockerignore` excluding local credentials, dependencies, and generated outputs from build contexts.
-- [x] Redis and worker development Compose in `docker-compose.yml`; API/Redis/worker hosting in `docker-compose.ecomsaas.local.yml`. The [five-service release](PORTAINER_DEPLOYMENT.md) adds standalone Next.js images in `docker-compose.portainer.yml`.
+- [x] Redis and worker development Compose in `docker-compose.yml`; API/Redis/worker hosting in `docker-compose.ecomsaas.local.yml`. The [Portainer release](PORTAINER_DEPLOYMENT.md) adds standalone Next.js images in `docker-compose.portainer.yml`.
 - [x] Demo and scale Terraform compositions in `infra/terraform/gcp/` and `gcp-scale/`, each with `access`, `data`, and `deployments` layers and shared modules.
 - [x] Artifact Registry, Cloud Run, IAM/WIF, DNS, Scheduler, secrets bootstrap, and optional scale networking/worker/Redis configuration.
 - [x] Terraform Cloud state/workspace configuration and documented environment inputs.
@@ -557,10 +567,7 @@ and implemented by infrastructure adapter(s), preserving clean boundaries and SR
 - [x] TanStack Query setup for data fetching (`QueryProvider` in layout)
 - [x] Example API call from frontend (home pages fetch session/user)
 
-**Current wiring:** Both `clients/vendor/src/lib/api-client.ts` and
-`clients/storefront/src/lib/api-client.ts` call `createApiClient` from
-`@ecomsaas/api-client`, supplying the configured API URL and a Supabase session
-header provider. The wrappers contain application-specific authentication wiring.
+Vendor actions use `clients/vendor/src/lib/server-api-client.ts` on the server. The storefront client sends authenticated checkout requests through the same-origin route. Both use `createApiClient` from `@ecomsaas/api-client`.
 
 ### 3.2 Authentication UI
 

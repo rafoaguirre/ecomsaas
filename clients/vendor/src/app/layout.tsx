@@ -3,6 +3,8 @@ import { Toaster } from 'sonner';
 import { QueryProvider } from '@/lib/providers';
 import './globals.css';
 
+export const dynamic = 'force-dynamic';
+
 export const metadata: Metadata = {
   title: 'EcomSaaS Vendor Dashboard',
   description: 'Multi-vendor e-commerce vendor management dashboard',

@@ -1,33 +1,12 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { install } from './fixtures/install.mjs';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 
 test('a clean database applies every migration and supports signup and backend readiness', async () => {
   const db = new PGlite();
   try {
-    // Only the managed Supabase roles and auth surface are external.
-    await db.exec(`
-      create role anon;
-      create role authenticated;
-      create role service_role bypassrls;
-      create schema auth;
-      create table auth.users (
-        id uuid primary key default gen_random_uuid(), email text not null,
-        raw_user_meta_data jsonb, raw_app_meta_data jsonb
-      );
-      create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
-      grant usage on schema public to anon, authenticated, service_role;
-      alter default privileges in schema public grant all on tables to service_role;
-    `);
-    const directory = new URL('../../supabase/migrations/', import.meta.url);
-    const migrations = readdirSync(directory)
-      .filter((name) => name.endsWith('.sql'))
-      .sort();
-    for (const name of migrations) {
-      const source = readFileSync(new URL(name, directory), 'utf8');
-      await db.transaction((tx) => tx.exec(source));
-    }
+    await install(db);
     await db.exec('set role service_role');
     assert.equal(
       (await db.query('select public.backend_ready_20261220() as ready')).rows[0].ready,

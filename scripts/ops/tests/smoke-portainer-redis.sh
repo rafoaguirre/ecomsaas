@@ -8,7 +8,8 @@ export API_DIGEST="$digest" WORKER_DIGEST="$digest" VENDOR_DIGEST="$digest" STOR
 export REGISTRY=registry.example.test ECOMSAAS_IMAGE_TAG=fixture
 export SUPABASE_URL=https://db.example.test SUPABASE_ANON_KEY=fixture
 export SUPABASE_SERVICE_ROLE_KEY=fixture SUPABASE_JWT_SECRET=fixture
-export STRIPE_SECRET_KEY=fixture STRIPE_WEBHOOK_SECRET=fixture CORS_ORIGIN=https://shop.example.test
+export STRIPE_SECRET_KEY=fixture STRIPE_PUBLISHABLE_KEY=pk_test_fixture
+export STOREFRONT_URL=https://shop.example.test VENDOR_URL=https://vendor.example.test
 REDIS_PASSWORD="$(openssl rand -hex 32)"
 export REDIS_PASSWORD
 compose=(docker compose --env-file /dev/null -p "$project" -f docker-compose.portainer.yml)

@@ -1,3 +1,4 @@
+import { publicSettings } from '@ecomsaas/api-client';
 import type { Metadata } from 'next';
 import { Toaster } from 'sonner';
 import { QueryProvider } from '@/lib/providers';
@@ -7,6 +8,8 @@ import { CartProvider } from '@/lib/cart-provider';
 import { cartKey, shopper } from '@/lib/cart-scope';
 import { createClient } from '@/lib/supabase/server';
 import './globals.css';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'EcomSaaS Marketplace',
@@ -22,6 +25,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const scope = shopper(user, error);
   return (
     <html lang="en">
+      <head>
+        <script
+          id="ecomsaas-public-settings"
+          type="application/json"
+          dangerouslySetInnerHTML={{ __html: publicSettings() }}
+        />
+      </head>
       <body className="flex min-h-screen flex-col bg-background" suppressHydrationWarning>
         <QueryProvider>
           <CartProvider key={cartKey(scope)} initial={scope}>

@@ -1,10 +1,11 @@
+import { runtimeValue } from '@ecomsaas/api-client';
 import Link from 'next/link';
 import { buttonVariants } from '@ecomsaas/ui/shadcn';
 
 export default function VendorAccountPage() {
   const shop =
-    process.env.NEXT_PUBLIC_STOREFRONT_URL ??
-    (process.env.NEXT_PUBLIC_SITE_URL?.startsWith('http://localhost:')
+    runtimeValue('STOREFRONT_URL') ??
+    (runtimeValue('SITE_URL')?.startsWith('http://localhost:')
       ? 'http://localhost:3001'
       : undefined);
   return (

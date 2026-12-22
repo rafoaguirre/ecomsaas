@@ -28,22 +28,25 @@ export default async function MarketplacePage({ searchParams }: PageProps) {
       sortDirection: 'desc',
     });
   } catch {
-    error = 'Unable to load stores. Make sure the API is running.';
+    error = 'We couldn’t load the stores. Refresh the page to try again.';
   }
 
   return (
     <>
-      {/* Hero */}
-      <section className="border-b border-border bg-gradient-to-b from-brand-50/60 to-white">
-        <div className="mx-auto max-w-7xl px-4 py-16 text-center sm:px-6 sm:py-20">
-          <h1 className="font-display text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
-            Discover Amazing Stores
-          </h1>
-          <p className="mx-auto mt-4 max-w-2xl text-lg text-muted">
-            Browse our curated marketplace of vendor stores. Find unique products from independent
-            sellers.
-          </p>
-          <div className="mt-8 flex justify-center">
+      <section className="border-b border-border bg-[#f5f3ed]">
+        <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-10 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:py-14">
+          <div>
+            <p className="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-[#366259]">
+              Marketplace
+            </p>
+            <h1 className="font-display text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
+              Shop independent stores
+            </h1>
+            <p className="mt-3 text-base text-muted">
+              Find a shop, explore its collection and order directly from the seller.
+            </p>
+          </div>
+          <div className="w-full max-w-md lg:w-1/3">
             <Suspense>
               <SearchBar defaultValue={q} basePath="/" />
             </Suspense>
@@ -52,9 +55,9 @@ export default async function MarketplacePage({ searchParams }: PageProps) {
       </section>
 
       {/* Filters + Listings */}
-      <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
+      <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
         {/* Type filter */}
-        <div className="mb-8">
+        <div className="mb-5">
           <Suspense>
             <StoreTypeFilter activeType={storeType} basePath="/" />
           </Suspense>
@@ -83,7 +86,7 @@ export default async function MarketplacePage({ searchParams }: PageProps) {
             </div>
 
             {stores.stores.length > 0 ? (
-              <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                 {stores.stores.map((store) => (
                   <StoreCard key={store.id} store={store} />
                 ))}

@@ -18,35 +18,9 @@ if [[ ! -f "$dockerfile" || ! -f .dockerignore || ! -f clients/storefront/packag
   exit 2
 fi
 
-# Docker build arguments are public. Reject unknown key types before either
-# image is built. Decoding a legacy JWT only checks its role, not its signature.
+# Deployment settings are never accepted as build arguments.
 python3 - "$registry" "$tag" "$platform" <<'PY'
-import base64, ipaddress, json, os, re, sys
-
-
-def public_origin(value):
-    # Check syntax only. A build must not query DNS or contact the target.
-    match = re.fullmatch(r"https://([a-zA-Z0-9.-]+|\[[a-fA-F0-9:.]+\])(?::([1-9][0-9]{0,4}))?", value)
-    if not match or int(match[2] or 443) > 65535:
-        return False
-    host = match[1].lower()
-    try:
-        ip = ipaddress.ip_address(host.strip("[]"))
-    except ValueError:
-        labels = host.split(".")
-        return (len(host) <= 253 and len(labels) > 1
-                and labels[-1] not in ("localhost", "local", "localdomain", "lan", "internal", "home", "arpa")
-                and re.fullmatch(r"[a-z]{2,63}", labels[-1])
-                and all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels))
-    if ip.version == 4 and host.startswith("["):
-        return False
-    if ip.version == 6 and ip.ipv4_mapped:
-        ip = ip.ipv4_mapped
-    if ip.version == 6 and ip.is_site_local:
-        return False
-    return ip.is_global and not ip.is_multicast and not ip.is_reserved
-
-
+import re, sys
 registry, tag, platform = sys.argv[1:]
 if (not re.fullmatch(r"[a-z0-9][a-z0-9.-]*(?::[0-9]+)?(?:/[a-z0-9_.-]+)*", registry)
         or not any(c in registry.split("/")[0] for c in ".:")):
@@ -55,25 +29,7 @@ if not re.fullmatch(r"[\w][\w.-]{0,127}", tag, re.ASCII) or tag == "latest":
     sys.exit("Use the unique backend release tag.")
 if platform not in ("linux/amd64", "linux/arm64"):
     sys.exit("Use linux/amd64 or linux/arm64.")
-for name in ("NEXT_PUBLIC_API_URL", "NEXT_PUBLIC_SUPABASE_URL", "STOREFRONT_URL", "VENDOR_URL"):
-    if not public_origin(os.getenv(name, "")):
-        sys.exit(f"Set {name} to a public HTTPS origin without credentials, path, query or fragment.")
 
-key = os.getenv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "")
-public = bool(re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]+", key))
-if re.fullmatch(r"[\w-]+\.[\w-]+\.[\w-]+", key, re.ASCII):
-    try:
-        header, payload, signature = (base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
-                                      for part in key.split("."))
-        meta, claims = json.loads(header), json.loads(payload)
-        public = (isinstance(meta, dict) and meta.get("alg") == "HS256" and len(signature) == 32
-                  and isinstance(claims, dict) and claims.get("role") == "anon")
-    except (ValueError, UnicodeError):
-        public = False
-if not public or key == os.getenv("SUPABASE_SERVICE_ROLE_KEY"):
-    sys.exit("NEXT_PUBLIC_SUPABASE_ANON_KEY must be a Supabase publishable key or legacy anon JWT.")
-if not re.fullmatch(r"pk_test_[a-zA-Z0-9_-]+", os.getenv("NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", "")):
-    sys.exit("Provide a Stripe test publishable key in NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY.")
 PY
 
 if [[ "$mode" == --validate-only ]]; then
@@ -81,7 +37,11 @@ if [[ "$mode" == --validate-only ]]; then
   exit 0
 fi
 
+unset NEXT_PUBLIC_API_URL NEXT_PUBLIC_SITE_URL NEXT_PUBLIC_VENDOR_URL NEXT_PUBLIC_STOREFRONT_URL
+unset NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
+unset STOREFRONT_URL VENDOR_URL SUPABASE_URL SUPABASE_ANON_KEY STRIPE_PUBLISHABLE_KEY
 unset SUPABASE_SERVICE_ROLE_KEY SUPABASE_JWT_SECRET STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET
+unset CLOUDFLARE_TUNNEL_TOKEN TUNNEL_TOKEN CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET
 unset REDIS_PASSWORD RESEND_API_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY PORTAINER_API_KEY
 export DOCKER_BUILDKIT=1 BUILDX_BUILDER=default
 
@@ -98,29 +58,32 @@ trap 'exit 143' TERM
 
 for client in storefront vendor; do
   image="$registry/ecomsaas/$client:$tag"
-  args=(--build-arg NEXT_PUBLIC_API_URL --build-arg NEXT_PUBLIC_SUPABASE_URL
-        --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY --build-arg NEXT_PUBLIC_SITE_URL)
   if [[ "$client" == storefront ]]; then
     port=3001
     marker="Welcome back to EcomSaaS"
-    export NEXT_PUBLIC_SITE_URL="$STOREFRONT_URL" NEXT_PUBLIC_VENDOR_URL="$VENDOR_URL"
-    args+=(--build-arg NEXT_PUBLIC_VENDOR_URL --build-arg NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY)
   else
     port=3002
     marker="Vendor Login"
-    export NEXT_PUBLIC_SITE_URL="$VENDOR_URL" NEXT_PUBLIC_STOREFRONT_URL="$STOREFRONT_URL"
-    args+=(--build-arg NEXT_PUBLIC_STOREFRONT_URL)
-    unset NEXT_PUBLIC_VENDOR_URL NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
   fi
   echo "Building $client"
   docker build --load --platform "$platform" -f "$dockerfile" \
-    --build-arg "CLIENT=$client" --build-arg "CLIENT_PORT=$port" "${args[@]}" -t "$image" .
+    --build-arg "CLIENT=$client" -t "$image" .
 
   # No external network, cookies, host ports or backend credentials. Verify
   # each anonymous login form and one static asset from the standalone server.
-  smoke_id="$(docker run --pull=never --platform "$platform" --network none -d "$image")"
-  docker exec "$smoke_id" node -e '
-    const [, port, marker, site] = process.argv;
+  # Exercise the same immutable image twice with different runtime origins.
+  for suffix in one two; do
+    site="https://$client-$suffix.example.test"
+    runtime=(-e PORT="$port" -e WEB_RUNTIME=test -e WEB_SITE_URL="$site" -e WEB_SUPABASE_URL="https://db-$suffix.example.test"
+             -e WEB_SUPABASE_ANON_KEY="sb_publishable_$suffix" -e INTERNAL_API_URL=http://api:3000)
+    if [[ "$client" == storefront ]]; then
+      runtime+=(-e WEB_VENDOR_URL="https://vendor-$suffix.example.test" -e WEB_STRIPE_PUBLISHABLE_KEY="pk_test_$suffix")
+    else
+      runtime+=(-e WEB_STOREFRONT_URL="https://storefront-$suffix.example.test")
+    fi
+    smoke_id="$(docker run --pull=never --platform "$platform" --network none "${runtime[@]}" -d "$image")"
+    docker exec "$smoke_id" node -e '
+    const [, port, marker, site, suffix] = process.argv;
     const base = "http://127.0.0.1:" + port;
     const get = path => fetch(base + path, { redirect: "error", signal: AbortSignal.timeout(3000) });
     (async () => {
@@ -133,6 +96,10 @@ for client in storefront vendor; do
         const html = await response.text();
         const asset = html.match(/src="(\/_next\/static\/[^"]+\.js[^"]*)"/);
         if (response.status !== 200 || !html.includes(marker) || !html.includes("name=\"email\"") ||
+            html.includes("http://api:3000") ||
+            (port === "3001" && !html.includes(site)) ||
+            (port === "3001") !== html.includes("sb_publishable_" + suffix) ||
+            (port === "3001") !== html.includes("pk_test_" + suffix) ||
             !asset || (await get(asset[1])).status !== 200) {
           throw new Error("Unexpected login form or missing Next.js assets");
         }
@@ -148,8 +115,9 @@ for client in storefront vendor; do
       }
       throw new Error("Login page did not respond");
     })().catch(error => { console.error(error.message); process.exit(1); });
-  ' "$port" "$marker" "$NEXT_PUBLIC_SITE_URL"
-  cleanup_client
+  ' "$port" "$marker" "$site" "$suffix"
+    cleanup_client
+  done
   echo "$client login smoke passed"
 done
 

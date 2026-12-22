@@ -6,6 +6,8 @@ import type { Address, OperatingHours } from '@ecomsaas/domain/value-objects';
  * Excludes sensitive fields: vendorProfileId, email, phone, metadata.
  */
 export interface PublicStoreResponse {
+  /** Optional bundled storefront asset. */
+  coverImage?: string;
   id: string;
   name: string;
   description?: string;
@@ -47,6 +49,8 @@ export interface StoreResponse {
  * Store summary for lists / marketplace
  */
 export interface StoreSummary {
+  /** Optional bundled storefront asset. */
+  coverImage?: string;
   id: string;
   name: string;
   description?: string;

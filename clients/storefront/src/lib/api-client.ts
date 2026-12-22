@@ -20,7 +20,7 @@ async function getAuthHeaders(
   return {};
 }
 
-const baseUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000';
+const baseUrl = '';
 export const api = createApiClient({
   baseUrl,
   getAuthHeaders,

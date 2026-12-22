@@ -6,11 +6,9 @@ cd "$repo"
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
 export HOME="$tmp" PATH="$tmp:$PATH"
-export NEXT_PUBLIC_API_URL=https://api.example.test NEXT_PUBLIC_SUPABASE_URL=https://db.example.test
-export STOREFRONT_URL=https://shop.example.test VENDOR_URL=https://vendor.example.test
-export NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_fixture NEXT_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_fixture
 export REGISTRY=registry.example.test:5000 PORTAINER_API_KEY=private-fixture
 
+export CF_ACCESS_CLIENT_SECRET=private-fixture CLOUDFLARE_TUNNEL_TOKEN=private-fixture
 export GH_TOKEN=private-fixture SUPABASE_SERVICE_ROLE_KEY=private-fixture
 export DOCKER_HOST=tcp://remote.example.test:2345 BUILDX_BUILDER=other
 export DOCKER_PLATFORM=linux/amd64
@@ -28,7 +26,7 @@ STUB
 cat > "$tmp/docker" <<'STUB'
 #!/usr/bin/env bash
 set -eu
-[[ -z "${PORTAINER_API_KEY-}${SUPABASE_SERVICE_ROLE_KEY-}${GH_TOKEN-}" ]] || exit 74
+[[ -z "${PORTAINER_API_KEY-}${SUPABASE_SERVICE_ROLE_KEY-}${GH_TOKEN-}${CF_ACCESS_CLIENT_SECRET-}${CLOUDFLARE_TUNNEL_TOKEN-}" ]] || exit 74
 [[ "$DOCKER_HOST" == unix:///var/run/docker.sock && "$BUILDX_BUILDER" == default ]] || exit 75
 case "$1" in
   image)

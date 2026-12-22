@@ -1,4 +1,4 @@
-import { createApiClient } from '@ecomsaas/api-client';
+import { serverApiOrigin, createApiClient } from '@ecomsaas/api-client';
 import { createClient } from '@/lib/supabase/server';
 
 async function getAuthHeaders(): Promise<Record<string, string>> {
@@ -15,7 +15,6 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
 }
 
 export const serverApi = createApiClient({
-  baseUrl:
-    process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000',
+  baseUrl: serverApiOrigin(),
   getAuthHeaders,
 });

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Operator CLI for the five-service test stack. Never source checkout files.
+# Operator CLI for the runtime-configured test stack. Never source checkout files.
 set -euo pipefail
 umask 077
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."

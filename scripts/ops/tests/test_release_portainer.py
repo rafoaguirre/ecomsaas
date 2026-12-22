@@ -30,9 +30,11 @@ SAVED = dict(REGISTRY=REG, ECOMSAAS_IMAGE_TAG=OLD, STRIPE_SECRET_KEY='sk_test_fi
              SUPABASE_URL=ENV['NEXT_PUBLIC_SUPABASE_URL'], SUPABASE_ANON_KEY=ENV['NEXT_PUBLIC_SUPABASE_ANON_KEY'],
              CORS_ORIGIN=ENV['STOREFRONT_URL'] + ',' + ENV['VENDOR_URL'],
              SUPABASE_SERVICE_ROLE_KEY='private-fixture', SUPABASE_JWT_SECRET='private-fixture',
-             STRIPE_WEBHOOK_SECRET='private-fixture')
+             STOREFRONT_URL=ENV['STOREFRONT_URL'], VENDOR_URL=ENV['VENDOR_URL'],
+             STRIPE_PUBLISHABLE_KEY=ENV['NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY'])
 SAVED.update({s.upper() + '_DIGEST': 'sha256:' + 'b' * 64 for s in r.SERVICES})
 HEALTH = {'status': 'ok', 'checks': {'redis': 'ok', 'database': 'ok'}}
+ACCESS = dict(CF_ACCESS_CLIENT_ID='fixture', CF_ACCESS_CLIENT_SECRET='operator-only')
 
 
 class Simulator:
@@ -41,20 +43,31 @@ class Simulator:
         self.env = SAVED.copy()
         self.extra = {}
         self.body = BODY
-        self.health = HEALTH
+        self.unhealthy = set()
+        self.tunnel = False
+        self.protected = set()
+        self.probes = []
         self.homepage = b'<p data-store-count="0">No stores found</p>'
         self.status = [1]
         self.health_requests = 0
         self.digest = DIG
         self.logs = b'Worker ready\nJob processors registered\nIn-process cron scheduler started\n'
 
-    def __call__(self, origin, path, key=None, payload=None, raw=False):
-        if origin.hostname == 'api.example.test':
-            assert key is None and path == '/health'
-            self.health_requests += 1
-            return self.health
+    def __call__(self, origin, path, key=None, payload=None, raw=False, access=False, challenge=False):
+        if origin.hostname in ('shop.example.test', 'vendor.example.test'):
+            self.probes.append((origin.hostname, path, access, challenge))
+            protected = (origin.hostname, path) in self.protected
+            if challenge:
+                assert key is None and payload is None and not access
+                return protected
+            if protected and not access:
+                raise r.Stop('Access challenge')
+        if access:
+            assert origin.hostname in ('shop.example.test', 'vendor.example.test')
+            assert key is None
         if origin.hostname == 'shop.example.test' and path == '/':
             assert key is None and raw
+            self.health_requests += 1
             return self.homepage
         if origin.hostname in ('shop.example.test', 'vendor.example.test'):
             assert key is None and path == '/login' and raw
@@ -75,10 +88,10 @@ class Simulator:
             return {'StackFileContent': self.body}
         assert path.startswith('/api/endpoints/2/docker/')
         if 'containers/json?' in path:
-            return [dict(Id=str(i) * 64, State='running', ImageID=DIG, Status='Up (healthy)',
+            return [dict(Id=str(i) * 64, State='running', ImageID=DIG, Status='Up (unhealthy)' if s in self.unhealthy else 'Up (healthy)',
                          Labels={'com.ecomsaas.release': self.env[r.TAG],
                             'com.docker.compose.service': s, 'com.docker.compose.project': 'testing'})
-                    for i, s in enumerate(['api', 'worker', 'redis', 'storefront', 'vendor'])]
+                    for i, s in enumerate(['api', 'worker', 'redis', 'storefront', 'vendor', 'stripe'] + (['cloudflared'] if self.tunnel else []))]
         if '/images/' in path:
             return dict(RepoDigests=[f'{REG}/ecomsaas/{s}@{self.digest}' for s in r.SERVICES])
         if '/logs?' in path:
@@ -94,7 +107,7 @@ class ReleaseTests(unittest.TestCase):
         self.check_main = r.exact_main
         self.fake = Simulator()
         self.output = io.StringIO()
-        profile = [BODY, 'linux/amd64', *(ENV[k] for k in r.PUBLIC)]
+        profile = [BODY, 'linux/amd64']
         self.rec = dict(registry=REG, commit=SHA, tag=NEW, digests=dict.fromkeys(r.SERVICES, DIG),
                         profile=hashlib.sha256(json.dumps(profile).encode()).hexdigest())
         self.folder = tempfile.TemporaryDirectory()
@@ -113,16 +126,16 @@ class ReleaseTests(unittest.TestCase):
                                             digests=dict.fromkeys(r.SERVICES, 'sha256:' + 'b' * 64))))
 
     def test_verify_catalog_even_when_api_and_logins_respond(self):
-        self.assertTrue(r.public_checks())
+        self.assertTrue(r.public_checks(self.fake.env))
         self.fake.homepage = b'<p data-store-count="12">12 stores found</p>'
-        self.assertTrue(r.public_checks())
+        self.assertTrue(r.public_checks(self.fake.env))
         self.fake.homepage = b'<p>Unable to load stores.</p>'
-        self.assertFalse(r.public_checks())
+        self.assertFalse(r.public_checks(self.fake.env))
 
     def test_invalid_origin_and_wrong_previous_digest_stop_before_build(self):
         for value in (ENV['NEXT_PUBLIC_SUPABASE_URL'], ENV['VENDOR_URL'], ENV['NEXT_PUBLIC_API_URL'],
                       'https://Shop.example.test', 'https://shop.example.test:443'):
-            with patch.dict(os.environ, STOREFRONT_URL=value), self.assertRaises(r.Stop):
+            with patch.dict(self.fake.env, STOREFRONT_URL=value), self.assertRaises(r.Stop):
                 r.main()
         self.fake.env['API_DIGEST'] = DIG
         with patch.object(r, 'publish', side_effect=AssertionError), self.assertRaises(r.Stop):
@@ -166,7 +179,8 @@ class ReleaseTests(unittest.TestCase):
         for key, bad in [('REDIS_PASSWORD', '****'), ('STRIPE_SECRET_KEY', 'sk_live_fixture'),
                          ('REGISTRY', 'other.test'), ('CORS_ORIGIN', SAVED['CORS_ORIGIN'] + '/'),
                          ('CORS_ORIGIN', SAVED['CORS_ORIGIN'] + ',*'), ('API_DIGEST', 'latest'),
-                         ('SUPABASE_URL', 'https://other.example.test'), ('STORAGE_ENDPOINT', 'http://bad.test')]:
+                         ('SUPABASE_URL', 'https://127.0.0.1'), ('SUPABASE_ANON_KEY', 'sb_secret_fixture'),
+                         ('STRIPE_PUBLISHABLE_KEY', 'sk_test_fixture'), ('STRIPE_WEBHOOK_SECRET', 'obsolete'), ('STORAGE_ENDPOINT', 'http://bad.test')]:
             self.fake.env = {**SAVED, key: bad}
             with self.assertRaises(r.Stop):
                 r.main()
@@ -199,10 +213,138 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(len(self.fake.puts), 1)
         self.assertNotIn('Verified', self.output.getvalue())
 
-    def test_health_200_degraded_or_disabled_and_missing_worker_logs(self):
-        for key, bad in [('database', 'degraded'), ('redis', 'disabled')]:
-            self.fake.health = dict(status='ok', checks={**HEALTH['checks'], key: bad})
-            self.assertFalse(r.public_checks())
+    def test_tunnel_template_and_health(self):
+        body = r.with_tunnel(BODY, (r.REPO / r.TUNNEL).read_text())
+        self.assertEqual(body.count('\nservices:\n'), 1)
+        self.assertIn('  cloudflared:', body)
+        self.assertNotIn('  cloudflared:', BODY)
+        p = r.Portainer()
+        self.assertIsNone(p.sample(self.rec, True))
+        self.fake.tunnel = True
+        self.fake.env.update(r.release_vars(self.rec))
+        self.assertIsNotNone(p.sample(self.rec, True))
+        for name in ('stripe', 'api', 'redis', 'cloudflared'):
+            self.fake.unhealthy = {name}
+            self.assertIsNone(p.sample(self.rec, True))
+
+    def test_access_credentials_require_explicit_matching_origins(self):
+        with patch.dict(os.environ, CF_ACCESS_CLIENT_ID='fixture', CF_ACCESS_CLIENT_SECRET='dummy'):
+            self.assertTrue(r.public_checks(SAVED))
+            self.assertFalse(r.public_checks(dict(SAVED, VENDOR_URL='https://other.example.test')))
+            with self.assertRaises(r.Stop):
+                self.real_request(r.https_origin(ENV['PORTAINER_URL']), '/', access=True)
+            with patch.object(r.http.client, 'HTTPSConnection') as ctor:
+                ctor.return_value.getresponse.return_value.status = 200
+                self.real_request(r.https_origin(SAVED['STOREFRONT_URL']), '/', access=True, raw=True)
+                sent = ctor.return_value.request.call_args.args[3]
+                self.assertEqual(sent['CF-Access-Client-Secret'], 'dummy')
+                self.assertNotIn('X-API-Key', sent)
+
+    def test_anonymous_probe_requires_host_bound_access_redirect_and_never_follows(self):
+        origin = r.https_origin(ENV['VENDOR_URL'])
+        login = 'https://team.cloudflareaccess.com/cdn-cgi/access/login/vendor.example.test?token=private-query'
+        with patch.dict(os.environ, ACCESS), patch.object(r.http.client, 'HTTPSConnection') as ctor:
+            response = ctor.return_value.getresponse.return_value
+            for status, location, expected in [
+                (302, login, True), (200, login, False), (403, '', False), (503, '', False),
+                (302, '/login', False), (302, login.replace('vendor', 'shop'), False),
+                (302, login.replace('.com/', '.com.invalid/'), False),
+                (302, login.replace('https:', 'http:'), False),
+            ]:
+                ctor.reset_mock()
+                response.status = status
+                response.getheader.return_value = location
+                self.assertIs(self.real_request(origin, '/', challenge=True), expected)
+                ctor.return_value.request.assert_called_once_with(
+                    'GET', '/', None, {'Cache-Control': 'no-cache', 'Accept': 'text/html'})
+                response.read.assert_not_called()
+            self.assertNotIn('private-query', self.output.getvalue())
+            with self.assertRaises(r.Stop):
+                self.real_request(origin, '/', challenge=True, access=True)
+
+    def protect_tunnel(self):
+        self.fake.tunnel = True
+        self.fake.env['CLOUDFLARE_TUNNEL_TOKEN'] = 'connector'
+        self.fake.protected = {
+            (host + '.example.test', path) for host, last in [('shop', '/checkout'), ('vendor', '/dashboard')]
+            for path in ('/', '/login', last)}
+
+    def test_tunnel_requires_credentials_and_denial_on_every_private_route(self):
+        self.protect_tunnel()
+        self.assertFalse(r.public_checks(self.fake.env))
+        self.assertFalse(self.fake.probes)
+        with patch.dict(os.environ, ACCESS):
+            for route in self.fake.protected.copy():
+                self.fake.protected.remove(route)
+                self.assertFalse(r.public_checks(self.fake.env))
+                self.assertFalse(any(call[2] for call in self.fake.probes))
+                self.fake.protected.add(route)
+            self.assertTrue(r.public_checks(self.fake.env))
+            self.fake.homepage = b'<p>Access denied</p>'
+            self.assertFalse(r.public_checks(self.fake.env))
+
+    def test_public_storefront_requires_opt_in_and_receives_no_credentials(self):
+        self.protect_tunnel()
+        with patch.dict(os.environ, ACCESS):
+            self.assertFalse(r.public_checks(self.fake.env, public_storefront=True))
+            self.fake.protected = {route for route in self.fake.protected if route[0].startswith('vendor.')}
+            self.assertFalse(r.public_checks(self.fake.env))
+            self.fake.probes.clear()
+            self.assertTrue(r.public_checks(self.fake.env, public_storefront=True))
+            self.assertEqual([call[0] for call in self.fake.probes if call[2]], ['vendor.example.test'])
+            self.fake.protected.clear()
+            self.assertFalse(r.public_checks(self.fake.env, public_storefront=True))
+        for args in (['deploy'], ['publish', '--tunnel']):
+            with patch.object(sys, 'argv', ['release.py', *args, '--public-storefront']), self.assertRaises(r.Stop):
+                r.main()
+
+    def test_tunnel_exposure_blocks_build_and_stack_write_even_if_policy_changes(self):
+        self.protect_tunnel()
+        self.fake.body = r.with_tunnel(BODY, (r.REPO / r.TUNNEL).read_text())
+        with patch.object(sys, 'argv', ['release.py', 'deploy', '--tunnel']), \
+                patch.object(r, 'with_tunnel', return_value=self.fake.body), \
+                patch.object(r, 'read_receipt', return_value=json.loads(r.receipt_path(OLD).read_text())), \
+                patch.object(r, 'publish') as publish:
+            with self.assertRaisesRegex(r.Stop, 'CF_ACCESS_CLIENT_ID'):
+                r.main()
+            with patch.dict(os.environ, ACCESS):
+                self.fake.protected.remove(('vendor.example.test', '/'))
+                with self.assertRaisesRegex(r.Stop, 'challenge'):
+                    r.main()
+                publish.assert_not_called()
+                self.protect_tunnel()
+                with patch.object(self.fake, 'homepage', b'Access denied'), self.assertRaisesRegex(r.Stop, 'service token'):
+                    r.main()
+                publish.assert_not_called()
+                publish.side_effect = lambda *args: self.fake.protected.clear() or self.rec
+                with self.assertRaisesRegex(r.Stop, 'challenge'):
+                    r.main()
+                publish.assert_called_once()
+        self.assertFalse(self.fake.puts)
+
+    def test_tunnel_deploy_verifies_both_sides_of_update_without_copying_access_credentials(self):
+        self.protect_tunnel()
+        self.fake.body = r.with_tunnel(BODY, (r.REPO / r.TUNNEL).read_text())
+        with patch.dict(os.environ, ACCESS), patch.object(sys, 'argv', ['release.py', 'deploy', '--tunnel']), \
+                patch.object(r, 'with_tunnel', return_value=self.fake.body), \
+                patch.object(r, 'read_receipt', return_value=json.loads(r.receipt_path(OLD).read_text())), \
+                patch.object(r, 'publish', return_value=self.rec):
+            r.main()
+        self.assertEqual(len(self.fake.puts), 1)
+        self.assertEqual(self.fake.health_requests, 2)
+        self.assertNotIn('operator-only', json.dumps(self.fake.puts) + self.output.getvalue())
+
+    def test_verification_cannot_downgrade_to_non_tunnel(self):
+        self.fake.env.update(r.release_vars(self.rec))
+        with self.assertRaisesRegex(r.Stop, 'Tunnel settings changed'):
+            r.Portainer().verify(self.rec, 10, tunnel=True)
+
+    def test_publish_needs_only_builder_settings(self):
+        with patch.dict(os.environ, {'REGISTRY': REG}, clear=True), patch.object(sys, 'argv', ['release.py','publish']), patch.object(r, 'publish') as publish:
+            r.main()
+            publish.assert_called_once()
+
+    def test_missing_worker_logs(self):
         self.fake.env.update(r.release_vars(self.rec))
         self.fake.logs = b'Worker starting'
         with patch.object(r.time, 'monotonic', side_effect=[0, 1, 2, 11]), self.assertRaisesRegex(

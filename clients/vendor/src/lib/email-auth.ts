@@ -1,4 +1,4 @@
-import { createEmailAuth } from '@ecomsaas/api-client';
+import { createEmailAuth, serverApiOrigin, runtimeValue } from '@ecomsaas/api-client';
 import { cookies } from 'next/headers';
 import { createClient } from './supabase/server';
 
@@ -7,8 +7,8 @@ export async function emailAuth() {
   return createEmailAuth({
     auth,
     role: 'Vendor',
-    site: process.env.NEXT_PUBLIC_SITE_URL,
-    api: process.env.NEXT_PUBLIC_API_URL,
+    site: runtimeValue('SITE_URL'),
+    api: serverApiOrigin(),
     cookies: await cookies(),
   });
 }

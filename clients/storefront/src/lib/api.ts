@@ -3,9 +3,9 @@
  * Used in React Server Components — do NOT import in client components.
  */
 import 'server-only';
+import { serverApiOrigin } from '@ecomsaas/api-client';
 
-const API_URL =
-  process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
+const API_URL = serverApiOrigin();
 
 // ── Response types ──────────────────────────────────────────────
 

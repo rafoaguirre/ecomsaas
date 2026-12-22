@@ -1,3 +1,4 @@
+import { readTestSigningSecret } from '../config/webhook-secret';
 import Stripe from 'stripe';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -110,7 +111,11 @@ export class StripePaymentGateway implements PaymentGateway {
    * Verify a webhook signature and parse the event.
    */
   private constructWebhookEvent(payload: Uint8Array, signature: string): WebhookEvent {
-    const webhookSecret = this.config.get('STRIPE_WEBHOOK_SECRET', { infer: true });
+    const file = this.config.get('STRIPE_WEBHOOK_SECRET_FILE', { infer: true });
+    const webhookSecret = file
+      ? readTestSigningSecret(file)
+      : this.config.get('STRIPE_WEBHOOK_SECRET', { infer: true });
+    if (!webhookSecret) throw new Error('Missing webhook signing secret');
     const event = this.stripe.webhooks.constructEvent(payload, signature, webhookSecret);
     return event as unknown as WebhookEvent;
   }

@@ -1,3 +1,4 @@
+import { checkSigningFile } from './config/webhook-secret';
 import { NestFactory } from '@nestjs/core';
 import { Logger } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -19,7 +20,9 @@ async function bootstrap() {
 
   // Resolve bootstrap-backed env values before NestJS reads process.env.
   await bootstrapEnvWithSecrets({
-    requiredKeys: REQUIRED_SECRET_KEYS,
+    requiredKeys: (await checkSigningFile(process.env))
+      ? REQUIRED_SECRET_KEYS.filter((key) => key !== 'STRIPE_WEBHOOK_SECRET')
+      : REQUIRED_SECRET_KEYS,
     optionalKeys: OPTIONAL_PRELOAD_KEYS,
   });
   enforceStripeTestMode(process.env);
