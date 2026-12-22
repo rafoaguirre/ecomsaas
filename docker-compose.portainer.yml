@@ -69,7 +69,7 @@ services:
       - |
         set -o pipefail
         umask 077
-        rm -f /run/stripe/signing /tmp/ready
+        rm -f /run/stripe/signing /tmp/heartbeat /tmp/delivery-failed
         case "$$STRIPE_API_KEY" in
           *[!A-Za-z0-9_]*) exit 1 ;;
           sk_test_?*|rk_test_?*) ;;
@@ -83,32 +83,56 @@ services:
           whsec_?*) ;;
           *) echo 'Invalid signing secret'; exit 1 ;;
         esac
-        # The CLI startup message contains the secret. Only emit fixed messages.
-        stripe listen --skip-update --color off \
+        # The pinned CLI reports socket loss and pongs only at debug level.
+        # Keep both streams inside this pipe. Never print or save raw messages.
+        endpoint=http://api:3000/api/v1/webhooks/stripe
+        stripe listen --skip-update --color off --log-level debug \
           --events payment_intent.succeeded,payment_intent.payment_failed \
-          --forward-to http://api:3000/api/v1/webhooks/stripe 2>&1 |
+          --forward-to "$$endpoint" 2>&1 |
         while IFS= read -r message; do
           case "$$message" in
-            *'Ready!'*)
-              case "$$message" in
-                *whsec_*)
-                  reported=whsec_$${message#*whsec_}
-                  [ "$${reported%%[!A-Za-z0-9_]*}" = "$$secret" ] || exit 1 ;;
-              esac
+            'Getting ready...'*|'Session expired, reconnecting...'*)
+              rm -f /tmp/heartbeat /run/stripe/signing ;;
+            'Ready! '*'Your webhook signing secret is '"$$secret"' (^C to quit)')
               printf '%s' "$$secret" > /run/stripe/staging
               mv /run/stripe/staging /run/stripe/signing
-              touch /tmp/ready
               echo 'Test listener ready' ;;
-            *'<--  [2'*|*'<-- [2'*) echo 'API accepted event' ;;
-            *'<--'*|*'ERROR'*|*'Failed to POST'*) echo 'Check test listener and API delivery' ;;
+            'Ready!'*)
+              rm -f /tmp/heartbeat /run/stripe/signing
+              echo 'Cannot verify signing secret'; exit 1 ;;
+            time=*' level=debug msg="Received pong message" prefix=websocket.Client.readPump')
+              if [ -s /run/stripe/signing ]; then
+                date +%s > /tmp/latest
+                mv /tmp/latest /tmp/heartbeat
+              fi ;;
+            time=*' prefix=websocket.Client.Run')
+              case "$$message" in
+                *'Disconnected from Stripe'*|*'Resetting the connection'*|*'Failed to connect to Stripe'*)
+                  rm -f /tmp/heartbeat
+                  echo 'Test listener reconnecting' ;;
+              esac ;;
+            time=*) ;;
+            *'<--  [2'[0-9][0-9]'] POST '"$$endpoint"' '*)
+              rm -f /tmp/delivery-failed
+              echo 'API accepted event' ;;
+            *'<--'*|*'Failed to POST'*|*'Failed to read response from endpoint'*)
+              touch /tmp/delivery-failed
+              echo 'Check test listener and API delivery' ;;
           esac
         done
         exit 1
     healthcheck:
-      test: [CMD-SHELL, 'test -f /tmp/ready && test -s /run/stripe/signing']
-      interval: 5s
+      test:
+        - CMD-SHELL
+        - |
+          test -s /run/stripe/signing && test ! -f /tmp/delivery-failed &&
+          read -r stamp < /tmp/heartbeat &&
+          age=$$(( $$(date +%s) - stamp )) &&
+          test "$$age" -ge 0 && test "$$age" -lt 15
+      interval: 3s
       timeout: 3s
-      retries: 12
+      start_period: 45s
+      retries: 1
 
   api:
     <<: *release
@@ -121,7 +145,7 @@ services:
       redis:
         condition: service_healthy
       stripe:
-        condition: service_healthy
+        condition: service_started
     networks: [default, ecomsaas_net, payments]
     volumes:
       - signing:/run/stripe:ro

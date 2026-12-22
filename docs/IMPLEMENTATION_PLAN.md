@@ -77,6 +77,7 @@ An untested scale deployment is described as a reference, without capacity claim
 - [x] Exercise the public browsing and private fulfillment screens with synthetic data and record the [walkthrough](media/commerce-demo.mp4).
 - [x] Check import isolation, replay and rollback, and exercise the integrated test listener and signing-secret rotation with an offline fixture.
 - [x] Supply runtime configuration to both web apps, use a same-origin checkout route and provide an optional [Cloudflare Tunnel profile](PORTAINER_DEPLOYMENT.md#optional-cloudflare-tunnel).
+- [x] Test anonymous Access denial, explicit public storefront verification, listener reconnects and delivery failure recovery with isolated fixtures.
 - [ ] Verify Access, redirects and signed-out denial on the chosen test hostnames before sharing.
 - [ ] After operator opt-in, verify the catalog on the selected test deployment and confirm one new sandbox payment through the Compose listener. Keep test identities and deployment details private.
 

@@ -169,11 +169,14 @@ def https_origin(value):
     return url
 
 
-def request(origin, path, key=None, payload=None, raw=False, access=False):
+def request(origin, path, key=None, payload=None, raw=False, access=False, challenge=False):
     # No HTTP redirects. Only the Portainer client supplies an API key.
     ctx = ssl.create_default_context(cafile=os.environ.get('PORTAINER_CA_FILE') if key else None)
     conn = http.client.HTTPSConnection(origin.hostname, origin.port, context=ctx, timeout=12)
     headers = {'Cache-Control': 'no-cache'}
+    if challenge:
+        require(not access and key is None and payload is None, 'Expected an anonymous GET.')
+        headers['Accept'] = 'text/html'
     if access:
         require(not key and payload is None and origin.geturl() in {setting(k) for k in WEB_ORIGINS},
                 'Access probes require operator-approved web origins.')
@@ -187,6 +190,14 @@ def request(origin, path, key=None, payload=None, raw=False, access=False):
         conn.request('PUT' if payload is not None else 'GET', path,
                      None if payload is None else json.dumps(payload).encode(), headers)
         resp = conn.getresponse()
+        if challenge:
+            # Recognize only the standard Access login for this host. Never follow
+            # the redirect or record its signed query string.
+            location = resp.getheader('Location', '')
+            expected = re.escape(origin.hostname)
+            return resp.status == 302 and re.fullmatch(
+                rf'https://[a-z0-9-]+\.cloudflareaccess\.com/cdn-cgi/access/login/{expected}(\?[^\s#]*)?',
+                location) is not None
         require(resp.status == 200, f'HTTP {resp.status}. '
                 'Check status before retrying. No further update attempted.')
         data = resp.read(4_194_305)
@@ -227,7 +238,7 @@ def check_runtime(env):
         require(set(env['CORS_ORIGIN'].split(',')) == set(origins[:2]), 'Remove stale CORS settings.')
     # Credentials for protected probes must never come from the target stack.
     access = os.getenv('CF_ACCESS_CLIENT_ID') or os.getenv('CF_ACCESS_CLIENT_SECRET')
-    if access:
+    if access or env.get('CLOUDFLARE_TUNNEL_TOKEN'):
         require(setting('CF_ACCESS_CLIENT_ID') and setting('CF_ACCESS_CLIENT_SECRET') and
                 all(setting(name) == env[name] for name in WEB_ORIGINS),
                 'Verify the two web origins before sending Access credentials.')
@@ -333,7 +344,7 @@ class Portainer:
             return None
         return live
 
-    def verify(self, release, timeout):
+    def verify(self, release, timeout, *, tunnel=False, public_storefront=False):
         deadline = time.monotonic() + timeout
         prior = None
         while time.monotonic() < deadline:
@@ -344,8 +355,10 @@ class Portainer:
                 require(all(values.get(k) == v for k, v in release_vars(release).items()),
                         'The stack reports a different release.')
                 check_runtime(values)
-                current = self.sample(release, bool(values.get('CLOUDFLARE_TUNNEL_TOKEN')))
-                if current is not None and current == prior and public_checks(values):
+                require(tunnel == bool(values.get('CLOUDFLARE_TUNNEL_TOKEN')),
+                        'Tunnel settings changed during verification.')
+                current = self.sample(release, tunnel)
+                if current is not None and current == prior and public_checks(values, public_storefront):
                     print('Verified the application images, worker, Redis, Stripe listener and HTTPS routes.')
                     return
                 prior = current
@@ -353,17 +366,32 @@ class Portainer:
         raise Stop('Verification timed out. Inspect stack, health and worker logs before retrying.')
 
 
-def public_checks(env):
+def check_challenges(env, public_storefront):
+    # Probe all private routes before sending any service credentials.
+    routes = {'VENDOR_URL': ('/', '/login', '/dashboard')}
+    if not public_storefront:
+        routes['STOREFRONT_URL'] = ('/', '/login', '/checkout')
+    for name, paths in routes.items():
+        for path in paths:
+            require(request(https_origin(env[name]), path, challenge=True) is True,
+                    f'Expected an anonymous Cloudflare Access challenge on {name} {path}.')
+
+
+def public_checks(env, public_storefront=False):
     try:
         check_runtime(env)
+        if env.get('CLOUDFLARE_TUNNEL_TOKEN'):
+            check_challenges(env, public_storefront)
         access = bool(os.getenv('CF_ACCESS_CLIENT_ID'))
+        shop_access = access and not public_storefront
         for var, marker in [('STOREFRONT_URL', b'Welcome back to EcomSaaS'),
                             ('VENDOR_URL', b'Vendor Login')]:
-            page = request(https_origin(env[var]), '/login', raw=True, access=access)
+            page = request(https_origin(env[var]), '/login', raw=True,
+                           access=shop_access if var == 'STOREFRONT_URL' else access)
             if marker not in page or b'name="email"' not in page:
                 return False
         # A failed catalog fetch still renders an HTTP 200 error page.
-        page = request(https_origin(env['STOREFRONT_URL']), '/', raw=True, access=access)
+        page = request(https_origin(env['STOREFRONT_URL']), '/', raw=True, access=shop_access)
         return re.search(rb'data-store-count="[0-9]+"', page) is not None
     except (Stop, OSError, http.client.HTTPException, ValueError):
         return False
@@ -378,7 +406,11 @@ def main():
     p.add_argument('tag', nargs='?', help='Previously published tag for rollback only')
     p.add_argument('--timeout', default=240, type=int, help='Verification window in seconds')
     p.add_argument('--tunnel', action='store_true', help='Include the Cloudflare Tunnel connector')
+    p.add_argument('--public-storefront', action='store_true',
+                   help='Expect anonymous storefront access with --tunnel. Vendor stays private.')
     args = p.parse_args()
+    require(not args.public_storefront or (args.tunnel and args.action in ('check', 'deploy', 'rollback')),
+            'Use --public-storefront only with check, deploy or rollback and --tunnel.')
     require((args.action == 'rollback') == bool(args.tag), 'Supply a tag only for rollback.')
     require(args.timeout >= 10, 'Timeout too short.')
     sha = run(['git', 'rev-parse', '--verify', 'HEAD'], REPO)
@@ -415,8 +447,15 @@ def main():
     require(args.tunnel == bool(before[1].get('CLOUDFLARE_TUNNEL_TOKEN')),
             'Use the matching tunnel template and token settings.')
     previous = before[1][TAG]
+    policy = dict(tunnel=args.tunnel, public_storefront=args.public_storefront)
+    if args.tunnel and args.action == 'deploy':
+        require(public_checks(before[1], args.public_storefront),
+                'Check the Access challenge, service token and application routes before deploying.')
+    elif args.tunnel:
+        # A rollback must still be possible if the current app cannot serve pages.
+        check_challenges(before[1], args.public_storefront)
     if args.action == 'check':
-        target.verify(read_receipt(previous, registry, fingerprint), args.timeout)
+        target.verify(read_receipt(previous, registry, fingerprint), args.timeout, **policy)
         return
     if args.action == 'rollback':
         release = read_receipt(args.tag, registry, fingerprint)
@@ -427,12 +466,14 @@ def main():
                 'Current stack differs from its receipt. Review before deploying.')
         release = publish(sha, registry, platform, fingerprint)
         exact_main(sha)
+        if args.tunnel:
+            check_challenges(before[1], args.public_storefront)
     require(before == target.snapshot(body, registry),
             'Stack changed during preparation. Update cancelled.')
     if any(before[1][k] != v for k, v in release_vars(release).items()):
         print(f'Submitting one stack update. Previous tag: {previous}', flush=True)
         target.change(before, release)
-    target.verify(release, args.timeout)
+    target.verify(release, args.timeout, **policy)
 
 
 if __name__ == '__main__':

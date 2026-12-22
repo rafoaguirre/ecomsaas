@@ -208,7 +208,8 @@ test('only the worker consumes queues and Redis authentication stays out of comm
   assert.equal(api.environment.STRIPE_WEBHOOK_SECRET, undefined);
   assert.equal(api.environment.STRIPE_WEBHOOK_SECRET_FILE, '/run/stripe/signing');
   assert.equal(api.volumes[0].read_only, true);
-  assert.equal(api.depends_on.stripe.condition, 'service_healthy');
+  // The API must be able to restart while the last delivery is marked failed.
+  assert.equal(api.depends_on.stripe.condition, 'service_started');
   const { stripe } = render();
   assert.deepEqual(Object.keys(stripe.networks), ['payments']);
   assert.deepEqual(stripe.environment, {

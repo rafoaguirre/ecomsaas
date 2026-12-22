@@ -3,12 +3,34 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHmac } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { AppConfig } from './app-config';
 import { StripePaymentGateway } from '../checkout/stripe-payment.gateway';
 import { checkSigningFile } from './webhook-secret';
 
-it('uses only the active test signing file and rejects stale signatures after rotation', () => {
+it('waits for the signing file without depending on delivery health and times out closed', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'stripe-startup-'));
+  const env = {
+    STRIPE_WEBHOOK_SECRET_FILE: join(dir, 'signing'),
+    REQUIRE_STRIPE_TEST_KEY: 'true',
+    SECRETS_PROVIDER: 'env',
+  };
+  vi.useFakeTimers();
+  try {
+    const missing = expect(checkSigningFile(env)).rejects.toThrow('unavailable');
+    await vi.advanceTimersByTimeAsync(60_000);
+    await missing;
+    const starting = checkSigningFile(env);
+    writeFileSync(env.STRIPE_WEBHOOK_SECRET_FILE, 'whsec_fixture');
+    await vi.advanceTimersByTimeAsync(500);
+    await expect(starting).resolves.toBe(true);
+  } finally {
+    vi.useRealTimers();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('uses only the active test signing file and rejects stale signatures after rotation', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'stripe-fixture-'));
   try {
     const file = join(dir, 'signing');
@@ -18,18 +40,17 @@ it('uses only the active test signing file and rejects stale signatures after ro
       SECRETS_PROVIDER: 'env',
       STRIPE_SECRET_KEY: 'sk_test_fixture',
     };
-    expect(checkSigningFile({})).toBe(false);
-    expect(() => checkSigningFile(env)).toThrow('unavailable');
+    await expect(checkSigningFile({})).resolves.toBe(false);
     writeFileSync(file, 'invalid');
-    expect(() => checkSigningFile(env)).toThrow('Invalid test signing secret');
+    await expect(checkSigningFile(env)).rejects.toThrow('Invalid test signing secret');
     writeFileSync(file, 'whsec_fixture');
-    expect(() => checkSigningFile({ ...env, REQUIRE_STRIPE_TEST_KEY: 'false' })).toThrow(
+    await expect(checkSigningFile({ ...env, REQUIRE_STRIPE_TEST_KEY: 'false' })).rejects.toThrow(
       'single signing source'
     );
-    expect(() => checkSigningFile({ ...env, STRIPE_WEBHOOK_SECRET: 'old' })).toThrow(
+    await expect(checkSigningFile({ ...env, STRIPE_WEBHOOK_SECRET: 'old' })).rejects.toThrow(
       'single signing source'
     );
-    expect(checkSigningFile(env)).toBe(true);
+    await expect(checkSigningFile(env)).resolves.toBe(true);
     const gateway = new StripePaymentGateway(new ConfigService<AppConfig, true>(env));
     const payload = JSON.stringify({
       id: 'evt_fixture',

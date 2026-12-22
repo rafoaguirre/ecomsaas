@@ -20,7 +20,7 @@ async function bootstrap() {
 
   // Resolve bootstrap-backed env values before NestJS reads process.env.
   await bootstrapEnvWithSecrets({
-    requiredKeys: checkSigningFile(process.env)
+    requiredKeys: (await checkSigningFile(process.env))
       ? REQUIRED_SECRET_KEYS.filter((key) => key !== 'STRIPE_WEBHOOK_SECRET')
       : REQUIRED_SECRET_KEYS,
     optionalKeys: OPTIONAL_PRELOAD_KEYS,
