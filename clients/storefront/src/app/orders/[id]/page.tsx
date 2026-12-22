@@ -26,7 +26,7 @@ interface PageProps {
 
 export default async function CustomerOrderDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const { order, store } = await customerOrder(id);
+  const { order, store, user } = await customerOrder(id);
   const items = (order.order_items ?? []) as Array<{
     id: string;
     product_name: string;
@@ -51,7 +51,30 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
     };
   };
 
-  const payment = (order.payment ?? {}) as { method?: string; status?: string };
+  const payment = (order.payment ?? {}) as {
+    method?: string;
+    status?: string;
+    provider?: string;
+    providerPaymentId?: string;
+  };
+  const metadata = order.metadata as { paymentSetup?: string; fingerprint?: string } | null;
+  const cancellation =
+    order.status === 'PLACED' &&
+    payment.provider === 'stripe' &&
+    payment.providerPaymentId &&
+    metadata?.paymentSetup === 'started' &&
+    metadata.fingerprint &&
+    (payment.status === 'PENDING' || payment.status === 'CANCELLED')
+      ? {
+          buyerId: user.id,
+          snapshot: {
+            paymentIntentId: payment.providerPaymentId,
+            fingerprint: metadata.fingerprint,
+            amount: String(order.total_amount),
+            currency: order.total_currency,
+          },
+        }
+      : undefined;
   const cfg = ORDER_STATUS_CONFIG[order.status];
 
   return (
@@ -92,15 +115,17 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
       {payment.method === 'STRIPE' &&
         (payment.status === 'PAID' ||
           (payment.status === 'PENDING' && order.status === 'PLACED') ||
+          cancellation ||
           (payment.status === 'CANCELLED' && order.status === 'CANCELLED')) && (
           <CartBoundary>
             <OrderRecovery
-              key={order.id}
+              key={[order.id, order.status, payment.status].join('/')}
+              cancellation={cancellation}
               id={order.id}
               referenceId={order.reference_id}
               storeId={order.store_id}
               storeName={store.name}
-              cancelled={payment.status === 'CANCELLED'}
+              cancelled={order.status === 'CANCELLED' && payment.status === 'CANCELLED'}
               paid={payment.status === 'PAID'}
             />
           </CartBoundary>

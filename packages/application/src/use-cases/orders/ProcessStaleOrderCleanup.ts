@@ -1,4 +1,5 @@
 import { OrderStatus, PaymentMethod, PaymentStatus } from '@ecomsaas/domain';
+import { matchesUnfundedIntent } from './paymentReceipt';
 import { STALE_ORDER_BATCH_SIZE } from '../../ports';
 import type {
   PaymentCancellationGateway,
@@ -71,9 +72,13 @@ export class ProcessStaleOrderCleanup {
               continue;
             }
             const payment = await this.paymentGateway.lookupPaymentStatus(providerPaymentId);
+            // Even an already-cancelled intent must pass the approval and reservation
+            // checks. A timeout on the buyer path can leave a durable claim here.
             if (
-              payment.providerPaymentId !== providerPaymentId ||
-              !['pending', 'failed', 'cancelled'].includes(payment.state)
+              !matchesUnfundedIntent(order, payment) ||
+              (payment.state !== 'pending' && payment.state !== 'cancelled') ||
+              (order.payment.status === PaymentStatus.Cancelled && payment.state !== 'cancelled') ||
+              !(await this.orderStore.claimPaymentCancellation(order))
             ) {
               ordersSkipped += 1;
               continue;
@@ -81,15 +86,8 @@ export class ProcessStaleOrderCleanup {
             if (payment.state !== 'cancelled') {
               // A cancellation race/error must leave stock reserved. Retrying a job
               // after a confirmed provider cancellation is safe even if DB save failed.
-              if (!(await this.orderStore.claimPaymentCancellation(order))) {
-                ordersSkipped += 1;
-                continue;
-              }
               const cancelled = await this.paymentGateway.cancelPayment(providerPaymentId);
-              if (
-                cancelled.providerPaymentId !== providerPaymentId ||
-                cancelled.state !== 'cancelled'
-              ) {
+              if (!matchesUnfundedIntent(order, cancelled) || cancelled.state !== 'cancelled') {
                 ordersSkipped += 1;
                 continue;
               }

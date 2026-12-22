@@ -228,6 +228,41 @@ describe('ProcessStaleOrderCleanup', () => {
     }
   );
 
+  const evidence = {
+    cancellationSafe: true,
+    providerOrderId: 'order-1',
+    amount: 2000,
+    currency: 'cad',
+  };
+
+  it.each([
+    { providerOrderId: undefined },
+    { providerOrderId: 'other' },
+    { cancellationSafe: false },
+    { amount: 1 },
+    { currency: 'usd' },
+    { providerPaymentId: 'pi_other' },
+  ])('keeps the reservation if cleanup sees inconsistent evidence %j', async (change) => {
+    const order = createOrder().updatePayment({
+      method: PaymentMethod.Stripe,
+      provider: 'stripe',
+      providerPaymentId: 'pi_original',
+    });
+    vi.mocked(orderStore.findStaleOrders).mockResolvedValue([order]);
+    const intent = { ...evidence, providerPaymentId: 'pi_original' };
+    const cancelled = { ...intent, state: 'cancelled' as const, rawStatus: 'canceled', ...change };
+    vi.mocked(gateway.lookupPaymentStatus)
+      .mockResolvedValueOnce(cancelled)
+      .mockResolvedValueOnce({ ...intent, state: 'pending', rawStatus: 'requires_payment_method' });
+    vi.mocked(gateway.cancelPayment).mockResolvedValue(cancelled);
+    const input = { triggeredAt: '2026-12-04T10:00:00Z', maxAgeHours: 24 };
+    expect(await useCase.execute(input)).toMatchObject({ ordersSkipped: 1 });
+    expect(orderStore.claimPaymentCancellation).not.toHaveBeenCalled();
+    expect(await useCase.execute(input)).toMatchObject({ ordersSkipped: 1 });
+    expect(gateway.cancelPayment).toHaveBeenCalledOnce();
+    expect(orderStore.cancelOrder).not.toHaveBeenCalled();
+  });
+
   it('requires provider cancellation before committing release and safely retries a DB failure', async () => {
     const order = createOrder().updatePayment({
       method: PaymentMethod.Stripe,
@@ -240,16 +275,19 @@ describe('ProcessStaleOrderCleanup', () => {
         providerPaymentId: 'pi_live',
         state: 'pending',
         rawStatus: 'requires_payment_method',
+        ...evidence,
       })
       .mockResolvedValue({
         providerPaymentId: 'pi_live',
         state: 'cancelled',
         rawStatus: 'canceled',
+        ...evidence,
       });
     vi.mocked(gateway.cancelPayment).mockResolvedValue({
       providerPaymentId: 'pi_live',
       state: 'cancelled',
       rawStatus: 'canceled',
+      ...evidence,
     });
     vi.mocked(orderStore.cancelOrder)
       .mockRejectedValueOnce(new Error('DB unavailable'))
@@ -274,6 +312,7 @@ describe('ProcessStaleOrderCleanup', () => {
       providerPaymentId: 'pi_live',
       state: 'pending',
       rawStatus: 'requires_payment_method',
+      ...evidence,
     });
     vi.mocked(gateway.cancelPayment).mockRejectedValue(new Error('intent already succeeded'));
     await expect(
@@ -306,11 +345,13 @@ describe('ProcessStaleOrderCleanup', () => {
       providerPaymentId: 'pi_retry',
       state: 'pending',
       rawStatus: 'requires_payment_method',
+      ...evidence,
     });
     vi.mocked(gateway.cancelPayment).mockResolvedValue({
       providerPaymentId: 'pi_retry',
       state: 'cancelled',
       rawStatus: 'canceled',
+      ...evidence,
     });
     vi.mocked(orderStore.cancelOrder).mockResolvedValue({ status: 'cancelled', unitsReleased: 2 });
     expect(
@@ -350,6 +391,7 @@ describe('ProcessStaleOrderCleanup', () => {
       providerPaymentId: 'pi_race',
       state: 'pending',
       rawStatus: 'requires_payment_method',
+      ...evidence,
     });
     vi.mocked(orderStore.claimPaymentCancellation).mockResolvedValue(false);
     expect(

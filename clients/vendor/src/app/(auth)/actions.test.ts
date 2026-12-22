@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { login, register, resend, forgotPassword } from './actions';
+import { login, logout, register, resend, forgotPassword } from './actions';
 import { GET as confirm } from '../auth/confirm/route';
 import { GET as callback } from '../auth/callback/route';
 
 const { auth, jar } = vi.hoisted(() => ({
   auth: {
     signUp: vi.fn(),
+    signOut: vi.fn(),
     signInWithPassword: vi.fn(),
     resend: vi.fn(),
     exchangeCodeForSession: vi.fn(),
@@ -42,6 +43,14 @@ beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_API_URL', 'http://localhost:3000');
 });
 describe('Vendor email flow', () => {
+  it('ends the vendor session and removes signup and recovery state before returning to login', async () => {
+    jar.set('ecom-Vendor-pending', email);
+    jar.set('ecom-Vendor-recovery', 'marker');
+    await expect(logout()).rejects.toThrow(/^redirect \/login$/);
+    expect(auth.signOut).toHaveBeenCalledOnce();
+    expect(jar.get('ecom-Vendor-pending')).toBe('');
+    expect(jar.get('ecom-Vendor-recovery')).toBe('');
+  });
   it('sends signup and resend links to this web app and never stores a password', async () => {
     auth.signUp.mockResolvedValue(empty);
     await expect(register(null, credentials)).rejects.toThrow('redirect /check-email');

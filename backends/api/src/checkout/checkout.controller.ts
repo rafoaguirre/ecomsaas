@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -21,11 +22,16 @@ import {
 import { checkoutRoles } from '@ecomsaas/domain';
 import { Throttle } from '@nestjs/throttler';
 import type {
+  CheckoutCancellationRequest,
   CheckoutRecoveryRequest,
   CreateCheckoutSessionRequest,
   CheckoutSessionResponse,
 } from '@ecomsaas/contracts';
-import { CheckoutRecoverySchema, CheckoutRequestSchema } from '@ecomsaas/validation/schemas';
+import {
+  CheckoutCancellationSchema,
+  CheckoutRecoverySchema,
+  CheckoutRequestSchema,
+} from '@ecomsaas/validation/schemas';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -70,6 +76,21 @@ export class CheckoutController {
     @CurrentUser() user: AuthUser
   ): Promise<CheckoutSessionResponse> {
     return this.checkoutService.createCheckoutSession(body, storeId, user);
+  }
+
+  @Post('stores/:storeId/checkout/:orderId/cancel')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @Roles(...checkoutRoles)
+  @Throttle({ strict: { ttl: 60_000, limit: 5 } })
+  @ApiOperation({ summary: 'Cancel one unpaid checkout owned by the signed-in buyer' })
+  cancel(
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body(new ZodValidationPipe(CheckoutCancellationSchema)) body: CheckoutCancellationRequest,
+    @CurrentUser() user: AuthUser
+  ) {
+    return this.checkoutService.cancel(body, storeId, orderId, user);
   }
 
   @Post('stores/:storeId/checkout/:orderId/recover')

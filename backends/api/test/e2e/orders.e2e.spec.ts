@@ -79,6 +79,39 @@ describe('Paid order reads', () => {
     paymentIntentId: 'pi_fixture',
   };
 
+  it('binds cancellation to the authenticated buyer, never a caller-supplied phase or identity', async () => {
+    const path = recoveryPath.replace('/recover', '/cancel');
+    const { amount, currency, paymentIntentId, fingerprint } = recovery;
+    const snapshot = { amount, currency, paymentIntentId, fingerprint };
+    const rpc = vi
+      .fn()
+      .mockResolvedValueOnce({ data: 'missing' })
+      .mockResolvedValueOnce({ data: 'verify' });
+    Object.assign(test.supabaseClient, { rpc });
+    const cancel = () => request(test.app.getHttpServer()).post(path);
+    const buyer = () => cancel().set('Authorization', authHeader(buyerId, { role: 'Customer' }));
+    await cancel().send(snapshot).expect(401);
+    await buyer()
+      .send({ ...snapshot, userId: buyerId, p_step: 'finish' })
+      .expect(400);
+    expect(rpc).not.toHaveBeenCalled();
+    await buyer().send(snapshot).expect(404);
+    expect(rpc).toHaveBeenCalledWith('buyer_checkout_cancellation', {
+      p_user_id: buyerId,
+      p_order_id: orderId,
+      p_store_id: row.store_id,
+      p_fingerprint: fingerprint,
+      p_intent: paymentIntentId,
+      p_amount: amount,
+      p_currency: currency,
+      p_step: 'inspect',
+    });
+    const res = await buyer().send(snapshot).expect(200);
+    expect(res.body).toEqual({ kind: 'verify' });
+    expect(res.headers['cache-control']).toContain('no-store');
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
   it('requires authentication and rejects injected recovery fields', async () => {
     await request(test.app.getHttpServer()).post(recoveryPath).send(recovery).expect(401);
     await request(test.app.getHttpServer())

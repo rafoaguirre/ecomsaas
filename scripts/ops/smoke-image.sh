@@ -35,7 +35,7 @@ if [ "$service" = api ]; then
   # degraded database access because this fixture has no application tables.
   docker run -d --name "$probe" --network "$network" --entrypoint node "$image" -e '
     require("node:http").createServer((req, res) => {
-      const ok = req.method === "POST" && req.url === "/rest/v1/rpc/backend_ready_20261220";
+      const ok = req.method === "POST" && req.url === "/rest/v1/rpc/backend_ready_20261223";
       res.writeHead(ok ? 200 : 403, { "content-type": "application/json" });
       res.end(ok ? "true" : "{}");
     }).listen(54321, "0.0.0.0");

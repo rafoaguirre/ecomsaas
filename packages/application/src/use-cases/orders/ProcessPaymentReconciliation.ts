@@ -5,7 +5,7 @@ import type {
   PaymentReconciliationStore,
   ReconciledPaymentStatus,
 } from '../../ports';
-import { preparePaymentReceipt } from './paymentReceipt';
+import { matchesUnfundedIntent, preparePaymentReceipt } from './paymentReceipt';
 
 export interface ProcessPaymentReconciliationInput {
   readonly triggeredAt: string;
@@ -64,14 +64,24 @@ export class ProcessPaymentReconciliation {
 
           const payment = await this.gateway.lookupPaymentStatus(providerPaymentId);
 
-          if (payment.providerPaymentId !== providerPaymentId) {
-            throw new Error('Provider returned an unrelated payment intent');
-          }
           if (
             [PaymentStatus.ReviewRequired, PaymentStatus.Paid].includes(order.payment.status) &&
             payment.state !== 'paid'
           ) {
             ordersSkipped += 1;
+            continue;
+          }
+
+          // Never use receipt amounts or order identifiers from another checkout.
+          // A hold races safely with a webhook and blocks both approval and cleanup.
+          if (
+            payment.providerPaymentId !== providerPaymentId ||
+            payment.providerOrderId !== order.id ||
+            ((payment.state === 'pending' || payment.state === 'cancelled') &&
+              !matchesUnfundedIntent(order, payment))
+          ) {
+            if ((await this.store.holdUnverifiedPayment(order)) === 'saved') ordersFlagged += 1;
+            else ordersSkipped += 1;
             continue;
           }
 

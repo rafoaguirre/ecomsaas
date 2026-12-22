@@ -3,6 +3,7 @@ import {
   PlaceOrder,
   ConfirmOrder,
   HandlePaymentEvent,
+  CancelCheckout,
   RecoverCheckout,
   StartCheckout,
 } from '@ecomsaas/application/use-cases';
@@ -10,10 +11,14 @@ import type {
   IdGenerator,
   OrderRepository,
   PaymentGateway,
+  CheckoutCancellationGateway,
+  CheckoutCancellationStore,
   PaymentRepository,
   WebhookEventLog,
 } from '@ecomsaas/application/ports';
 import type {
+  CheckoutCancellationRequest,
+  CheckoutCancellationResponse,
   CheckoutRecoveryRequest,
   CheckoutRecoveryResponse,
   CheckoutSessionResponse,
@@ -47,11 +52,27 @@ export class CheckoutService {
     @Inject(PlaceOrder) private readonly placeOrder: PlaceOrder,
     @Inject(ConfirmOrder) private readonly confirmOrder: ConfirmOrder,
     @Inject(ORDER_REPOSITORY) private readonly orderRepository: OrderRepository,
-    @Inject(PAYMENT_GATEWAY) private readonly paymentGateway: PaymentGateway,
+    @Inject(PAYMENT_GATEWAY)
+    private readonly paymentGateway: PaymentGateway & CheckoutCancellationGateway,
     @Inject(WEBHOOK_EVENT_LOG) private readonly webhookEventLog: WebhookEventLog,
-    @Inject(PAYMENT_REPOSITORY) private readonly paymentRepository: PaymentRepository,
+    @Inject(PAYMENT_REPOSITORY)
+    private readonly paymentRepository: PaymentRepository & CheckoutCancellationStore,
     @Inject('CHECKOUT_IDS') private readonly idGen: IdGenerator
   ) {}
+
+  cancel(
+    body: CheckoutCancellationRequest,
+    storeId: string,
+    orderId: string,
+    user: AuthUser
+  ): Promise<CheckoutCancellationResponse> {
+    return new CancelCheckout(this.paymentRepository, this.paymentGateway).execute({
+      ...body,
+      userId: user.id,
+      storeId: storeId.toLowerCase(),
+      orderId: orderId.toLowerCase(),
+    });
+  }
 
   async recover(
     body: CheckoutRecoveryRequest,

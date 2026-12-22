@@ -102,9 +102,12 @@ export default async function OrderHistoryPage() {
                       </p>
                       {order.status === 'PLACED' &&
                         order.payment_method === 'STRIPE' &&
-                        order.payment_status === 'PENDING' && (
+                        (order.payment_status === 'PENDING' ||
+                          order.payment_status === 'CANCELLED') && (
                           <span className="text-sm font-medium text-brand-700 underline">
-                            Review payment
+                            {order.payment_status === 'CANCELLED'
+                              ? 'Review reservation'
+                              : 'Review payment'}
                           </span>
                         )}
                       <svg

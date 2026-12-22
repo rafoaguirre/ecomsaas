@@ -202,6 +202,7 @@ const checkoutSnapshot = z.object({
   currency: z.string().regex(/^[A-Z]{3}$/),
   fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
 });
+export const CheckoutCancellationSchema = checkoutSnapshot.strict();
 export const CheckoutRecoverySchema = z.discriminatedUnion('mode', [
   checkoutSnapshot.extend({ mode: z.literal('resume') }).strict(),
   checkoutSnapshot

@@ -1,6 +1,7 @@
 export {
   StripePaymentReconciliationGateway,
   mapStripePaymentState,
+  isUnfundedStripeIntent,
 } from './StripePaymentReconciliationGateway';
 export { SupabasePaymentReconciliationStore } from './SupabasePaymentReconciliationStore';
 export { SupabaseNotificationDeliveryStore } from './SupabaseNotificationDeliveryStore';

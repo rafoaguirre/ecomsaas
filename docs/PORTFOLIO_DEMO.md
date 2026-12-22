@@ -10,12 +10,12 @@ For anonymous visitors, stage the [public storefront profile](PUBLIC_PORTFOLIO.m
 
 Use a disposable private project for this journey, with a separate test vendor from the three catalog owners. Use synthetic business details. The full storefront can display a store's address.
 
-1. Register a vendor, check the masked email prompt and follow the confirmation in the same browser. Confirm that a new vendor lands on store setup.
+1. Register a vendor, check the masked email prompt and follow the confirmation in the same browser. Confirm that a new vendor lands on store setup. Select **Sign Out** with the form empty, verify the login screen and sign back in. Confirm no store was created.
 2. Check slug generation, address validation and the public-address notice. Try a slug reserved by a different fixture vendor. Correct the conflict and ensure the second step retains the entered address.
 3. Submit once, verify the store and empty dashboard, then sign out and sign in again. Confirm the same store loads. Test interruption and retry in isolation and check for duplicate stores.
 4. Create a sample listing, confirm it is visible only in the intended environment and check its inventory. Verify that a second vendor cannot edit it.
 
-A local browser check with simulated Auth and API responses covered registration, confirmation, the duplicate slug correction, dashboard arrival and sign-out. A returning vendor could reopen the setup form and there was no sign-out button on that form. Track both cases in the [delivery plan](IMPLEMENTATION_PLAN.md#active-delivery-milestones). Live onboarding through the first listing remains a separate check.
+A local browser check with simulated Auth and API responses covered registration, confirmation, the duplicate slug correction, dashboard arrival and sign-out. The setup page now has a [separate sign-out form](../clients/vendor/src/app/onboarding/page.test.ts). A returning vendor could reopen setup after store creation in the earlier check. Returning-vendor routing and live onboarding through the first listing remain on the [delivery plan](IMPLEMENTATION_PLAN.md#active-delivery-milestones).
 
 ## Import three shops and 18 products
 

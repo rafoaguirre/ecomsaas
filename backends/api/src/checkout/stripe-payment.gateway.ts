@@ -4,12 +4,17 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type {
   PaymentGateway,
+  CheckoutCancellationGateway,
+  CheckoutSnapshot,
   CreatePaymentIntentInput,
   PaymentIntentResult,
   PaymentEvent,
 } from '@ecomsaas/application/ports';
+import { isUnfundedStripeIntent } from '@ecomsaas/infrastructure/automation';
 import type { CurrencyCode } from '@ecomsaas/domain';
 import type { AppConfig } from '../config';
+
+type StripeIntent = Awaited<ReturnType<InstanceType<typeof Stripe>['paymentIntents']['retrieve']>>;
 
 /** Stripe webhook event representation. */
 interface WebhookEvent {
@@ -28,7 +33,7 @@ interface WebhookEvent {
 }
 
 @Injectable()
-export class StripePaymentGateway implements PaymentGateway {
+export class StripePaymentGateway implements PaymentGateway, CheckoutCancellationGateway {
   readonly provider = 'stripe';
 
   private _stripe: InstanceType<typeof Stripe> | undefined;
@@ -41,6 +46,46 @@ export class StripePaymentGateway implements PaymentGateway {
       this._stripe = new Stripe(secretKey);
     }
     return this._stripe;
+  }
+
+  private cancellationState(snapshot: CheckoutSnapshot, intent: StripeIntent) {
+    if (
+      intent.id !== snapshot.paymentIntentId ||
+      intent.metadata?.orderId !== snapshot.orderId ||
+      !Number.isSafeInteger(intent.amount) ||
+      String(intent.amount) !== snapshot.amount ||
+      intent.currency.toUpperCase() !== snapshot.currency
+    )
+      return 'review' as const;
+    if (intent.status === 'succeeded') return 'verify' as const;
+    if (!isUnfundedStripeIntent(intent)) return 'review' as const;
+    return intent.status === 'canceled' ? ('cancelled' as const) : ('unpaid' as const);
+  }
+
+  async inspectCancellation(snapshot: CheckoutSnapshot) {
+    try {
+      const intent = await this.stripe.paymentIntents.retrieve(snapshot.paymentIntentId);
+      return this.cancellationState(snapshot, intent);
+    } catch {
+      return 'review' as const;
+    }
+  }
+
+  async cancelUnpaidIntent(snapshot: CheckoutSnapshot) {
+    try {
+      const intent = await this.stripe.paymentIntents.cancel(
+        snapshot.paymentIntentId,
+        {},
+        {
+          idempotencyKey: 'buyer-cancel-' + snapshot.orderId + '-' + snapshot.paymentIntentId,
+        }
+      );
+      const outcome = this.cancellationState(snapshot, intent);
+      return outcome === 'unpaid' ? ('review' as const) : outcome;
+    } catch {
+      // The request may have succeeded. Only a verified response permits stock release.
+      return 'review' as const;
+    }
   }
 
   async readPaymentIntent(input: CreatePaymentIntentInput & { existingIntentId: string }) {
@@ -77,7 +122,7 @@ export class StripePaymentGateway implements PaymentGateway {
 
   private payable(
     input: CreatePaymentIntentInput,
-    paymentIntent: Awaited<ReturnType<InstanceType<typeof Stripe>['paymentIntents']['retrieve']>>
+    paymentIntent: StripeIntent
   ): PaymentIntentResult | undefined {
     if (
       (input.existingIntentId !== undefined && paymentIntent.id !== input.existingIntentId) ||

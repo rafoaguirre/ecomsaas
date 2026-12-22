@@ -100,6 +100,26 @@ function createOrderModel(): OrderModel {
 }
 
 describe('SupabasePaymentReconciliationStore', () => {
+  it('holds only the original order and treats a racing outcome as a conflict', async () => {
+    const rpc = vi
+      .fn()
+      .mockResolvedValueOnce({ data: true })
+      .mockResolvedValueOnce({ data: false })
+      .mockResolvedValueOnce({ data: null, error: { message: 'internal details' } });
+    const store = new SupabasePaymentReconciliationStore({ rpc } as never);
+    const order = createOrderModel();
+    expect(await store.holdUnverifiedPayment(order)).toBe('saved');
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('hold_unverified_checkout_payment', {
+      p_order_id: order.id,
+      p_expected_status: OrderStatus.Placed,
+      p_expected_payment_status: PaymentStatus.Initiated,
+      p_provider_payment_id: 'pi_123',
+    });
+    expect(await store.holdUnverifiedPayment(order)).toBe('conflict');
+    await expect(store.holdUnverifiedPayment(order)).rejects.toThrow(
+      'Could not persist payment review'
+    );
+  });
   it('uses bounded database eligibility so healthy paid orders cannot starve repairs', async () => {
     const query = {
       overrideTypes: vi.fn().mockResolvedValue({

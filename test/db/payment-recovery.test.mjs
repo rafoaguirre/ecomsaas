@@ -1025,6 +1025,374 @@ describe('commerce and checkout recovery', () => {
     await db.exec(`alter table auth.users add column email text default 'customer@example.com';`);
     await db.exec(migration('20261213000001_commerce_integrity.sql'));
     await db.exec(migration('20261220000001_checkout_recovery.sql'));
+    await db.exec(migration('20261223000001_buyer_cancellation.sql'));
+  });
+
+  function cancelBuyer(id, step, overrides = {}, role = 'service_role') {
+    const params = {
+      buyer: ids.buyer,
+      store: ids.store,
+      intent: 'example',
+      fingerprint: 'a'.repeat(64),
+      amount: 2000,
+      currency: 'USD',
+      ...overrides,
+    };
+    return asRole(role, async () => {
+      const { rows } = await db.query(
+        'select public.buyer_checkout_cancellation($1,$2,$3,$4,$5,$6,$7,$8) as result',
+        [
+          id,
+          params.buyer,
+          params.store,
+          params.intent,
+          params.fingerprint,
+          params.amount,
+          params.currency,
+          step,
+        ]
+      );
+      return rows[0].result;
+    });
+  }
+
+  test('only a trusted caller with the exact buyer, store and purchase can request cancellation', async () => {
+    const { id, check } = await pendingCheckout();
+    for (const role of ['anon', 'authenticated']) {
+      await assert.rejects(cancelBuyer(id, 'claim', {}, role), /permission denied/);
+    }
+    assert.equal(await cancelBuyer(id, 'inspect', { buyer: ids.vendor }), 'missing');
+    assert.equal(await cancelBuyer(id, 'claim', { store: randomUUID() }), 'missing');
+    for (const mismatch of [
+      { intent: 'other' },
+      { fingerprint: 'b'.repeat(64) },
+      { amount: 20 },
+      { currency: 'CAD' },
+    ]) {
+      assert.equal(await cancelBuyer(id, 'claim', mismatch), 'review');
+    }
+    assert.equal(await cancelBuyer(id, 'unknown'), 'review');
+    assert.equal(await cancelBuyer(id, 'finish'), 'review');
+    assert.equal(await check(), 'ready');
+    assert.equal((await state()).quantity, 6);
+  });
+
+  test('approval and cancellation exclude each other and a lost cancellation reply is safe to retry', async () => {
+    const { id, check } = await pendingCheckout();
+    assert.equal(await cancelBuyer(id, 'inspect'), 'ready');
+    assert.equal(await check(randomUUID()), 'ready');
+    assert.equal(await cancelBuyer(id, 'claim'), 'busy');
+    const scheduled = await asRole('service_role', () =>
+      db.query(
+        "select public.claim_stale_payment_cancellation($1,'PENDING','example') as claimed",
+        [id]
+      )
+    );
+    assert.equal(scheduled.rows[0].claimed, false);
+    await db.query('update public.checkout_approvals set expires_at=now() where order_id=$1', [id]);
+    assert.equal(await cancelBuyer(id, 'claim'), 'ready');
+    assert.equal(await check(randomUUID()), 'review');
+    assert.equal((await state()).quantity, 6);
+    assert.equal(await cancelBuyer(id, 'claim'), 'ready');
+    assert.equal(await cancelBuyer(id, 'finish', { buyer: ids.vendor }), 'missing');
+    assert.equal(await cancelBuyer(id, 'finish'), 'cancelled');
+    for (const step of ['inspect', 'claim', 'finish'])
+      assert.equal(await cancelBuyer(id, step), 'cancelled');
+    assert.equal(await check(), 'review');
+    const { quantity, count } = await state();
+    assert.equal(quantity, 8);
+    assert.equal(count, 2);
+    const result = await db.query(
+      "select status,payment->>'status' as payment from public.orders where id=$1",
+      [id]
+    );
+    assert.deepEqual(result.rows, [{ status: 'CANCELLED', payment: 'CANCELLED' }]);
+    await assert.rejects(
+      asRole('service_role', () =>
+        db.query("select public.cancel_stale_order_safely_v2($1,'PLACED','PENDING','example')", [
+          id,
+        ])
+      ),
+      /conflict/
+    );
+    assert.equal((await state()).quantity, 8);
+  });
+
+  function finishCleanup(id, status = 'PENDING') {
+    return asRole('service_role', () =>
+      db.query("select public.cancel_stale_order_safely_v2($1,'PLACED',$2,'example') as units", [
+        id,
+        status,
+      ])
+    );
+  }
+
+  function reviewHold(id, intent = 'example', role = 'service_role') {
+    return asRole(role, async () => {
+      const result = await db.query(
+        "select public.hold_unverified_checkout_payment($1,'PLACED','PENDING',$2) as held",
+        [id, intent]
+      );
+      return result.rows[0].held;
+    });
+  }
+
+  for (const first of ['cleanup', 'reconciliation', 'buyer']) {
+    test(
+      'one release and one cancellation event after a lost reply, first to finish is ' + first,
+      async () => {
+        const { id, observe } = await pendingCheckout();
+        await db.query("update public.orders set created_at=now()-interval '4 days' where id=$1", [
+          id,
+        ]);
+        assert.equal(await cancelBuyer(id, 'claim'), 'ready');
+        assert.equal(await claimCleanup(id), true);
+        if (first === 'reconciliation') {
+          await observe('PENDING', 'CANCELLED', 'canceled');
+          await assert.rejects(finishCleanup(id), /conflict/);
+          assert.equal(await claimCleanup(id, 'CANCELLED'), true);
+          assert.equal(Number((await finishCleanup(id, 'CANCELLED')).rows[0].units), 2);
+        } else if (first === 'buyer') {
+          assert.equal(await cancelBuyer(id, 'finish'), 'cancelled');
+        } else {
+          assert.equal(Number((await finishCleanup(id)).rows[0].units), 2);
+        }
+        await assert.rejects(finishCleanup(id), /conflict/);
+        await assert.rejects(observe('PENDING', 'CANCELLED', 'canceled'), /conflict/);
+        assert.equal(await cancelBuyer(id, 'inspect'), 'cancelled');
+        assert.equal(await cancelBuyer(id, 'finish'), 'cancelled');
+        assert.equal(await reviewHold(id), false);
+        const ledger = await db.query(
+          "select status, provider_payment_id, amount, currency from public.payments where order_id=$1 and status='CANCELLED'",
+          [id]
+        );
+        assert.equal(ledger.rows.length, 1);
+        const event = ledger.rows[0];
+        assert.equal(event.provider_payment_id, 'example');
+        assert.equal(Number(event.amount), 2000);
+        assert.equal(event.currency, 'USD');
+        assert.equal((await state()).quantity, 8);
+        assert.equal((await state()).count, 2);
+      }
+    );
+  }
+
+  test('a delayed success cannot attach an intent that belongs to another order', async () => {
+    const { id } = await pendingCheckout();
+    const other = await placementPayload();
+    other.order.metadata.fingerprint = 'b'.repeat(64);
+    const second = await place(other);
+    const deliver = (intent) =>
+      asRole('service_role', () =>
+        db.query(
+          "select public.reconcile_payment_outcome($1,'PLACED','PENDING',null,'CONFIRMED',$2::jsonb)",
+          [
+            second.id,
+            JSON.stringify(
+              payment({
+                order_id: second.id,
+                provider_payment_id: intent,
+                provider_event_id: 'evt_timeout_' + intent,
+                metadata: { source: 'payment-webhook' },
+              })
+            ),
+          ]
+        )
+      );
+    await assert.rejects(deliver('example'), /ownership conflict/);
+    await assert.rejects(
+      asRole('service_role', () =>
+        db.query("select public.attach_checkout_intent($1,$2,'stripe','example')", [
+          second.id,
+          ids.buyer,
+        ])
+      ),
+      /ownership conflict/
+    );
+    const before = await db.query(
+      "select status,payment->>'providerPaymentId' as intent from public.orders where id=$1",
+      [second.id]
+    );
+    assert.deepEqual(before.rows, [{ status: 'PLACED', intent: null }]);
+    assert.equal((await state()).count, 1);
+    assert.equal((await state()).quantity, 4);
+    await deliver('distinct');
+    assert.equal(await cancelBuyer(id, 'inspect'), 'ready');
+    const after = await db.query(
+      "select status,payment->>'providerPaymentId' as intent from public.orders where id=$1",
+      [second.id]
+    );
+    assert.deepEqual(after.rows, [{ status: 'CONFIRMED', intent: 'distinct' }]);
+  });
+
+  test('a missing checkout marker never turns an attached intent into a direct placement', async () => {
+    const { id } = await pendingCheckout();
+    assert.equal(await claimCleanup(id), true);
+    await db.query("update public.orders set metadata=metadata-'paymentSetup' where id=$1", [id]);
+    assert.equal(await claimCleanup(id), false);
+    await assert.rejects(finishCleanup(id), /conflict/);
+    assert.equal((await state()).quantity, 6);
+    assert.equal((await state()).count, 1);
+  });
+
+  test('the original cleanup RPC still restores a direct cash order with no payment event', async () => {
+    const payload = await placementPayload();
+    payload.order.metadata.paymentSetup = 'not_started';
+    payload.order.payment.method = 'CASH';
+    const { id } = await place(payload);
+    assert.equal((await state()).quantity, 6);
+    await asRole('service_role', () =>
+      db.query("select public.cancel_stale_order_safely($1,'PLACED','PENDING',null)", [id])
+    );
+    assert.equal((await state()).quantity, 8);
+    assert.equal((await state()).count, 0);
+  });
+
+  test('cleanup must recheck the ledger and roll back the release if payment history cannot be saved', async () => {
+    const { id } = await pendingCheckout();
+    assert.equal(await claimCleanup(id), true);
+    await db.query('update public.payments set amount=1 where order_id=$1', [id]);
+    await assert.rejects(finishCleanup(id), /conflict/);
+    await db.query('update public.payments set amount=2000 where order_id=$1', [id]);
+    await db.exec(
+      "alter table public.payments add constraint fail_test_cancel check(status <> 'CANCELLED')"
+    );
+    try {
+      await assert.rejects(finishCleanup(id), /fail_test_cancel/);
+      const result = await db.query(
+        "select status, payment->>'status' as payment from public.orders where id=$1",
+        [id]
+      );
+      assert.deepEqual(result.rows, [{ status: 'PLACED', payment: 'PENDING' }]);
+      assert.equal((await state()).quantity, 6);
+      assert.equal((await state()).count, 1);
+    } finally {
+      await db.exec('alter table public.payments drop constraint fail_test_cancel');
+    }
+    assert.equal(await cancelBuyer(id, 'finish'), 'cancelled');
+    assert.equal((await state()).quantity, 8);
+  });
+
+  test('unverified payment evidence holds a claimed order until a matching paid receipt arrives', async () => {
+    const { id, check } = await pendingCheckout();
+    for (const role of ['anon', 'authenticated']) {
+      await assert.rejects(reviewHold(id, 'example', role), /permission denied/);
+      await assert.rejects(
+        asRole(role, () =>
+          db.query('select public.checkout_cancellation_state(null::public.orders)')
+        ),
+        /permission denied/
+      );
+    }
+    assert.equal(await reviewHold(id, 'other'), false);
+    assert.equal(await claimCleanup(id), true);
+    assert.equal(await reviewHold(id), true);
+    assert.equal(await reviewHold(id), false);
+    const held = await db.query(
+      "select payment->>'status' as payment, status from public.orders where id=$1",
+      [id]
+    );
+    assert.deepEqual(held.rows, [{ payment: 'REVIEW_REQUIRED', status: 'PLACED' }]);
+    const record = await db.query(
+      "select provider_payment_id, metadata->>'reason' as reason from public.payments where order_id=$1 and status='REVIEW_REQUIRED'",
+      [id]
+    );
+    assert.deepEqual(record.rows, [
+      { provider_payment_id: 'example', reason: 'unverified-provider-evidence' },
+    ]);
+    assert.equal(await check(randomUUID()), 'review');
+    assert.equal(await cancelBuyer(id, 'finish'), 'review');
+    await assert.rejects(finishCleanup(id), /conflict/);
+    assert.equal((await state()).quantity, 6);
+    const receipt = payment({
+      order_id: id,
+      provider_payment_id: 'example',
+      provider_event_id: 'evt_verified',
+    });
+    await asRole('service_role', () =>
+      db.query(
+        "select public.reconcile_payment_outcome($1,'PLACED','REVIEW_REQUIRED','example','CONFIRMED',$2::jsonb)",
+        [id, JSON.stringify(receipt)]
+      )
+    );
+    assert.equal(await reviewHold(id), false);
+    assert.equal(await cancelBuyer(id, 'finish'), 'verify');
+    assert.equal((await state()).quantity, 6);
+  });
+
+  test('a payment that wins the race prevents cancellation and stock release', async () => {
+    const { id } = await pendingCheckout();
+    assert.equal(await cancelBuyer(id, 'claim'), 'ready');
+    const record = payment({
+      order_id: id,
+      provider_payment_id: 'example',
+      provider_event_id: 'evt_paid_first',
+    });
+    await asRole('service_role', () =>
+      db.query(
+        "select public.reconcile_payment_outcome($1,'PLACED','PENDING','example','CONFIRMED',$2::jsonb)",
+        [id, JSON.stringify(record)]
+      )
+    );
+    assert.equal(await cancelBuyer(id, 'finish'), 'verify');
+    assert.equal((await state()).quantity, 6);
+  });
+
+  test('an interrupted cancellation can finish after reconciliation without a second ledger entry', async () => {
+    const { id, observe } = await pendingCheckout();
+    await db.query("update public.orders set created_at = now() - interval '4 days' where id=$1", [
+      id,
+    ]);
+    assert.equal(await cancelBuyer(id, 'claim'), 'ready');
+    await observe('PENDING', 'CANCELLED', 'canceled');
+    assert.equal(await cancelBuyer(id, 'inspect'), 'recorded');
+    assert.equal(await cancelBuyer(id, 'claim'), 'recorded');
+    assert.equal(await cancelBuyer(id, 'finish'), 'cancelled');
+    assert.equal((await state()).count, 2);
+    assert.equal((await state()).quantity, 8);
+  });
+
+  test('an expired reservation needs proof and cannot be released on inconsistent evidence', async () => {
+    const { id, observe } = await pendingCheckout();
+    await db.query("update public.orders set created_at=now()-interval '4 days' where id=$1", [id]);
+    await observe('PENDING', 'PROCESSING', 'requires_action');
+    assert.equal(await cancelBuyer(id, 'claim'), 'review');
+    assert.equal((await state()).quantity, 6);
+    await observe('PROCESSING', 'PENDING', 'requires_payment_method');
+    assert.equal(await cancelBuyer(id, 'claim'), 'ready');
+    for (const change of [
+      "update public.payments set status='PAID' where order_id=$1 and status='INITIATED'",
+      'update public.payments set amount=1 where order_id=$1',
+      'delete from public.order_inventory_reservations where order_id=$1',
+      "update public.orders set metadata=metadata-'fingerprint' where id=$1",
+    ]) {
+      await db.exec('begin');
+      try {
+        await db.query(change, [id]);
+        assert.equal(await cancelBuyer(id, 'finish'), 'review');
+        const scheduled = await asRole('service_role', () =>
+          db.query(
+            "select public.claim_stale_payment_cancellation($1,'PENDING','example') as claimed",
+            [id]
+          )
+        );
+        assert.equal(scheduled.rows[0].claimed, false);
+        assert.equal((await state()).quantity, 6);
+      } finally {
+        await db.exec('rollback');
+      }
+    }
+    await db.query("update public.products set inventory=inventory-'quantity' where id=$1", [
+      ids.product,
+    ]);
+    await assert.rejects(cancelBuyer(id, 'finish'), /No inventory quantity/);
+    assert.equal((await state()).count, 3);
+    await db.query(
+      'update public.products set inventory=inventory || \'{"quantity":6}\'::jsonb where id=$1',
+      [ids.product]
+    );
+    assert.equal(await cancelBuyer(id, 'finish'), 'cancelled');
+    assert.equal((await state()).quantity, 8);
   });
 
   test('commerce guards, atomic provider link and durable event relay', verifyCommerceGuards);
@@ -1099,6 +1467,15 @@ function checkoutCheck(orderId, fingerprint) {
       );
       return rows[0].result;
     });
+}
+
+async function claimCleanup(id, status = 'PENDING') {
+  const result = await asRole('service_role', () =>
+    db.query('select public.claim_stale_payment_cancellation($1,$2,$3) as acquired', [
+      id, status, 'example',
+    ])
+  );
+  return result.rows[0].acquired;
 }
 
 async function pendingCheckout() {
@@ -1212,6 +1589,13 @@ async function verifyCommerceGuards() {
     asRole('authenticated', () => db.query('select * from public.claim_order_emails()')),
     /permission denied/
   );
+  await assert.rejects(
+    db.query("select public.cancel_stale_order_safely_v2($1,'PLACED','PENDING','example')", [placed.id]),
+    /conflict/
+  );
+  assert.equal(await claimCleanup(placed.id), false);
+  await db.query('update public.checkout_approvals set expires_at=now() where order_id=$1', [placed.id]);
+  assert.equal(await claimCleanup(placed.id), true);
   const released = await db.query(
     "select public.cancel_stale_order_safely_v2($1,'PLACED','PENDING','example') as units",
     [placed.id]

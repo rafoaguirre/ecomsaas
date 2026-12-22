@@ -18,6 +18,8 @@ import { formatPrice } from '@/lib/formatting';
 import type { PaymentIssue } from '@/lib/payment-approval';
 import { PaymentCheck } from '@/components/payment-check';
 import { StripeProvider } from '@/components/stripe-provider';
+import type { CancellationTarget } from '@/lib/cancel-checkout';
+import { CancelReservation } from './cancel-reservation';
 import { PaymentForm } from '@/components/payment-form';
 
 type Screen =
@@ -27,6 +29,7 @@ type Screen =
   | { kind: 'confirm'; intent: string; issue?: PaymentIssue };
 
 const recoveryGuidance = {
+  release: 'Payment was cancelled. Finish cancelling the reservation to release its stock.',
   throttled: 'Wait a minute, then reload to check this order before paying again.',
   unlinked: 'We couldn’t match this order to a payment. Do not start another checkout.',
   expired: 'This payment window has expired. Your reservation needs review.',
@@ -46,10 +49,15 @@ export function OrderRecovery({
   storeName,
   cancelled,
   paid,
-}: RecoveryTarget & { paid: boolean }) {
+  cancellation,
+}: RecoveryTarget & {
+  paid: boolean;
+  cancellation?: Pick<CancellationTarget, 'buyerId' | 'snapshot'>;
+}) {
   const cart = useCartApi();
   const router = useRouter();
   const [screen, setScreen] = useState<Screen>({ kind: 'checking' });
+  const [cancelling, setCancelling] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const finish = useCallback(() => {
@@ -93,6 +101,19 @@ export function OrderRecovery({
       if (!signal.aborted) setScreen(recoveryError(error));
     }
   }
+  if (cancelling && cancellation)
+    return (
+      <CancelReservation
+        target={{ ...cancellation, id, referenceId, storeId }}
+        storeName={storeName ?? 'Store'}
+        onKeep={() => setCancelling(false)}
+      />
+    );
+  const cancelButton = cancellation && (
+    <ShadcnButton variant="ghost" onClick={() => setCancelling(true)}>
+      {screen.kind === 'release' ? 'Finish cancellation' : 'Cancel reservation'}
+    </ShadcnButton>
+  );
   if (screen.kind === 'done' || (screen.kind === 'unlinked' && (paid || cancelled))) return null;
   if (screen.kind === 'retired')
     return (
@@ -171,17 +192,21 @@ export function OrderRecovery({
     );
   if (screen.kind !== 'resume')
     return (
-      <p className="mb-6 rounded-lg bg-amber-50 p-4 text-sm text-amber-900" role="status">
-        {recoveryGuidance[screen.kind]} If you need help, contact support with {storeName} ·{' '}
-        {referenceId} before paying again.
-      </p>
+      <div className="mb-6 space-y-3">
+        <p className="rounded-lg bg-amber-50 p-4 text-sm text-amber-900" role="status">
+          {recoveryGuidance[screen.kind]} If you need help, contact support with {storeName} ·{' '}
+          {referenceId} before paying again.
+        </p>
+        {screen.kind !== 'busy' && screen.kind !== 'throttled' && cancelButton}
+      </div>
     );
   if (!reviewing)
     return (
-      <div className="mb-5">
+      <div className="mb-5 flex flex-wrap gap-3">
         <ShadcnButton variant="primary" onClick={() => setReviewing(true)}>
           Resume checkout
         </ShadcnButton>
+        {cancelButton}
       </div>
     );
   const { fullName, street, city, state, postalCode, country } = screen.shipping;

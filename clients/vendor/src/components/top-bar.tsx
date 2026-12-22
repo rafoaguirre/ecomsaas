@@ -1,8 +1,7 @@
 'use client';
 
-import { ShadcnButton } from '@ecomsaas/ui/shadcn';
+import { VendorSignOut } from './vendor-sign-out';
 import { VendorMobileMenu } from './sidebar';
-import { logout } from '@/app/(auth)/actions';
 
 export function TopBar({ email, businessName }: { email: string; businessName: string }) {
   return (
@@ -15,11 +14,7 @@ export function TopBar({ email, businessName }: { email: string; businessName: s
       </div>
       <div className="flex shrink-0 items-center gap-4">
         <span className="hidden max-w-60 truncate text-sm text-muted lg:block">{email}</span>
-        <form action={logout}>
-          <ShadcnButton type="submit" variant="ghost" size="sm">
-            Sign Out
-          </ShadcnButton>
-        </form>
+        <VendorSignOut />
       </div>
     </header>
   );

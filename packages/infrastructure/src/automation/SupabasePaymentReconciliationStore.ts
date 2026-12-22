@@ -39,6 +39,19 @@ export class SupabasePaymentReconciliationStore implements PaymentReconciliation
     return rows.map((row: PersistedOrderRow) => toOrderModel(row));
   }
 
+  async holdUnverifiedPayment(
+    expectedOrder: OrderModel
+  ): Promise<PaymentReconciliationSaveOutcome> {
+    const { data, error } = await this.supabase.rpc('hold_unverified_checkout_payment', {
+      p_order_id: expectedOrder.id,
+      p_expected_status: expectedOrder.status,
+      p_expected_payment_status: expectedOrder.payment.status,
+      p_provider_payment_id: expectedOrder.payment.providerPaymentId,
+    });
+    if (error || typeof data !== 'boolean') throw new Error('Could not persist payment review');
+    return data ? 'saved' : 'conflict';
+  }
+
   async savePaymentOutcome(
     order: OrderModel,
     expectedOrder: OrderModel,

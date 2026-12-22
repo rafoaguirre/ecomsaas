@@ -12,6 +12,14 @@ One Portainer stack runs both web applications, the existing API, worker, Redis,
 - The [internal controller](../backends/api/src/portfolio/portfolio.controller.ts) requires a dedicated key. Redis counts dynamic requests per visitor in 60-second windows using keyed address hashes. Searches and simulations also count against the browsing budget. Missing configuration or an unavailable limiter blocks guest traffic. Apply edge protection to assets and dynamic traffic and measure load before sharing.
 - Only a challenge token goes to [demo completion](../clients/storefront/src/app/demo/complete/route.ts). The server validates it against the fixed [Turnstile verification endpoint](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/), expected hostname and `portfolio_checkout` action. A successful response clears the unchanged guest cart. This flow never reserves inventory, creates an order, processes a payment or queues a notification.
 
+## Milestone verification
+
+M1.5 passed on the shared storefront. Signed-out visitors could browse three shops and 18 products. A two-store checkout passed the managed challenge and produced a simulated receipt. The check created no orders, stock changes or Stripe payments. Rate limits were exercised. This check does not establish sustained traffic capacity.
+
+Both private applications denied anonymous access. Buyer and vendor signup and password recovery returned to their respective private applications. The guest origin was removed from the Auth redirect allowlist. Payment testing stayed private. Migration and recovery were rehearsed in isolation.
+
+Repeat the checks below for future releases. First-contact inbox placement, transactional order mail and [vendor setup through a first listing](PORTFOLIO_DEMO.md#check-vendor-onboarding) remain separate checks.
+
 ## Prepare a private rehearsal
 
 1. Keep the existing private profile until a rollout is approved. Back up the database and Redis, preserve the current template, release receipt and image digests, and follow the [queue upgrade procedure](PORTAINER_DEPLOYMENT.md#queue-upgrade-and-rollback) before upgrading BullMQ. Rehearse the migration on a disposable copy first. Verify existing authenticated buyer and vendor reads. Apply the reviewed migration to the intended test project during the approved upgrade. Use the [insert-only sample catalog](PORTFOLIO_DEMO.md) only if missing. Verify three shops and 18 products.
@@ -48,4 +56,4 @@ node --test scripts/ops/tests/portfolio*.test.mjs test/db/demo-catalog.test.mjs
 python3 -B -m unittest discover -s scripts/ops/tests -p 'test_*.py'
 ```
 
-These checks leave live DNS, Access, Turnstile, Portainer and database verification to the staged rollout.
+For each release, verify DNS, Access, Turnstile, Portainer and the target database separately during staging.
