@@ -3,6 +3,9 @@
  * Used in React Server Components — do NOT import in client components.
  */
 import 'server-only';
+import { cache } from 'react';
+import { publicVisitor, requirePrivate } from './portfolio/audience';
+import { internal } from './portfolio/gateway';
 import { serverApiOrigin } from '@ecomsaas/api-client';
 
 const API_URL = serverApiOrigin();
@@ -10,6 +13,9 @@ const API_URL = serverApiOrigin();
 // ── Response types ──────────────────────────────────────────────
 
 import type {
+  CatalogProduct,
+  CatalogStore,
+  PortfolioCatalog,
   StoreListResponse,
   PublicStoreResponse,
   ProductResponse,
@@ -17,16 +23,28 @@ import type {
   ProductSearchResponse,
 } from '@ecomsaas/contracts';
 export type {
-  StoreSummary as StoreListItem,
   StoreListResponse,
   PublicStoreResponse,
   ProductResponse,
   ProductListResponse,
   ProductSearchResponse,
 } from '@ecomsaas/contracts';
+export type StoreListItem = Pick<
+  CatalogStore,
+  'name' | 'id' | 'description' | 'slug' | 'coverImage' | 'storeType'
+>;
+type Listing = Pick<StoreListResponse, 'totalCount' | 'hasMore'> & { stores: StoreListItem[] };
+
+const catalog = cache(async (): Promise<PortfolioCatalog> => {
+  const response = await internal('catalog');
+  if (!response.ok) throw new Error('Portfolio catalog unavailable');
+  return response.json();
+});
+
 // ── Fetcher ─────────────────────────────────────────────────────
 
 async function fetchApi<T>(path: string, opts?: RequestInit): Promise<T> {
+  await requirePrivate();
   const res = await fetch(`${API_URL}${path}`, {
     ...opts,
     headers: { 'Content-Type': 'application/json', ...opts?.headers },
@@ -51,7 +69,26 @@ export interface StoreQueryParams {
   limit?: number;
 }
 
-export function fetchStores(params: StoreQueryParams = {}): Promise<StoreListResponse> {
+export async function fetchStores(params: StoreQueryParams = {}): Promise<Listing> {
+  if (await publicVisitor()) {
+    const q = params.q?.trim().toLowerCase() ?? '';
+    const offset = params.offset ?? 0;
+    const limit = params.limit ?? 20;
+    const matches = (await catalog()).stores.filter(
+      (store) =>
+        (!params.storeType || store.storeType === params.storeType) &&
+        store.name.toLowerCase().includes(q)
+    );
+    const field = params.sortBy ?? 'name';
+    matches.sort(
+      (a, b) => a[field].localeCompare(b[field]) * (params.sortDirection === 'desc' ? -1 : 1)
+    );
+    return {
+      stores: matches.slice(offset, offset + limit),
+      totalCount: matches.length,
+      hasMore: offset + limit < matches.length,
+    };
+  }
   const qs = new URLSearchParams();
   if (params.q) qs.set('q', params.q);
   if (params.storeType) qs.set('storeType', params.storeType);
@@ -64,16 +101,29 @@ export function fetchStores(params: StoreQueryParams = {}): Promise<StoreListRes
   return fetchApi<StoreListResponse>(`/api/v1/stores${query ? `?${query}` : ''}`);
 }
 
-export function fetchStoreBySlug(slug: string): Promise<PublicStoreResponse> {
+export async function fetchStoreBySlug(slug: string): Promise<CatalogStore> {
+  if (await publicVisitor()) {
+    const store = (await catalog()).stores.find((item) => item.slug === slug);
+    if (!store) throw new Error('Store unavailable');
+    return store;
+  }
   return fetchApi<PublicStoreResponse>(`/api/v1/stores/slug/${encodeURIComponent(slug)}`);
 }
 
 // ── Product queries ─────────────────────────────────────────────
 
-export function fetchStoreProducts(
+export async function fetchStoreProducts(
   storeId: string,
   params: { offset?: number; limit?: number } = {}
-): Promise<ProductListResponse> {
+): Promise<{ products: CatalogProduct[]; totalCount: number }> {
+  if (await publicVisitor()) {
+    const products = (await catalog()).products.filter((item) => item.storeId === storeId);
+    const offset = params.offset ?? 0;
+    return {
+      products: products.slice(offset, offset + (params.limit ?? products.length)),
+      totalCount: products.length,
+    };
+  }
   const qs = new URLSearchParams();
   if (params.offset != null) qs.set('offset', String(params.offset));
   if (params.limit != null) qs.set('limit', String(params.limit));
@@ -84,7 +134,14 @@ export function fetchStoreProducts(
   );
 }
 
-export function fetchProduct(id: string): Promise<ProductResponse> {
+export async function fetchProduct(id: string, slug: string): Promise<CatalogProduct> {
+  if (await publicVisitor()) {
+    const product = (await catalog()).products.find(
+      (item) => item.id === id && item.storeId === slug
+    );
+    if (!product) throw new Error('Product unavailable');
+    return product;
+  }
   return fetchApi<ProductResponse>(`/api/v1/products/${encodeURIComponent(id)}`);
 }
 

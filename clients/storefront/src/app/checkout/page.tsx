@@ -6,7 +6,8 @@ import { sharesCartLine, type CartItem } from '@/lib/cart-store';
 import { CartLine } from '@/components/cart-line';
 import Link from 'next/link';
 import { buttonVariants, ShadcnButton, ShadcnSeparator } from '@ecomsaas/ui/shadcn';
-import { CartBoundary, useCartApi, useCartStore } from '@/lib/cart-provider';
+import { DemoCheckout } from '@/components/demo-checkout';
+import { CartBoundary, useCartApi, useCartStore, useDemoSiteKey } from '@/lib/cart-provider';
 import { GuestItems } from '@/components/guest-items';
 import { PaymentCheck, OrderSummary as Confirmation } from '@/components/payment-check';
 import { formatPrice } from '@/lib/formatting';
@@ -29,6 +30,8 @@ export default function CheckoutPage() {
 }
 function Checkout() {
   const cart = useCartApi();
+  const demoKey = useDemoSiteKey();
+  const [demoReceipt, setDemoReceipt] = useState<{ amount: string; currency: string }[]>();
   const [shipping, setShipping] = useState(emptyShipping);
   const [draftLines, setDraftLines] = useState<CartItem[]>([]);
   const [issue, setIssue] = useState<PaymentIssue>();
@@ -76,6 +79,19 @@ function Checkout() {
     },
     [currentSessionIndex, checkoutSessions.length]
   );
+  if (demoKey && demoReceipt)
+    return (
+      <section className="mx-auto max-w-xl px-4 py-16">
+        <h1 className="font-display text-2xl font-bold">Demo checkout complete</h1>
+        <p className="mt-3 text-muted">
+          This was a simulation. No order was placed and no payment was taken.
+        </p>
+        <OrderSummary subtotals={demoReceipt} />
+        <Link href="/" className={buttonVariants({ className: 'mt-6' })}>
+          Continue shopping
+        </Link>
+      </section>
+    );
   if (cart.scope.kind === 'buyer' && cart.scope.restricted)
     return (
       <section className="mx-auto max-w-lg p-8 text-center">
@@ -112,7 +128,7 @@ function Checkout() {
   }
 
   const createOrders = async () => {
-    if (isCreatingOrder) return;
+    if (demoKey || isCreatingOrder) return;
     setProblem('');
     setIsCreatingOrder(true);
     try {
@@ -145,13 +161,19 @@ function Checkout() {
         <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
           <StepIndicator label="Review" active={step === 'review'} completed={step !== 'review'} />
           <StepDivider />
-          <StepIndicator
-            label="Shipping"
-            active={step === 'shipping' || step === 'address'}
-            completed={step === 'payment'}
-          />
-          <StepDivider />
-          <StepIndicator label="Payment" active={step === 'payment'} completed={false} />
+          {demoKey ? (
+            <StepIndicator label="Simulate purchase" active={false} completed={false} />
+          ) : (
+            <>
+              <StepIndicator
+                label="Shipping"
+                active={step === 'shipping' || step === 'address'}
+                completed={step === 'payment'}
+              />
+              <StepDivider />
+              <StepIndicator label="Payment" active={step === 'payment'} completed={false} />
+            </>
+          )}
         </div>
       </div>
 
@@ -191,7 +213,9 @@ function Checkout() {
 
           <OrderSummary subtotals={subtotals} />
 
-          {!signedIn ? (
+          {demoKey ? (
+            <DemoCheckout siteKey={demoKey} onComplete={() => setDemoReceipt(subtotals)} />
+          ) : !signedIn ? (
             <Link
               className="mt-6 block rounded-lg bg-brand-600 p-3 text-center font-semibold text-white"
               href="/login?next=/checkout"

@@ -318,3 +318,82 @@ test('optional tunnel has no host port, backend network or other credentials', (
   assert.ok(!cloudflared.command.join(' ').includes('fixture-token'));
   render('CLOUDFLARE_TUNNEL_TOKEN', {}, merged);
 });
+
+function tunnelProfile(profile) {
+  const result = spawnSync(
+    'python3',
+    [
+      '-B',
+      '-c',
+      `
+import sys
+sys.path.insert(0,'scripts/ops')
+import release_portainer as r
+print(r.${profile}(r.with_tunnel((r.REPO/r.COMPOSE).read_text(),(r.REPO/r.TUNNEL).read_text())))
+`,
+    ],
+    { encoding: 'utf8' }
+  );
+  assert.equal(result.status, 0);
+  return result.stdout;
+}
+
+test('the optional private template passes only the matching alias to each web server', () => {
+  const template = tunnelProfile('with_private_aliases');
+  const token = { CLOUDFLARE_TUNNEL_TOKEN: 'connector-fixture' };
+  const aliases = {
+    STOREFRONT_PRIVATE_ORIGIN: 'https://private.example.test:4101',
+    VENDOR_PRIVATE_ORIGIN: 'https://private.example.test:4102',
+  };
+  assert.deepEqual(render(undefined, aliases), render());
+  const expected = render(undefined, token, template);
+  assert.equal(expected.storefront.environment.WEB_PRIVATE_ORIGIN, '');
+  assert.equal(expected.vendor.environment.WEB_PRIVATE_ORIGIN, '');
+  expected.storefront.environment.WEB_PRIVATE_ORIGIN = aliases.STOREFRONT_PRIVATE_ORIGIN;
+  expected.vendor.environment.WEB_PRIVATE_ORIGIN = aliases.VENDOR_PRIVATE_ORIGIN;
+  assert.deepEqual(render(undefined, { ...token, ...aliases }, template), expected);
+});
+
+test('the portfolio profile keeps the same services and scopes the new runtime secrets', () => {
+  const template = tunnelProfile('with_portfolio');
+  const portfolio = {
+    PUBLIC_STOREFRONT_ORIGIN: 'https://demo.example.test',
+    CLOUDFLARE_TUNNEL_TOKEN: 'connector-fixture',
+    PORTFOLIO_INTERNAL_KEY: digest('scoped'),
+    CF_ACCESS_TEAM_URL: 'https://fixture.cloudflareaccess.com',
+    STOREFRONT_ACCESS_AUD: digest('buyer'),
+    VENDOR_ACCESS_AUD: digest('seller'),
+    TURNSTILE_SITE_KEY: 'public-fixture',
+    TURNSTILE_SECRET_KEY: 'verification-fixture',
+  };
+  const apps = render(undefined, portfolio, template);
+  assert.deepEqual(Object.keys(apps).sort(), [
+    'api',
+    'cloudflared',
+    'redis',
+    'storefront',
+    'stripe',
+    'vendor',
+    'worker',
+  ]);
+  for (const [service, app] of Object.entries(apps)) {
+    const vars = app.environment ?? {};
+    assert.equal(vars.WEB_PRIVATE_ORIGIN, undefined);
+    assert.equal(
+      vars.PORTFOLIO_INTERNAL_KEY,
+      ['storefront', 'api'].includes(service) ? portfolio.PORTFOLIO_INTERNAL_KEY : undefined
+    );
+    assert.equal(
+      vars.TURNSTILE_SECRET_KEY,
+      service === 'storefront' ? portfolio.TURNSTILE_SECRET_KEY : undefined
+    );
+    assert.equal(
+      vars.STOREFRONT_MODE,
+      ['api', 'storefront', 'vendor'].includes(service) ? 'portfolio' : undefined
+    );
+  }
+  assert.equal(apps.storefront.environment.WEB_ACCESS_AUD, portfolio.STOREFRONT_ACCESS_AUD);
+  assert.equal(apps.vendor.environment.WEB_ACCESS_AUD, portfolio.VENDOR_ACCESS_AUD);
+  assert.equal(apps.api.environment.PORTFOLIO_CHECKOUT_LIMIT, '5');
+  render('TURNSTILE_SECRET_KEY', portfolio, template);
+});

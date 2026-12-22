@@ -4,11 +4,13 @@
 >
 > **Last updated** December 22, 2026
 >
-> [M1](M1_RELEASE_PROOF.md) verified checkout and fulfillment on the test deployment. Backup, restore and rollback were rehearsed in isolation. [Current work](IMPLEMENTATION_PLAN.md#active-delivery-milestones) covers portfolio deployment checks, checkout recovery and operational visibility. Live GCP validation and transactional email delivery remain separate tasks.
+> [M1](M1_RELEASE_PROOF.md) verified checkout and fulfillment on the test deployment. Backup, restore and rollback were rehearsed in isolation. [Current work](IMPLEMENTATION_PLAN.md#active-delivery-milestones) covers guest storefront staging, checkout recovery and operational visibility. Live GCP validation and transactional email delivery remain separate tasks.
 
 ## Overview
 
 EcomSaaS is a multi-tenant e-commerce platform that enables vendors to create and manage their own online stores with Stripe-backed checkout, clean architecture, and a pluggable payment gateway designed for future crypto integration.
+
+The [public portfolio](PUBLIC_PORTFOLIO.md) is an opt-in hostname on the same storefront. It uses the [restricted catalog](../supabase/migrations/20261222000001_portfolio_catalog.sql), shared cart, Redis rate limits and a simulated checkout. Both private hosts require Cloudflare Access in this profile. Publication and rollback use the existing stack.
 
 ## Core Features
 
@@ -310,7 +312,7 @@ backends/api/src/
 
 ### 6. Message Queue for Async Processing
 
-**Decision:** Use BullMQ (Redis-based) for job queue
+The API and worker use the [BullMQ 6 adapter](../packages/infrastructure/src/queue/BullMQQueue.ts) with Redis. The [application scheduler](../backends/worker/src/scheduler.ts) uses Croner. Keep producers and consumers on the same queue release and follow the [upgrade checks](PORTAINER_DEPLOYMENT.md#queue-upgrade-and-rollback) before rollout.
 
 **Use Cases:**
 

@@ -2,11 +2,13 @@
 
 > Quick reference for the architectural decisions shaping the current implementation and near-term roadmap.
 
-The [M1 test release](M1_RELEASE_PROOF.md) verified checkout, fulfillment and isolated recovery. The [active roadmap](IMPLEMENTATION_PLAN.md#active-delivery-milestones) tracks M1.5 portfolio verification, M2 checkout recovery, M3 operational visibility and M4 commerce polish and read-only assistance. It separates implementation from deployed verification.
+The [M1 test release](M1_RELEASE_PROOF.md) verified checkout, fulfillment and isolated recovery. The [active roadmap](IMPLEMENTATION_PLAN.md#active-delivery-milestones) tracks the verified private M1.5 demo, optional public storefront release, M2 checkout recovery, M3 operational visibility and M4 commerce polish and read-only assistance. It separates implementation from deployed verification.
 
 ## Core Technology Decisions
 
 ### Message Queue: **BullMQ**
+
+Use BullMQ 6 with the supported Bull Board 8 adapter. The [queue upgrade guide](PORTAINER_DEPLOYMENT.md#queue-upgrade-and-rollback) covers the Redis transition. This pairing uses a maintained cron parser and keeps dashboard statistics compatible with the queue backend API.
 
 - ✅ Priority-based queuing
 - ✅ Cloud-agnostic (works on GCP, AWS, any Redis)
@@ -239,6 +241,10 @@ packages/
     ├── storage/         # S3-compatible and in-memory adapters
     └── tracing/         # Console/no-op tracing; exporter integration planned
 ```
+
+## Public portfolio boundary
+
+Use the [existing storefront](PUBLIC_PORTFOLIO.md) on a separate public origin so catalog, cart and checkout review share one implementation. Keep both original origins under Access. The guest renderer uses a service-only projection of the tagged catalog. Anonymous users can simulate completion without accounts, shipping or payments. Sharing the stack adds public load to the existing API and Redis, so stage and monitor limits before sharing.
 
 ## Portainer Deployment Strategy
 

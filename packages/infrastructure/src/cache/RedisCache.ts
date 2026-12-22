@@ -74,6 +74,20 @@ export class RedisCache implements Cache {
     }
   }
 
+  /** Count an event in a fixed window. Install the expiry atomically, including after restart. */
+  async countInWindow(key: string, seconds: number): Promise<number> {
+    this.validateKey(key);
+    if (!Number.isSafeInteger(seconds) || seconds < 1) throw new CacheError('Invalid window');
+    const value = await this.client.eval(
+      'local n = redis.call("INCR", KEYS[1]) if n == 1 then redis.call("EXPIRE", KEYS[1], ARGV[1]) end return n',
+      1,
+      this.prefixedKey(key),
+      seconds
+    );
+    if (typeof value !== 'number') throw new CacheError('Invalid counter');
+    return value;
+  }
+
   async delete(key: string): Promise<void> {
     this.validateKey(key);
     await this.client.del(this.prefixedKey(key));

@@ -1,17 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { install } from './fixtures/install.mjs';
+import { catalog, sql } from './fixtures/demo-catalog.mjs';
 
-const sql = readFileSync(new URL('../../scripts/ops/demo-catalog.sql', import.meta.url), 'utf8');
 const owners = [randomUUID(), randomUUID(), randomUUID()];
-function catalog(users = owners, mode = 'preview') {
-  return sql
-    .replace('array[null, null, null]', "array['" + users.join("','") + "']")
-    .replace("'preview';", "'" + mode + "';");
-}
 
 test('portfolio import is atomic, additive and replay-safe', async () => {
   const db = new PGlite();
@@ -59,7 +54,7 @@ test('portfolio import is atomic, additive and replay-safe', async () => {
       db.exec(catalog([owners[0], owners[1], existing], 'apply-test-catalog')),
       /already in use/
     );
-    await db.exec(catalog());
+    await db.exec(catalog(owners));
     assert.deepEqual(await snapshot(), before);
     // A slug collision in the final shop must roll back both earlier inserts.
     await db.exec("update public.stores set slug='harbour-and-field',is_active=false");
@@ -93,10 +88,48 @@ test('portfolio import is atomic, additive and replay-safe', async () => {
     await db.exec(
       `update public.products set inventory='{"trackQuantity":true,"quantity":2}',price_amount=3100 where slug='tidal'`
     );
+    // Exercise the actual service projection, including private rows with a matching product slug.
+    const project = async () =>
+      (await db.query('select public.portfolio_catalog_v1() as demo')).rows[0].demo;
+    await db.exec('set role service_role');
+    const demo = await project();
+    assert.equal(demo.stores.length, 3);
+    assert.equal(demo.products.length, 18);
+    assert.equal(demo.products.find((p) => p.id === 'tidal').price.amount, '3100');
+    assert.doesNotMatch(
+      JSON.stringify(demo),
+      /Original|Sample Lane|postalCode|inventory|metadata|vendor|[0-9a-f]{8}-[0-9a-f]{4}-/i
+    );
+    await db.exec(
+      'reset role; grant select on public.stores,public.products,public.vendor_profiles to anon,authenticated; grant usage on schema auth to anon,authenticated'
+    );
+    for (const role of ['anon', 'authenticated']) {
+      await db.exec('set role ' + role);
+      await assert.rejects(project(), /permission denied/);
+      const visible = (
+        await db.query(
+          'select (select count(*)::int from public.stores) shops, (select count(*)::int from public.products) products'
+        )
+      ).rows[0];
+      assert.deepEqual(
+        visible,
+        role === 'anon' ? { shops: 0, products: 0 } : { shops: 4, products: 19 }
+      );
+      await db.exec('reset role');
+    }
+    await db.exec("update public.stores set is_active=false where slug='northline-living'");
+    assert.equal((await project()).products.length, 12);
+    await db.exec("update public.stores set is_active=true where slug='northline-living'");
+    await db.exec(
+      "update public.products set slug='unapproved' where slug='first-light' and metadata->>'catalog'='portfolio-v1'"
+    );
+    assert.equal((await project()).products.length, 17);
+    await db.exec("update public.products set slug='first-light' where slug='unapproved'");
     const edited = await snapshot();
     await db.exec(apply);
     assert.deepEqual(await snapshot(), edited);
     await db.exec("update public.products set metadata='{}' where slug='tidal'");
+    assert.equal((await project()).products.length, 17);
     await assert.rejects(db.exec(apply), /Incomplete or conflicting/);
     for (const path of paths) {
       assert.match(path, /^\/catalog\/[a-z-]+\.webp$/);

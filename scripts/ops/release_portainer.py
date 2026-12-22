@@ -15,6 +15,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from html.parser import HTMLParser
 from urllib.parse import urlencode, urlsplit
 
 REPO = Path(__file__).resolve().parents[2]
@@ -24,6 +25,7 @@ COMPOSE = 'docker-compose.portainer.yml'
 TAG = 'ECOMSAAS_IMAGE_TAG'
 TUNNEL = 'docker-compose.tunnel.yml'
 WEB_ORIGINS = ('STOREFRONT_URL', 'VENDOR_URL')
+PRIVATE_ORIGINS = ('STOREFRONT_PRIVATE_ORIGIN', 'VENDOR_PRIVATE_ORIGIN')
 SERVICES = ('api', 'worker', 'storefront', 'vendor')
 DIGEST = r'sha256:[0-9a-f]{64}'
 RELEASE = r'[0-9a-f]{12}-[0-9a-f]{32}'
@@ -74,6 +76,41 @@ def with_tunnel(body, overlay):
             all(line.startswith('#') for line in prefix.splitlines()) and
             body.count('\nservices:\n') == 1, 'Unexpected tunnel overlay.')
     return body.replace(marker, marker + services.rstrip() + '\n\n', 1)
+
+
+def with_private_aliases(body):
+    """Opt in without changing the default template or existing release fingerprints."""
+    for site, alias in zip(WEB_ORIGINS, PRIVATE_ORIGINS, strict=True):
+        marker = "      WEB_SITE_URL: '${%s:?Set %s}'\n" % (site, site)
+        require(body.count(marker) == 1, 'Unexpected private template.')
+        body = body.replace(marker, marker + "      WEB_PRIVATE_ORIGIN: '${%s:-}'\n" % alias)
+    return body
+
+
+def with_portfolio(body):
+    """Keep the private template byte-for-byte stable. Only the opt-in profile gets new settings."""
+    origins = ['PUBLIC_STOREFRONT_ORIGIN', 'CF_ACCESS_TEAM_URL']
+    bindings = {
+        'storefront': origins + ['STOREFRONT_ACCESS_AUD', 'PORTFOLIO_INTERNAL_KEY',
+                                  'TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY'],
+        'vendor': origins + ['VENDOR_ACCESS_AUD'],
+        'api': ['PORTFOLIO_INTERNAL_KEY'],
+    }
+    for service, names in bindings.items():
+        start = body.index('\n  ' + service + ':\n')
+        offset = body.index('    environment:\n', start) + len('    environment:\n')
+        require(not re.search(r'^  [a-z]+:', body[start + 4:offset], re.M),
+                'Unexpected portfolio template.')
+        fields = ["      STOREFRONT_MODE: portfolio"]
+        for name in names:
+            target = 'WEB_ACCESS_AUD' if name.endswith('_ACCESS_AUD') else name
+            fields.append("      %s: '${%s:?Set %s}'" % (target, name, name))
+        if service == 'api':
+            for name, default in [('BROWSE', 120), ('SEARCH', 30), ('CHECKOUT', 5)]:
+                target = 'PORTFOLIO_' + name + '_LIMIT'
+                fields.append("      %s: '${%s:-%d}'" % (target, target, default))
+        body = body[:offset] + '\n'.join(fields) + '\n' + body[offset:]
+    return body
 
 
 def exact_main(sha):
@@ -169,12 +206,12 @@ def https_origin(value):
     return url
 
 
-def request(origin, path, key=None, payload=None, raw=False, access=False, challenge=False):
+def request(origin, path, key=None, payload=None, raw=False, access=False, challenge=False, denied=False):
     # No HTTP redirects. Only the Portainer client supplies an API key.
     ctx = ssl.create_default_context(cafile=os.environ.get('PORTAINER_CA_FILE') if key else None)
     conn = http.client.HTTPSConnection(origin.hostname, origin.port, context=ctx, timeout=12)
     headers = {'Cache-Control': 'no-cache'}
-    if challenge:
+    if challenge or denied:
         require(not access and key is None and payload is None, 'Expected an anonymous GET.')
         headers['Accept'] = 'text/html'
     if access:
@@ -190,6 +227,8 @@ def request(origin, path, key=None, payload=None, raw=False, access=False, chall
         conn.request('PUT' if payload is not None else 'GET', path,
                      None if payload is None else json.dumps(payload).encode(), headers)
         resp = conn.getresponse()
+        if denied:
+            return resp.status == 404
         if challenge:
             # Recognize only the standard Access login for this host. Never follow
             # the redirect or record its signed query string.
@@ -222,10 +261,15 @@ def valid_anon(value):
 
 def check_runtime(env):
     origins = [env[k] for k in (*WEB_ORIGINS, 'SUPABASE_URL')]
-    require(len(set(origins)) == 3, 'Client and Supabase origins must differ.')
+    aliases = [env[k] for k in PRIVATE_ORIGINS if env.get(k)]
+    require(not (aliases and env.get('PUBLIC_STOREFRONT_ORIGIN')),
+            'Private aliases and the public profile are mutually exclusive.')
+    origins.extend(aliases)
+    require(len(set(origins)) == len(origins), 'Client, Supabase and private origins must differ.')
     for value in origins:
         url = https_origin(value)
-        require(value == value.lower() and url.port != 443 and
+        canonical = 'https://' + url.hostname + (f':{url.port}' if url.port else '')
+        require(value == canonical and len(url.hostname) <= 253 and url.port != 443 and
                 re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}', url.hostname)
                 and url.hostname.split('.')[-1] not in ('localhost','local','internal','home','lan','arpa','localdomain'),
                 'Use lowercase HTTPS domain names without paths or default ports.')
@@ -295,6 +339,8 @@ class Portainer:
                 'Use 32 random bytes encoded as lowercase hex for Redis.')
         require(env.get('LOG_LEVEL', 'info') == 'info', 'Set worker LOG_LEVEL to info.')
         check_runtime(env)
+        require(('WEB_PRIVATE_ORIGIN:' in body) == any(env.get(key) for key in PRIVATE_ORIGINS),
+                'Use --private-aliases and at least one private origin together.')
         if env.get('STORAGE_ENDPOINT'):
             https_origin(env['STORAGE_ENDPOINT'])
         return body, env, st.get('UpdateDate')
@@ -368,13 +414,88 @@ class Portainer:
 
 def check_challenges(env, public_storefront):
     # Probe all private routes before sending any service credentials.
-    routes = {'VENDOR_URL': ('/', '/login', '/dashboard')}
-    if not public_storefront:
-        routes['STOREFRONT_URL'] = ('/', '/login', '/checkout')
+    routes = {'VENDOR_URL': ('/', '/login', '/dashboard'),
+              'STOREFRONT_URL': ('/', '/login', '/checkout')}
+    if public_storefront:
+        check_portfolio(env)
     for name, paths in routes.items():
         for path in paths:
             require(request(https_origin(env[name]), path, challenge=True) is True,
                     f'Expected an anonymous Cloudflare Access challenge on {name} {path}.')
+
+
+def check_portfolio(env):
+    origin = setting('PUBLIC_STOREFRONT_ORIGIN')
+    require(env.get('CLOUDFLARE_TUNNEL_TOKEN') and origin == env.get('PUBLIC_STOREFRONT_ORIGIN')
+            and origin not in {env[k] for k in (*WEB_ORIGINS, 'SUPABASE_URL')}
+            and re.fullmatch(r'https://(?:[a-z0-9-]+\.)+[a-z]{2,63}', origin)
+            and re.fullmatch(r'https://[a-z0-9-]+\.cloudflareaccess\.com', env.get('CF_ACCESS_TEAM_URL', '')),
+            'Check the dedicated public origin and Access team URL.')
+    for name in ('PORTFOLIO_INTERNAL_KEY', 'STOREFRONT_ACCESS_AUD', 'VENDOR_ACCESS_AUD'):
+        require(re.fullmatch('[0-9a-f]{64}', env.get(name, '')), 'Invalid portfolio configuration.')
+    require(env['STOREFRONT_ACCESS_AUD'] != env['VENDOR_ACCESS_AUD'],
+            'Use separate private Access applications.')
+    require(env['PORTFOLIO_INTERNAL_KEY'] not in (env['REDIS_PASSWORD'], env['VENDOR_ACCESS_AUD'],
+            env['STOREFRONT_ACCESS_AUD']), 'Use a dedicated internal key.')
+    require(re.fullmatch('0x[A-Za-z0-9_-]{22,23}', env.get('TURNSTILE_SITE_KEY', '')) and
+            re.fullmatch('0x[A-Za-z0-9_-]{30,126}', env.get('TURNSTILE_SECRET_KEY', '')),
+            'Check the Turnstile credentials.')
+    for name in ('BROWSE', 'SEARCH', 'CHECKOUT'):
+        require(re.fullmatch('[1-9][0-9]{0,3}', env.get('PORTFOLIO_' + name + '_LIMIT') or '1'),
+                'Expected positive portfolio limits.')
+
+
+# Independent release expectations. Only request these fixed paths, never a URL from HTML.
+DEMO_PRODUCTS = {
+    'atlantic-roasters': ('first-light', 'breakwater', 'fog-bank', 'tidal', 'south-shore', 'night-watch'),
+    'northline-living': ('oat-mug', 'fern-vase', 'clay-bowl', 'tide-mug', 'sand-vase', 'sage-bowl'),
+    'harbour-and-field': ('rust-cap', 'moss-tote', 'navy-cap', 'sand-tote', 'spruce-cap', 'red-tote'),
+}
+
+
+class DemoPage(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.demo = False
+        self.stores = None
+        self.links = []
+
+    def handle_starttag(self, tag, attrs):
+        fields = dict(attrs)
+        if fields.get('data-portfolio') == 'demo':
+            self.demo = True
+        if 'data-store-count' in fields:
+            self.stores = fields['data-store-count']
+        href = fields.get('href') or ''
+        if tag == 'a' and href.startswith('/stores/'):
+            self.links.append(href)
+
+
+def verify_demo(env):
+    origin = https_origin(env['PUBLIC_STOREFRONT_ORIGIN'])
+    private = (*WEB_ORIGINS, 'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY',
+               'STRIPE_PUBLISHABLE_KEY', 'STRIPE_SECRET_KEY', 'TURNSTILE_SECRET_KEY',
+               'CF_ACCESS_TEAM_URL', 'STOREFRONT_ACCESS_AUD', 'VENDOR_ACCESS_AUD',
+               'PORTFOLIO_INTERNAL_KEY', 'REDIS_PASSWORD', 'CLOUDFLARE_TUNNEL_TOKEN')
+
+    def matches(path, expected):
+        page = request(origin, path, raw=True)
+        if any(env[name].encode() in page for name in private):
+            return False
+        parsed = DemoPage()
+        parsed.feed(page.decode('utf-8'))
+        parsed.close()
+        return (parsed.demo and sorted(parsed.links) == sorted(expected) and
+                (path != '/' or parsed.stores == str(len(DEMO_PRODUCTS))))
+
+    if not matches('/', ['/stores/' + shop for shop in DEMO_PRODUCTS]):
+        return False
+    for shop, items in DEMO_PRODUCTS.items():
+        path = '/stores/' + shop
+        if not matches(path, [path + '/products/' + item for item in items]):
+            return False
+    return all(request(origin, path, denied=True) for path in
+               ('/login', '/register', '/auth/callback', '/orders', '/api/v1/orders/fixture'))
 
 
 def public_checks(env, public_storefront=False):
@@ -383,15 +504,15 @@ def public_checks(env, public_storefront=False):
         if env.get('CLOUDFLARE_TUNNEL_TOKEN'):
             check_challenges(env, public_storefront)
         access = bool(os.getenv('CF_ACCESS_CLIENT_ID'))
-        shop_access = access and not public_storefront
+        if public_storefront and (not env.get('CLOUDFLARE_TUNNEL_TOKEN') or not verify_demo(env)):
+            return False
         for var, marker in [('STOREFRONT_URL', b'Welcome back to EcomSaaS'),
                             ('VENDOR_URL', b'Vendor Login')]:
-            page = request(https_origin(env[var]), '/login', raw=True,
-                           access=shop_access if var == 'STOREFRONT_URL' else access)
+            page = request(https_origin(env[var]), '/login', raw=True, access=access)
             if marker not in page or b'name="email"' not in page:
                 return False
         # A failed catalog fetch still renders an HTTP 200 error page.
-        page = request(https_origin(env['STOREFRONT_URL']), '/', raw=True, access=shop_access)
+        page = request(https_origin(env['STOREFRONT_URL']), '/', raw=True, access=access)
         return re.search(rb'data-store-count="[0-9]+"', page) is not None
     except (Stop, OSError, http.client.HTTPException, ValueError):
         return False
@@ -406,17 +527,25 @@ def main():
     p.add_argument('tag', nargs='?', help='Previously published tag for rollback only')
     p.add_argument('--timeout', default=240, type=int, help='Verification window in seconds')
     p.add_argument('--tunnel', action='store_true', help='Include the Cloudflare Tunnel connector')
+    p.add_argument('--private-aliases', action='store_true',
+                   help='Enable exact alternate HTTPS origins on the private profile only.')
     p.add_argument('--public-storefront', action='store_true',
-                   help='Expect anonymous storefront access with --tunnel. Vendor stays private.')
+                   help='Add a public demo hostname with --tunnel. Both original sites stay private.')
     args = p.parse_args()
-    require(not args.public_storefront or (args.tunnel and args.action in ('check', 'deploy', 'rollback')),
-            'Use --public-storefront only with check, deploy or rollback and --tunnel.')
+    require(not (args.private_aliases and args.public_storefront),
+            'Private aliases cannot be used with the public storefront.')
+    require(not args.public_storefront or (args.tunnel and args.action in ('compose', 'publish', 'check', 'deploy', 'rollback')),
+            'Use --public-storefront with --tunnel and a release action.')
     require((args.action == 'rollback') == bool(args.tag), 'Supply a tag only for rollback.')
     require(args.timeout >= 10, 'Timeout too short.')
     sha = run(['git', 'rev-parse', '--verify', 'HEAD'], REPO)
     body = compose(sha)
     if args.tunnel:
         body = with_tunnel(body, run(['git', 'show', f'{sha}:{TUNNEL}'], REPO))
+    if args.private_aliases:
+        body = with_private_aliases(body)
+    if args.public_storefront:
+        body = with_portfolio(body)
     if args.action == 'compose':
         sys.stdout.write(body)
         return
@@ -468,6 +597,8 @@ def main():
         exact_main(sha)
         if args.tunnel:
             check_challenges(before[1], args.public_storefront)
+            if args.public_storefront:
+                require(verify_demo(before[1]), 'Public demo checks changed during publication.')
     require(before == target.snapshot(body, registry),
             'Stack changed during preparation. Update cancelled.')
     if any(before[1][k] != v for k, v in release_vars(release).items()):

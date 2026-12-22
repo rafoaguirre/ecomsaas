@@ -1,8 +1,10 @@
+import { requirePrivate } from '../portfolio/audience';
 import { runtimeValue } from '@ecomsaas/api-client';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 
 export async function createClient() {
+  await requirePrivate();
   const cookieStore = await cookies();
 
   return createServerClient(runtimeValue('SUPABASE_URL')!, runtimeValue('SUPABASE_ANON_KEY')!, {

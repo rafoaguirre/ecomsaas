@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import type { ProductResponse } from '@/lib/api';
+import type { CatalogProduct } from '@ecomsaas/contracts';
 import { ShadcnBadge } from '@ecomsaas/ui/shadcn';
 import { AVAILABILITY } from '@/lib/constants';
 import { formatPrice } from '@/lib/formatting';
@@ -10,7 +10,7 @@ export function ProductCard({
   product,
   storeSlug,
 }: {
-  product: ProductResponse;
+  product: CatalogProduct;
   storeSlug: string;
 }) {
   const availability = AVAILABILITY[product.availability] ?? {

@@ -1,3 +1,4 @@
+import { webAudience } from '@ecomsaas/api-client/access';
 import { serverApiOrigin } from '@ecomsaas/api-client';
 
 // Only the browser checkout endpoints cross the storefront origin. No cookies,
@@ -6,6 +7,8 @@ const lookup = /^\/api\/v1\/(orders\/[\w-]+|stores\/[\w-]+\/checkout\/[\w-]+)$/;
 const checkout = /^\/api\/v1\/stores\/[\w-]+\/checkout(\/[\w-]+\/(recover|resume))?$/;
 
 async function forward(request: Request) {
+  if ((await webAudience(request.headers, 'storefront')) !== 'private')
+    return new Response(null, { status: 403 });
   const { pathname, search } = new URL(request.url);
   const post = request.method === 'POST';
   if (search || !(post ? checkout : lookup).test(pathname))

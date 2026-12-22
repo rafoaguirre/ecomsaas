@@ -71,3 +71,7 @@ typecheck_output.txt
 **/*.key
 **/portainer-release*.json
 **/__pycache__/
+
+# Local Worker development files
+.wrangler/
+.dev.vars*

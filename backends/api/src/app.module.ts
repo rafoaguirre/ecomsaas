@@ -1,3 +1,4 @@
+import { PortfolioController } from './portfolio/portfolio.controller';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
@@ -19,6 +20,7 @@ import { UsersModule } from './users';
 import { VendorsModule } from './vendors';
 
 @Module({
+  controllers: [PortfolioController],
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,

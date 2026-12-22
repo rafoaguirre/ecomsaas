@@ -32,3 +32,6 @@ gha-creds-*.json
 **/*.key
 **/portainer-release*.json
 **/__pycache__/
+
+**/.dev.vars*
+**/.wrangler

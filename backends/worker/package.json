@@ -19,7 +19,7 @@
     "@ecomsaas/application": "workspace:^",
     "@ecomsaas/domain": "workspace:^",
     "@ecomsaas/infrastructure": "workspace:^",
-    "bullmq": "^5.73.5",
+    "bullmq": "6.9.0",
     "croner": "^9.1.0",
     "stripe": "^22.0.1"
   },
