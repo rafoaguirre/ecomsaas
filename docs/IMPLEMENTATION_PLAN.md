@@ -82,6 +82,7 @@ An untested scale deployment is described as a reference, without capacity claim
 - [x] Verify Access, app-specific redirects and signed-out denial for both private apps. Keep first-time email placement in a fresh mailbox and transactional order delivery as separate follow-ups.
 - [x] Confirm the three-shop catalog on the private deployment and a sandbox payment through the Compose listener. Keep identities, credentials and deployment details private.
 - [x] Isolate anonymous browsing, a per-tab cart and simulated checkout in the [preview Worker](../clients/portfolio/worker.mjs). Check the catalog, routing, limits and challenge responses with [offline regression tests](../scripts/ops/tests/portfolio.test.mjs).
+- [x] Update audited dependencies and align the private API, worker and queue dashboard. Rehearse pending and delayed jobs in both directions using disposable Redis. See the [upgrade checklist](PORTAINER_DEPLOYMENT.md#queue-upgrade-and-rollback) and [queue smoke test](../scripts/ops/fixtures/queue-smoke.mjs).
 - [ ] If approved, stage the preview on a dedicated hostname, verify the real Turnstile integration, check private app denial and rehearse preview rollback before sharing.
 
 ### M2 — Durable, resumable checkout

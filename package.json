@@ -46,11 +46,12 @@
     "ts-node": "^10.9.2",
     "turbo": "^2.11.13",
     "typescript": "^5.9.3",
-    "vite": "7.3.7"
+    "vite": "7.3.8"
   },
   "pnpm": {
     "overrides": {
-      "vite": "7.3.7",
+      "vite": "7.3.8",
+      "http-cache-semantics@>=4 <4.3.0": "4.3.0",
       "file-type": ">=21.3.2",
       "follow-redirects": "1.16.2",
       "postcss@<8.5.23": "^8.5.23",

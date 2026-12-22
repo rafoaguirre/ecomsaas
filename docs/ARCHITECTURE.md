@@ -312,7 +312,7 @@ backends/api/src/
 
 ### 6. Message Queue for Async Processing
 
-**Decision:** Use BullMQ (Redis-based) for job queue
+The API and worker use the [BullMQ 6 adapter](../packages/infrastructure/src/queue/BullMQQueue.ts) with Redis. The [application scheduler](../backends/worker/src/scheduler.ts) uses Croner. Keep producers and consumers on the same queue release and follow the [upgrade checks](PORTAINER_DEPLOYMENT.md#queue-upgrade-and-rollback) before rollout.
 
 **Use Cases:**
 

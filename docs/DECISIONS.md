@@ -8,6 +8,8 @@ The [M1 test release](M1_RELEASE_PROOF.md) verified checkout, fulfillment and is
 
 ### Message Queue: **BullMQ**
 
+Use BullMQ 6 with the supported Bull Board 8 adapter. The [queue upgrade guide](PORTAINER_DEPLOYMENT.md#queue-upgrade-and-rollback) covers the Redis transition. This pairing uses a maintained cron parser and keeps dashboard statistics compatible with the queue backend API.
+
 - ✅ Priority-based queuing
 - ✅ Cloud-agnostic (works on GCP, AWS, any Redis)
 - ✅ Easy to dockerize

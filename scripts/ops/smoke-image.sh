@@ -49,6 +49,7 @@ if [ "$service" = api ]; then
     --mount "type=bind,src=$fixtures/.env,dst=/app/backends/api/.env,readonly" \
     --mount "type=bind,src=$fixtures/.env.local,dst=/app/backends/api/.env.local,readonly" \
     -e SECRETS_PROVIDER=env -e REDIS_HOST="$redis" -e REDIS_PORT=6379 -e REDIS_PASSWORD=smoke-fixture \
+    -e BULL_BOARD_PASSWORD=smoke-fixture \
     -e SUPABASE_URL="http://$probe:54321" -e SUPABASE_ANON_KEY=smoke-fixture \
     -e SUPABASE_SERVICE_ROLE_KEY=smoke-fixture -e SUPABASE_JWT_MODE=hs256 -e SUPABASE_JWT_SECRET=smoke-fixture \
     -e STRIPE_SECRET_KEY=sk_test_smoke_fixture -e STRIPE_WEBHOOK_SECRET=smoke-fixture \
@@ -68,6 +69,7 @@ if [ "$service" = api ]; then
       })().catch(() => process.exit(1));
     ' >/dev/null 2>&1; then
       echo "API default command served HTTP, connected to Redis, and applied .env.local"
+      docker exec -i "$name" node --input-type=module < "$(dirname "${BASH_SOURCE[0]}")/fixtures/queue-smoke.mjs"
       exit 0
     fi
     if [ "$(docker inspect --format '{{.State.Running}}' "$name")" != true ]; then break; fi

@@ -103,6 +103,7 @@ Retain Supabase authentication, the modular API and worker, and the existing dep
 - Checkout requires a secure origin and browser support for Web Locks. Recovery uses the original shipping address. Shipping edits, buyer cancellation and deployed tests for interrupted payments remain open.
 - Vendor revenue shows all-time paid totals by currency backed by matching ledger entries. Cancelled and refunded orders, including partial refunds, are excluded. Trends and date filters remain open.
 - The AI vendor copilot, storefront publishing, realtime expansion, and application-level observability remain roadmap items. Tracing abstractions alone do not provide end-to-end operational visibility.
+- Before upgrading a Redis-backed stack, check for legacy repeatable jobs and follow the [queue upgrade and rollback steps](docs/PORTAINER_DEPLOYMENT.md#queue-upgrade-and-rollback).
 - The full Portainer test stack hosts both clients. GCP and backend-only deployments require separate client hosting. External services can incur charges. The scale profile has an idle cost floor and a single persistent worker.
 - The platform is suitable for portfolio review and architectural discussion, but it is not yet represented as production-audited software.
 
