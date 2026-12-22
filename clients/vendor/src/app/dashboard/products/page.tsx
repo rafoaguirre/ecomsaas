@@ -149,6 +149,7 @@ export default async function ProductsPage() {
                       </ListCell>
                       <ListCell label="Availability">
                         <ShadcnBadge
+                          className="whitespace-nowrap"
                           variant={
                             product.availability === 'AVAILABLE'
                               ? 'success'

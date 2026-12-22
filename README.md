@@ -2,11 +2,25 @@
 
 A multi-tenant TypeScript e-commerce platform enabling vendors to create and manage online stores with Supabase authentication, Stripe payments, and shared domain and application layers.
 
-[Watch the customer and vendor walkthrough](docs/media/commerce-demo.mp4) · [Run the private sample catalog](docs/PORTFOLIO_DEMO.md) · [Stage the public storefront demo](docs/PUBLIC_PORTFOLIO.md) · [Read the Stripe sandbox evidence](docs/M1_RELEASE_PROOF.md)
+[Watch the walkthrough](docs/media/commerce-demo.mp4) · [Vendor experience](#vendor-experience) · [Architecture](docs/ARCHITECTURE.md) · [Run the sample catalog](docs/PORTFOLIO_DEMO.md) · [Stage the public demo](docs/PUBLIC_PORTFOLIO.md) · [Stripe sandbox evidence](docs/M1_RELEASE_PROOF.md)
+
+## Customer experience
+
+A shopper can discover independent stores, search their products and return to a saved cart. The optional guest demo uses the same storefront and stops at a simulated receipt. It creates no orders or payments.
 
 [![Three sample shops in the EcomSaaS marketplace](docs/media/marketplace.jpg)](docs/PORTFOLIO_DEMO.md)
 
-The walkthrough uses synthetic data in the two Next.js clients. It follows a coffee purchase through address review, then shows a sample paid order through packing, shipment and delivery. The recording makes no charge.
+## Vendor experience
+
+**Manage a store.** After [setting up a shop](docs/PORTFOLIO_DEMO.md#check-vendor-onboarding), vendors publish products and manage prices, availability and stock. Here, Atlantic Roasters manages the six coffees that shoppers see in its storefront.
+
+![Atlantic Roasters inventory with product photos, prices, availability and stock levels](docs/media/inventory.jpg)
+
+**Fulfill an order.** The seller checks payment and quantities, packs the order and records a carrier and tracking number. This sample shipment is in transit. The seller can print a packing slip or mark it delivered.
+
+![Sample paid order in transit with line items, delivery fee, packing note, tracking and the next delivery action](docs/media/fulfillment.jpg)
+
+The vendor dashboard stays private. The screenshots and [walkthrough](docs/media/commerce-demo.mp4) use synthetic data and a simulated order API. In the [separate sandbox checkout](docs/M1_RELEASE_PROOF.md), the NestJS API verifies Stripe webhooks, records payment and updates inventory in PostgreSQL. The two Next.js clients read the same order as it moves through fulfillment.
 
 > **Portfolio Project**: This project demonstrates modern full-stack development practices, clean architecture, monorepo organization, and integration of production technologies including TypeScript, NestJS, Next.js, Supabase, and Stripe.
 

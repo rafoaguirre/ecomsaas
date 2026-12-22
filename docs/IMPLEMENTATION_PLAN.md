@@ -74,7 +74,7 @@ An untested scale deployment is described as a reference, without capacity claim
 **Private verification complete.** The sample catalog, Access and automatic sandbox delivery were checked on the test deployment. The [guest storefront](PUBLIC_PORTFOLIO.md) is an opt-in runtime profile.
 
 - [x] Provide an [opt-in test catalog](PORTFOLIO_DEMO.md) with original product illustrations, storefront covers and vendor inventory previews.
-- [x] Exercise the public browsing and private fulfillment screens with synthetic data and record the [walkthrough](media/commerce-demo.mp4).
+- [x] Exercise browsing and private fulfillment with synthetic data. Record the [walkthrough](media/commerce-demo.mp4) and show the [vendor inventory and shipping workflow](../README.md#vendor-experience).
 - [x] Check import isolation, replay and rollback, and exercise the integrated test listener and signing-secret rotation with an offline fixture.
 - [x] Supply runtime configuration to both web apps, use a same-origin checkout route and provide an optional [Cloudflare Tunnel profile](PORTAINER_DEPLOYMENT.md#optional-cloudflare-tunnel).
 - [x] Test anonymous Access denial, explicit public storefront verification, listener reconnects and delivery failure recovery with isolated fixtures.

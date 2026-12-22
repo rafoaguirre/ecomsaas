@@ -1,6 +1,6 @@
 # Customer and vendor demo
 
-[Watch the walkthrough (MP4)](media/commerce-demo.mp4) · [Marketplace](media/marketplace.jpg) · [Vendor inventory](media/inventory.jpg)
+[Watch the walkthrough (MP4)](media/commerce-demo.mp4) · [Marketplace](media/marketplace.jpg) · [Vendor inventory](media/inventory.jpg) · [Order fulfillment](media/fulfillment.jpg)
 
 The recording uses local production builds with synthetic sessions, a disposable catalog and a simulated order API. Checkout stops before submitting payment. The second half follows a sample paid order. See [M1 release evidence](M1_RELEASE_PROOF.md) for the separate Stripe test and replay checks.
 
