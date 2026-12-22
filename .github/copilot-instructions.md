@@ -15,13 +15,14 @@ Use `docs/AGENT_GUIDE.md` as the primary instruction source for this repository.
 
 ## Current Delivery Context
 
+- Keep the [isolated preview](../docs/PUBLIC_PORTFOLIO.md) on a dedicated Worker. Build only from synthetic fixtures. Never connect it to application data, auth, payments, email or private routes. Run `node --test scripts/ops/tests/portfolio.test.mjs` for preview changes. The private M1.5 catalog and sandbox delivery checks passed. Preview publication is separate.
 - Keep the [portfolio demo](../docs/PORTFOLIO_DEMO.md) opt-in. The catalog is operator-run and insert-only. The test listener provisions signing automatically. Keep the tunnel optional and runtime credentials out of builds.
 - Keep [storefront image origins](../docs/PORTAINER_DEPLOYMENT.md#storefront-image-origins) runtime-configurable. Only bundled catalog artwork goes through the server optimizer. Keep development Redis authenticated and published Compose ports on loopback.
 - Follow the December 2026 milestones in [the implementation plan](../docs/IMPLEMENTATION_PLAN.md). Prioritize release proof, durable resumable checkout, operational visibility and measured performance, then a polished commerce demo and bounded read-only copilot.
 - Keep Supabase authentication, the modular API and worker, and the existing deployment profiles. Scope architecture improvements to an active feature or a demonstrated operational need.
 - The [Portainer test release](../docs/PORTAINER_DEPLOYMENT.md) is operator-initiated. Keep builds free of server credentials and the deployment endpoint outside CI. Use the private API origin only for server requests. Keep browser origins public and Redis isolated from web clients. Preserve the separate three-service backend stack.
 - Use the [shared commerce role policy](../packages/domain/src/commerce-roles.ts) and the same [payment approval checks](../clients/storefront/src/lib/payment-approval.ts) for new and resumed checkout. Keep receipt checks read-only on the server and retain unresolved attempts.
-- The [M1 rehearsal](../docs/M1_RELEASE_PROOF.md) verified a deployed browser journey and isolated database and image recovery. Email delivery is deferred. M2 [order recovery](../packages/application/src/use-cases/orders/RecoverCheckout.ts) reuses attached intents only. Require a fresh approval for each Pay action and preserve carts without a matching receipt. Cloud and capacity verification remain separate.
+- The [M1 rehearsal](../docs/M1_RELEASE_PROOF.md) verified a deployed browser journey and isolated database and image recovery. Order email delivery is deferred. M2 [order recovery](../packages/application/src/use-cases/orders/RecoverCheckout.ts) reuses attached intents only. Require a fresh approval for each Pay action and preserve carts without a matching receipt. Cloud and capacity verification remain separate.
 - Treat phase numbers as backlog organization. The historical week schedule and June alignment audit do not define current delivery dates or open findings.
 
 ## Copilot-Specific Expectations

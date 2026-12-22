@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en-CA">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      name="description"
+      content="Try EcomSaaS with three sample shops and a simulated multi-store checkout."
+    />
+    <title>Marketplace · EcomSaaS</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Main">
+        <a class="brand" href="#shops"><span aria-hidden="true">E</span>EcomSaaS</a>
+        <a class="home" href="#shops">Marketplace</a>
+        <a class="cart" href="#cart">
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            stroke-width="1.8"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path d="M5 7h14l1 14H4L5 7Zm4 1V6a3 3 0 1 1 6 0v2" />
+          </svg>
+          Cart <span id="count">0</span>
+        </a>
+      </nav>
+    </header>
+    <aside>
+      <strong>Portfolio demo</strong> &nbsp;·&nbsp; Simulated checkout. No payments or deliveries.
+    </aside>
+    <main tabindex="-1">Loading sample shops…</main>
+    <p id="notice" role="status"></p>
+    <noscript>Enable JavaScript to browse the interactive demo.</noscript>
+  </body>
+</html>

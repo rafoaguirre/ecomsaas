@@ -4,11 +4,13 @@
 >
 > **Last updated** December 22, 2026
 >
-> [M1](M1_RELEASE_PROOF.md) verified checkout and fulfillment on the test deployment. Backup, restore and rollback were rehearsed in isolation. [Current work](IMPLEMENTATION_PLAN.md#active-delivery-milestones) covers portfolio deployment checks, checkout recovery and operational visibility. Live GCP validation and transactional email delivery remain separate tasks.
+> [M1](M1_RELEASE_PROOF.md) verified checkout and fulfillment on the test deployment. Backup, restore and rollback were rehearsed in isolation. [Current work](IMPLEMENTATION_PLAN.md#active-delivery-milestones) covers independent preview staging, checkout recovery and operational visibility. Live GCP validation and transactional email delivery remain separate tasks.
 
 ## Overview
 
 EcomSaaS is a multi-tenant e-commerce platform that enables vendors to create and manage their own online stores with Stripe-backed checkout, clean architecture, and a pluggable payment gateway designed for future crypto integration.
+
+The [public portfolio](PUBLIC_PORTFOLIO.md) runs separately from these applications. Its [offline builder](../scripts/ops/build-portfolio.mjs) uses a fresh database with synthetic owners and only the sample SQL. The [Worker](../clients/portfolio/worker.mjs) serves a static catalog and verifies a challenge for simulated checkout. It has no database, vendor, messaging, order or payment integration.
 
 ## Core Features
 

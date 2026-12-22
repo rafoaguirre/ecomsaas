@@ -1,17 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { install } from './fixtures/install.mjs';
+import { catalog, sql } from './fixtures/demo-catalog.mjs';
 
-const sql = readFileSync(new URL('../../scripts/ops/demo-catalog.sql', import.meta.url), 'utf8');
 const owners = [randomUUID(), randomUUID(), randomUUID()];
-function catalog(users = owners, mode = 'preview') {
-  return sql
-    .replace('array[null, null, null]', "array['" + users.join("','") + "']")
-    .replace("'preview';", "'" + mode + "';");
-}
 
 test('portfolio import is atomic, additive and replay-safe', async () => {
   const db = new PGlite();
@@ -59,7 +54,7 @@ test('portfolio import is atomic, additive and replay-safe', async () => {
       db.exec(catalog([owners[0], owners[1], existing], 'apply-test-catalog')),
       /already in use/
     );
-    await db.exec(catalog());
+    await db.exec(catalog(owners));
     assert.deepEqual(await snapshot(), before);
     // A slug collision in the final shop must roll back both earlier inserts.
     await db.exec("update public.stores set slug='harbour-and-field',is_active=false");

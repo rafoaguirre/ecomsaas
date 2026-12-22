@@ -4,6 +4,19 @@
 
 The recording uses local production builds with synthetic sessions, a disposable catalog and a simulated order API. Checkout stops before submitting payment. The second half follows a sample paid order. See [M1 release evidence](M1_RELEASE_PROOF.md) for the separate Stripe test and replay checks.
 
+For anonymous visitors, use the [isolated public preview](PUBLIC_PORTFOLIO.md). It builds the same sample shops locally. Skip the account creation, import and Stripe steps below for that preview.
+
+## Check vendor onboarding
+
+Use a disposable private project for this journey, with a separate test vendor from the three catalog owners. Use synthetic business details. The full storefront can display a store's address.
+
+1. Register a vendor, check the masked email prompt and follow the confirmation in the same browser. Confirm that a new vendor lands on store setup.
+2. Check slug generation, address validation and the public-address notice. Try a slug reserved by a different fixture vendor. Correct the conflict and ensure the second step retains the entered address.
+3. Submit once, verify the store and empty dashboard, then sign out and sign in again. Confirm the same store loads. Test interruption and retry in isolation and check for duplicate stores.
+4. Create a sample listing, confirm it is visible only in the intended environment and check its inventory. Verify that a second vendor cannot edit it.
+
+A local browser check with simulated Auth and API responses covered registration, confirmation, the duplicate slug correction, dashboard arrival and sign-out. A returning vendor could reopen the setup form and there was no sign-out button on that form. Track both cases in the [delivery plan](IMPLEMENTATION_PLAN.md#active-delivery-milestones). Live onboarding through the first listing remains a separate check.
+
 ## Import three shops and 18 products
 
 The [SQL script](../scripts/ops/demo-catalog.sql) adds six CAD listings per shop. The illustrations ship inside the storefront, so there is no third-party download or storage upload. The script changes no schema, permissions, authentication records, existing inventory or orders. It runs only when an operator invokes it. Never add it to migrations or startup.

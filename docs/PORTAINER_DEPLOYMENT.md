@@ -53,7 +53,7 @@ Tunnel automation requires a dedicated [service token](https://developers.cloudf
 
 With `--tunnel`, `check`, `deploy` and `rollback` expect both apps to be private. Before an update and again during verification, the operator requests each root and login page, the vendor dashboard and storefront checkout without credentials. Protected routes must return the [standard Access login redirect](https://developers.cloudflare.com/pages/configuration/debugging-pages/) for that hostname. An application redirect, anonymous success, generic error or custom denial page fails verification. The operator never follows redirects. It then uses the token only on approved private origins to verify the login forms and storefront catalog. These probes sample routes. Review Access policies for the entire hostnames, including API paths.
 
-If you deliberately open the storefront to anonymous visitors, append `--public-storefront` to those three commands alongside `--tunnel`. The flag changes verification only. Manage the actual policy in Cloudflare, scope the service token to the vendor application and keep the vendor private. The operator checks the storefront anonymously and sends it no Access credentials.
+Keep both applications private for the portfolio. Use the [standalone Worker](PUBLIC_PORTFOLIO.md) for anonymous browsing and simulated checkout. The optional `--public-storefront` flag with `--tunnel` only changes the release probes for a separately configured anonymous storefront. It neither restricts the catalog nor disables commerce. Leave it off for the private test stack.
 
 ## Upgrade an existing test deployment
 
