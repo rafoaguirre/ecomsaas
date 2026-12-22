@@ -100,6 +100,13 @@ export default async function OrderHistoryPage() {
                       <p className="font-semibold text-foreground">
                         {formatMoney(order.total_amount, order.total_currency)}
                       </p>
+                      {order.status === 'PLACED' &&
+                        order.payment_method === 'STRIPE' &&
+                        order.payment_status === 'PENDING' && (
+                          <span className="text-sm font-medium text-brand-700 underline">
+                            Review payment
+                          </span>
+                        )}
                       <svg
                         className="ml-auto mt-1 h-4 w-4 text-muted"
                         fill="none"

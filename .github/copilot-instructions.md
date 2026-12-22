@@ -19,7 +19,7 @@ Use `docs/AGENT_GUIDE.md` as the primary instruction source for this repository.
 - Keep Supabase authentication, the modular API and worker, and the existing deployment profiles. Scope architecture improvements to an active feature or a demonstrated operational need.
 - The [five-service Portainer release](../docs/PORTAINER_DEPLOYMENT.md) is operator-initiated. Keep builds free of server credentials and the deployment endpoint outside CI. Use the private API origin only for server requests. Keep browser origins public and Redis isolated from web clients. Preserve the separate three-service backend stack.
 - Use the [shared commerce role policy](../packages/domain/src/commerce-roles.ts) and the same [payment approval checks](../clients/storefront/src/lib/payment-approval.ts) for new and resumed checkout. Keep receipt checks read-only on the server and retain unresolved attempts.
-- The [M1 rehearsal](../docs/M1_RELEASE_PROOF.md) verified a deployed browser journey and isolated database and image recovery. Email delivery is deferred. M2 checkout recovery is next. Cloud and capacity verification remain separate.
+- The [M1 rehearsal](../docs/M1_RELEASE_PROOF.md) verified a deployed browser journey and isolated database and image recovery. Email delivery is deferred. M2 [order recovery](../packages/application/src/use-cases/orders/RecoverCheckout.ts) reuses attached intents only. Require a fresh approval for each Pay action and preserve carts without a matching receipt. Cloud and capacity verification remain separate.
 - Treat phase numbers as backlog organization. The historical week schedule and June alignment audit do not define current delivery dates or open findings.
 
 ## Copilot-Specific Expectations

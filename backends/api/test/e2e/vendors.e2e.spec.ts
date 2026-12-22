@@ -55,6 +55,10 @@ describe('Vendors (e2e)', () => {
     ['/api/v1/vendors', 'Customer'],
     ['/api/v1/vendors', 'Buyer'],
     ['/api/v1/stores/00000000-0000-4000-a000-000000000002/checkout', 'Vendor'],
+    [
+      '/api/v1/stores/00000000-0000-4000-a000-000000000002/checkout/00000000-0000-4000-a000-000000000003/recover',
+      'Vendor',
+    ],
   ])('denies %s to %s before validation or persistence', async (path, role) => {
     testApp.supabaseClient.from.mockClear();
     await request(testApp.app.getHttpServer())

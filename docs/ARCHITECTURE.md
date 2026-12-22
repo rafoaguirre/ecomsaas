@@ -282,7 +282,7 @@ backends/api/src/
 - Multi-store carts create one order and PaymentIntent per store, paid sequentially
 - Payment rows and webhook events are persisted for replay-safe processing
 - Payment reconciliation and stale cleanup use transactional recovery operations
-- The browser saves attempt IDs and serializes checkout across tabs with Web Locks on a secure origin. A buyer-scoped lookup recovers the order ID after a lost response. The server persists each order and fingerprint and uses a stable key for provider creation. Automatic recovery after storage loss remains open.
+- The browser saves attempt IDs and serializes checkout across tabs with Web Locks on a secure origin. A buyer-scoped lookup recovers the order ID after a lost response. The server persists each order and fingerprint and uses a stable key for provider creation. Without a local attempt, My Orders can reopen the attached intent after buyer review. A database guard serializes identical open purchases across devices. Each explicit submission rechecks the live payment and claims a short approval under the order row lock.
 - Platform-level split payouts and Stripe Connect onboarding remain deferred
 
 **Deferred Extension:**
@@ -423,6 +423,7 @@ is implemented.
 /api/v1/orders                       # Customer order reads
 /api/v1/stores/:storeId/orders        # Store order placement/management
 /api/v1/stores/:storeId/checkout      # Per-store checkout
+/api/v1/stores/:storeId/checkout/:orderId/recover  # Reopen or approve an attached payment
 /api/v1/webhooks/stripe               # Stripe webhook
 /internal/jobs/*                     # Authenticated scheduled automation
 ```
@@ -481,7 +482,7 @@ already delivered work. BullMQ defers busy jobs until the lease expires without
 consuming ordinary failure attempts. Scheduler retries extend beyond the
 low-stock notification lease. External mail delivery remains at-least-once.
 
-Apply all pending migrations through `20261213000001` before the updated backend images.
+Apply all pending migrations through `20261220000001` before the updated backend images.
 The hosted API and production workers using Supabase check the database contract at
 startup. A mismatched Stripe capture leaves the order in `REVIEW_REQUIRED` payment
 status and blocks fulfillment. Cleanup restores each product's recorded deduction

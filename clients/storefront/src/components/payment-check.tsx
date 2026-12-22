@@ -68,6 +68,7 @@ const messages = {
   cancelled: 'Payment was cancelled. Check My Orders before retrying.',
 };
 const guidance: Record<PaymentIssue, string> = {
+  busy: 'Another payment may be in progress. Check the order status now or reopen it in two minutes.',
   stale:
     'Your cart or payment may have changed. We closed this form without submitting a payment. Check the order status before continuing.',
   uncertain:

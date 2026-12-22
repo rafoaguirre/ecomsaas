@@ -70,6 +70,46 @@ describe('Paid order reads', () => {
       .get('/api/v1/orders/' + orderId)
       .set('Authorization', authHeader(id, { role: 'Customer' }));
   }
+  const recoveryPath = '/api/v1/stores/' + row.store_id + '/checkout/' + orderId + '/recover';
+  const recovery = {
+    mode: 'resume',
+    amount: '1250',
+    currency: 'CAD',
+    fingerprint: 'a'.repeat(64),
+    paymentIntentId: 'pi_fixture',
+  };
+
+  it('requires authentication and rejects injected recovery fields', async () => {
+    await request(test.app.getHttpServer()).post(recoveryPath).send(recovery).expect(401);
+    await request(test.app.getHttpServer())
+      .post(recoveryPath)
+      .set('Authorization', authHeader(buyerId, { role: 'Customer' }))
+      .send({ ...recovery, userId: buyerId })
+      .expect(400);
+    expect(test.supabaseClient.from).not.toHaveBeenCalled();
+  });
+
+  it('hides another buyer’s reservation and never reopens a paid checkout', async () => {
+    const recover = (id: string) => {
+      test.supabaseClient.__queryBuilder.maybeSingle.mockResolvedValueOnce({
+        data: {
+          ...row,
+          metadata: { paymentSetup: 'started', fingerprint: recovery.fingerprint },
+          payment: { ...row.payment, providerPaymentId: recovery.paymentIntentId },
+        },
+        error: null,
+      });
+      return request(test.app.getHttpServer())
+        .post(recoveryPath)
+        .set('Authorization', authHeader(id, { role: 'Customer' }))
+        .send(recovery);
+    };
+    await recover(crypto.randomUUID()).expect(404);
+    const result = await recover(buyerId).expect(201);
+    expect(result.headers['cache-control']).toBe('private, no-store');
+    expect(result.body).toEqual({ kind: 'verify' });
+  });
+
   function loadOrder() {
     const q = test.supabaseClient.__queryBuilder;
     q.maybeSingle

@@ -1,22 +1,25 @@
 import type { CheckoutSessionResponse, OrderResponse } from '@ecomsaas/contracts';
 import type { PaymentTarget } from './payment-approval';
 import type { ShippingInfo } from '@/components/shipping-form';
+import { requestRecovery } from './checkout-recovery-api';
 import { checkoutClient } from './api-client';
 import {
   attemptKey,
+  pendingKey,
   withCartLock,
   Unlinked,
   type CheckoutAccess,
   type CheckoutCart,
 } from './checkout-access';
-import { linkedAttempt, readAttempt, readOrder } from './checkout-receipt';
+import { linkedAttempt, readAttempt, readOrder, readOwnedOrder } from './checkout-receipt';
 import { originalPurchase, requireMatch, sameBasket } from './checkout-request';
 import { repairBinding, type RecoveryTarget, type LegacyReview } from './checkout-repair';
 export { finishLegacyCheckout, type RecoveryTarget } from './checkout-repair';
 
 type Review = RecoveryTarget & {
   kind: 'resume';
-  attemptId: string;
+  attemptId?: string;
+  buyerId: string;
   intent: string;
   shipping: ShippingInfo;
   fingerprint: string;
@@ -25,8 +28,9 @@ type Review = RecoveryTarget & {
   items: Pick<OrderResponse['items'][number], 'productName' | 'quantity'>[];
 };
 type Verify = { kind: 'verify'; intent: string };
-export type Recovery = LegacyReview | Review | Verify | { kind: 'unlinked' };
-export type Reopened = Verify | (PaymentTarget & { kind: 'payment'; intent: string });
+type Stopped = { kind: 'busy' | 'expired' | 'review' };
+export type Recovery = LegacyReview | Review | Verify | Stopped | { kind: 'unlinked' };
+export type Reopened = Verify | Stopped | (PaymentTarget & { kind: 'payment'; intent: string });
 
 function binding(user: string, target: RecoveryTarget) {
   const saved = readAttempt(attemptKey(user, target.storeId));
@@ -46,16 +50,27 @@ async function inspect(
   access: CheckoutAccess,
   target: RecoveryTarget,
   signal?: AbortSignal,
-  restoredOrder?: OrderResponse
+  restoredOrder?: OrderResponse,
+  fromHistory = false
 ) {
   const { user, cart, check, confirm } = access;
-  const attempt = binding(user, target);
-  const order = restoredOrder ?? (await readOrder(user, target.storeId, attempt, signal));
+  const attempt = fromHistory ? undefined : binding(user, target);
+  const order =
+    restoredOrder ??
+    (attempt
+      ? await readOrder(user, target.storeId, attempt, signal)
+      : await readOwnedOrder(access, target.id, signal));
   check();
-  requireMatch(order && order.referenceId === target.referenceId);
-  if (attempt.confirming || order.payment.status === 'PAID') {
+  requireMatch(
+    order && order.referenceId === target.referenceId && order.storeId === target.storeId
+  );
+  const intent = order.payment.providerPaymentId ?? '';
+  requireMatch(intent.trim());
+  const recentConfirmation =
+    attempt?.confirming && (!attempt.confirmingAt || Date.now() - attempt.confirmingAt < 120000);
+  if (recentConfirmation || order.payment.status === 'PAID') {
     requireMatch(!['CANCELLED', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(order.status));
-    return { kind: 'verify' as const, intent: attempt.intent };
+    return { kind: 'verify' as const, intent };
   }
   requireMatch(
     order.status === 'PLACED' &&
@@ -64,12 +79,20 @@ async function inspect(
   );
   const { shipping, body, hash } = await originalPurchase(order);
   await confirm();
-  await cart.persist.rehydrate();
-  function stillBound() {
+  if (attempt) await cart.persist.rehydrate();
+  const stillBound = () => {
     check();
+    if (!attempt) {
+      requireMatch(
+        localStorage.getItem(attemptKey(user, target.storeId)) === null &&
+          localStorage.getItem(pendingKey(user, intent)) === null
+      );
+      return;
+    }
     const current = binding(user, target);
     requireMatch(
-      !current.confirming &&
+      current.confirming === attempt.confirming &&
+        current.confirmingAt === attempt.confirmingAt &&
         current.intent === attempt.intent &&
         current.attemptId === attempt.attemptId &&
         current.basket === attempt.basket
@@ -79,22 +102,23 @@ async function inspect(
       .groupedByStore()
       .find((g) => g.storeId === target.storeId);
     requireMatch(sameBasket(group, attempt) && sameBasket(group, current));
-  }
+  };
   stillBound();
   const review: Review = {
     kind: 'resume',
     id: target.id,
     storeId: target.storeId,
     referenceId: target.referenceId,
-    intent: attempt.intent,
-    attemptId: attempt.attemptId,
+    buyerId: user,
+    intent,
+    attemptId: attempt?.attemptId,
     shipping,
     fingerprint: hash,
     amount: order.total.amount,
     currency: order.total.currency,
     items: order.items.map(({ productName, quantity }) => ({ productName, quantity })),
   };
-  return { kind: 'ready' as const, review, body, stillBound };
+  return { kind: 'ready' as const, review, body, stillBound, attempt };
 }
 export async function inspectRecovery(
   cart: CheckoutCart,
@@ -105,6 +129,14 @@ export async function inspectRecovery(
     return await withCartLock(
       cart,
       async (access) => {
+        if (
+          !target.paid &&
+          !target.cancelled &&
+          localStorage.getItem(attemptKey(access.user, target.storeId)) === null
+        ) {
+          const result = await inspect(access, target, signal, undefined, true);
+          return result.kind === 'ready' ? result.review : result;
+        }
         const repair = await repairBinding(access, target, signal);
         if (repair?.kind === 'legacy') return repair;
         if (target.cancelled) return { kind: 'unlinked' as const };
@@ -132,7 +164,14 @@ export function resumeCheckout(
   return withCartLock<Reopened>(
     cart,
     async (access) => {
-      const result = await inspect(access, review, signal);
+      requireMatch(access.user === review.buyerId);
+      const result = await inspect(
+        access,
+        review,
+        signal,
+        undefined,
+        review.attemptId === undefined
+      );
       if (result.kind === 'verify') return result;
       const { review: fresh, body, stillBound } = result;
       requireMatch(
@@ -142,17 +181,40 @@ export function resumeCheckout(
           fresh.amount === review.amount &&
           fresh.currency === review.currency
       );
-      const api = checkoutClient(access.user, stillBound);
       stillBound();
-      const session = await api.post<CheckoutSessionResponse>(
-        '/api/v1/stores/' +
-          encodeURIComponent(review.storeId) +
-          '/checkout/' +
-          encodeURIComponent(review.id) +
-          '/resume',
-        { attemptId: fresh.attemptId, ...body },
-        { signal }
-      );
+      let session: CheckoutSessionResponse;
+      if (!result.attempt || result.attempt.confirming) {
+        const response = await requestRecovery(
+          access,
+          review.storeId,
+          review.id,
+          {
+            mode: 'resume',
+            paymentIntentId: review.intent,
+            fingerprint: fresh.fingerprint,
+            amount: fresh.amount,
+            currency: fresh.currency,
+          },
+          signal
+        );
+        stillBound();
+        if (response.kind === 'verify') return { kind: 'verify', intent: review.intent };
+        if (response.kind === 'expired' || response.kind === 'busy' || response.kind === 'review')
+          return { kind: response.kind };
+        requireMatch(response.kind === 'ready');
+        session = response.session;
+      } else {
+        session = await checkoutClient(access.user, stillBound).post<CheckoutSessionResponse>(
+          '/api/v1/stores/' +
+            encodeURIComponent(review.storeId) +
+            '/checkout/' +
+            encodeURIComponent(review.id) +
+            '/resume',
+          { attemptId: fresh.attemptId, ...body },
+          { signal }
+        );
+      }
+      await access.confirm();
       stillBound();
       requireMatch(
         session.orderId === review.id &&
@@ -163,8 +225,13 @@ export function resumeCheckout(
       if (session.paid) return { kind: 'verify', intent: review.intent };
       const secret = session.providerData?.clientSecret;
       requireMatch(typeof secret === 'string' && secret.trim());
+      if (result.attempt?.confirming) {
+        const restored = { ...result.attempt, confirming: undefined, confirmingAt: undefined };
+        localStorage.setItem(attemptKey(access.user, review.storeId), JSON.stringify(restored));
+      }
       return {
         kind: 'payment',
+        buyerId: access.user,
         intent: review.intent,
         clientSecret: secret,
         orderId: review.id,

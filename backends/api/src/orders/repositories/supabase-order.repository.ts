@@ -33,6 +33,8 @@ export class SupabaseOrderRepository implements OrderRepository, OrderPlacementS
       p_order: orderPayload,
       p_items: itemPayloads,
     });
+    if (error?.code === 'P0001' && error.message === 'Existing checkout requires review')
+      return err(new ConcurrencyError('This checkout already exists. Open My Orders to continue.'));
     if (
       error?.code === '40001' ||
       (error?.code === 'P0001' && error.message.startsWith('Insufficient stock'))
