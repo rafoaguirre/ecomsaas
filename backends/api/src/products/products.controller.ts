@@ -29,6 +29,7 @@ import {
 import type {
   CreateProductRequest,
   UpdateProductRequest,
+  CatalogProduct,
   ProductResponse,
   ProductListResponse,
   ProductSearchResponse,
@@ -111,7 +112,7 @@ export class ProductsController {
   @ApiOperation({ summary: 'Get product by ID' })
   @ApiOkResponse({ description: 'Product found and returned' })
   @ApiNotFoundResponse({ description: 'Product not found' })
-  async getById(@Param('id', ParseUUIDPipe) id: string): Promise<ProductResponse> {
+  async getById(@Param('id', ParseUUIDPipe) id: string): Promise<CatalogProduct> {
     return this.productsService.getById(id);
   }
 
@@ -178,6 +179,7 @@ export class ProductsController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Update a product' })
   @ApiOkResponse({ description: 'Product updated' })
+  @ApiConflictResponse({ description: 'An edited field changed. Reload and review the product.' })
   @ApiBadRequestResponse({ description: 'Validation failed' })
   @ApiNotFoundResponse({ description: 'Product not found' })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })

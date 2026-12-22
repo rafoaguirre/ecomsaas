@@ -1,5 +1,29 @@
 import type { ProductModel, Result, NotFoundError } from '@ecomsaas/domain';
 
+// The optional baseline is the original editor form. Other fields are compared
+// with the aggregate read by the use case, including the entire inventory value.
+export type ProductEditBaseline = Pick<
+  ProductModel,
+  'name' | 'price' | 'tags' | 'availability' | 'isActive'
+> & { description: string | null };
+export type ProductEdits = Partial<
+  Pick<
+    ProductModel,
+    | 'name'
+    | 'price'
+    | 'tags'
+    | 'availability'
+    | 'isActive'
+    | 'description'
+    | 'compareAtPrice'
+    | 'categoryId'
+    | 'supplierId'
+    | 'metadata'
+    | 'images'
+    | 'inventory'
+  >
+>;
+
 /**
  * Repository port for Product aggregate root.
  *
@@ -76,20 +100,13 @@ export interface ProductRepository {
     limit?: number;
   }): Promise<{ data: ProductModel[]; total: number }>;
 
-  /**
-   * Create a product.
-   *
-   * @param product - ProductModel instance to persist
-   * @returns Result with saved ProductModel
-   */
+  /** Compare and persist only the edited fields. */
   updateCatalog(
-    product: ProductModel,
-    options: {
-      isActive?: boolean;
-      inventoryChanged: boolean;
-      previousInventory?: ProductModel['inventory'];
-    }
+    previous: ProductModel,
+    changes: ProductEdits,
+    baseline?: ProductEditBaseline
   ): Promise<Result<ProductModel, Error>>;
+
   save(product: ProductModel): Promise<Result<ProductModel, Error>>;
 
   /**

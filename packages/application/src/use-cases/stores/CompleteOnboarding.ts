@@ -1,26 +1,20 @@
-import type { VendorProfileRepository, StoreRepository } from '../../ports';
-import type { CreateStore, CreateStoreInput } from './CreateStore';
+import { StoreModel } from '@ecomsaas/domain';
+import type { IdGenerator, InitialStoreRepository } from '../../ports';
+import type { CreateStoreInput } from './CreateStore';
 
-/** Reuse a previously committed store if the profile update failed. */
+/** The first store and completion marker must commit or roll back together. */
 export class CompleteOnboarding {
   constructor(
-    private readonly profiles: Pick<VendorProfileRepository, 'findByUserId' | 'save'>,
-    private readonly stores: Pick<StoreRepository, 'findBySlug'>,
-    private readonly create: Pick<CreateStore, 'execute'>
+    private readonly stores: InitialStoreRepository,
+    private readonly ids: Pick<IdGenerator, 'generate'>
   ) {}
-  async execute(userId: string, input: Omit<CreateStoreInput, 'vendorProfileId'>) {
-    const profile = await this.profiles.findByUserId(userId);
-    if (profile.isErr()) throw profile.error;
-    const existing = await this.stores.findBySlug(input.slug);
-    const result =
-      existing.isOk() && existing.value.vendorProfileId === profile.value.id
-        ? existing
-        : await this.create.execute({ ...input, vendorProfileId: profile.value.id });
-    if (result.isErr()) throw result.error;
-    if (!profile.value.onboardingCompleted) {
-      const saved = await this.profiles.save(profile.value.completeOnboarding());
-      if (saved.isErr()) throw saved.error;
-    }
-    return result.value;
+
+  execute(
+    userId: string,
+    vendorProfileId: string,
+    input: Omit<CreateStoreInput, 'vendorProfileId'>
+  ) {
+    const draft = StoreModel.create({ ...input, id: this.ids.generate('store'), vendorProfileId });
+    return this.stores.completeInitialStore(userId, draft);
   }
 }

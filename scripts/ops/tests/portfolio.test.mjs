@@ -222,6 +222,15 @@ test('production storefront shares guest pages, keeps auth and commerce private,
   assert.match(img.headers['content-type'], /^image\//);
   const details = await probe(port, demo, '/stores/atlantic-roasters/products/tidal');
   assert.ok(details.text.includes('Tidal House Blend'));
+  const item = catalog.products.find((p) => p.id === 'tidal');
+  item.availability = 'OUT_OF_STOCK';
+  const soldOut = await probe(port, demo, '/stores/atlantic-roasters/products/tidal');
+  assert.match(soldOut.text, /Out of Stock/);
+  assert.match((await probe(port, demo, '/stores/atlantic-roasters')).text, /Out of Stock/);
+  item.availability = 'AVAILABLE';
+  const restocked = await probe(port, demo, '/stores/atlantic-roasters/products/tidal');
+  assert.match(restocked.text, /In Stock/);
+  assert.doesNotMatch(restocked.text, /Out of Stock/);
   assert.ok(
     !(await probe(port, demo, '/stores/wrong/products/tidal')).text.includes('Tidal House Blend')
   );

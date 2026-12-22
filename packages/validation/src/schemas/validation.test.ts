@@ -3,6 +3,7 @@ import {
   AddressSchema,
   CreateOrderRequestSchema,
   CreateProductRequestSchema,
+  UpdateProductRequestSchema,
   CreateStoreRequestSchema,
   CreateSubscriptionRequestSchema,
   LogSchema,
@@ -15,6 +16,13 @@ import {
 } from './index';
 
 import { validateSchema, safeValidateSchema } from '../helpers';
+
+it('rejects unsupported pre-orders on product creation and edits', () => {
+  for (const schema of [CreateProductRequestSchema, UpdateProductRequestSchema]) {
+    expect(schema.shape.availability.safeParse('PRE_ORDER').success).toBe(false);
+    expect(schema.shape.availability.safeParse('COMING_SOON').success).toBe(true);
+  }
+});
 
 describe('account names', () => {
   it('reads unnamed profiles but requires a real name for an explicit update', () => {

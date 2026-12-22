@@ -74,6 +74,7 @@ export function createMockSupabaseClient(options: MockSupabaseOptions = {}) {
   return {
     auth: { getUser },
     from,
+    rpc: vi.fn().mockReturnValue(queryBuilder),
     /** Escape hatch: set the next query result */
     __setQueryResult(data: unknown, error: unknown = null, count: number | null = null) {
       queryResult.data = data;

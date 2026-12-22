@@ -9,6 +9,7 @@ import { internal } from './portfolio/gateway';
 import { serverApiOrigin } from '@ecomsaas/api-client';
 
 const API_URL = serverApiOrigin();
+class ListingNotFound extends Error {}
 
 // ── Response types ──────────────────────────────────────────────
 
@@ -18,14 +19,12 @@ import type {
   PortfolioCatalog,
   StoreListResponse,
   PublicStoreResponse,
-  ProductResponse,
   ProductListResponse,
   ProductSearchResponse,
 } from '@ecomsaas/contracts';
 export type {
   StoreListResponse,
   PublicStoreResponse,
-  ProductResponse,
   ProductListResponse,
   ProductSearchResponse,
 } from '@ecomsaas/contracts';
@@ -48,9 +47,10 @@ async function fetchApi<T>(path: string, opts?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     ...opts,
     headers: { 'Content-Type': 'application/json', ...opts?.headers },
-    next: { revalidate: 60 }, // ISR: refresh every 60s
+    cache: 'no-store', // Store visibility and reservations can change between requests.
   });
 
+  if (res.status === 404 || res.status === 400) throw new ListingNotFound();
   if (!res.ok) {
     throw new Error(`API ${res.status}: ${res.statusText}`);
   }
@@ -104,10 +104,14 @@ export async function fetchStores(params: StoreQueryParams = {}): Promise<Listin
 export async function fetchStoreBySlug(slug: string): Promise<CatalogStore> {
   if (await publicVisitor()) {
     const store = (await catalog()).stores.find((item) => item.slug === slug);
-    if (!store) throw new Error('Store unavailable');
+    if (!store) throw new ListingNotFound();
     return store;
   }
-  return fetchApi<PublicStoreResponse>(`/api/v1/stores/slug/${encodeURIComponent(slug)}`);
+  const store = await fetchApi<PublicStoreResponse>(
+    `/api/v1/stores/slug/${encodeURIComponent(slug)}`
+  );
+  if (!store.isActive || store.slug !== slug) throw new ListingNotFound();
+  return store;
 }
 
 // ── Product queries ─────────────────────────────────────────────
@@ -134,16 +138,30 @@ export async function fetchStoreProducts(
   );
 }
 
-export async function fetchProduct(id: string, slug: string): Promise<CatalogProduct> {
+async function fetchProduct(id: string, slug: string): Promise<CatalogProduct> {
   if (await publicVisitor()) {
     const product = (await catalog()).products.find(
       (item) => item.id === id && item.storeId === slug
     );
-    if (!product) throw new Error('Product unavailable');
+    if (!product) throw new ListingNotFound();
     return product;
   }
-  return fetchApi<ProductResponse>(`/api/v1/products/${encodeURIComponent(id)}`);
+  return fetchApi<CatalogProduct>(`/api/v1/products/${encodeURIComponent(id)}`);
 }
+
+// Metadata and page content must use the same verified pair within a request.
+export const fetchListing = cache(async (slug: string, id: string) => {
+  if (![slug, id].every((value) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(value))) return null;
+  try {
+    const [store, product] = await Promise.all([fetchStoreBySlug(slug), fetchProduct(id, slug)]);
+    if (store.slug !== slug || !store.id || product.id !== id || store.id !== product.storeId)
+      return null;
+    return { store, product };
+  } catch (error) {
+    if (error instanceof ListingNotFound) return null;
+    throw error;
+  }
+});
 
 export interface ProductSearchParams {
   q?: string;

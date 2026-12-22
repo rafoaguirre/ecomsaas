@@ -12,6 +12,14 @@ EcomSaaS is a multi-tenant e-commerce platform that enables vendors to create an
 
 The [public portfolio](PUBLIC_PORTFOLIO.md) is an opt-in hostname on the same storefront. It uses the [restricted catalog](../supabase/migrations/20261222000001_portfolio_catalog.sql), shared cart, Redis rate limits and a simulated checkout. Both private hosts require Cloudflare Access in this profile. Publication and rollback use the existing stack.
 
+## Catalog reads and edits
+
+The [catalog migration](../supabase/migrations/20261224000001_catalog_integrity.sql) filters active products and stores in `catalog_products_v1` before search, counts and pagination. It translates depleted tracked inventory to `OUT_OF_STOCK`. The restricted guest function adds its approved pairs and markers. Owner management continues to read hidden listings. Shopper responses omit inventory quantities, supplier fields and arbitrary metadata. The storefront verifies the seller and product together for page content and metadata. Private catalog requests fetch fresh data on each render. Checkout rechecks eligibility and quantity under lock.
+
+Product updates accept a partial set of fields. The dashboard also supplies the original form values in `expected`. The repository compares only the submitted fields against those originals, or against the authorized server snapshot for callers without a form baseline. The database locks the product in its original store, rejects conflicting changes with HTTP 409 via the API and preserves unrelated changes. An inventory or metadata edit compares the entire corresponding object.
+
+Initial setup locks the authenticated vendor profile. The first hidden store and completion flag commit together. A retry returns the earliest existing store, even after a changed slug. Explicit store creation remains separate.
+
 ## Core Features
 
 ### 1. Multi-Tenant Store Management
@@ -486,7 +494,7 @@ low-stock notification lease. External mail delivery remains at-least-once.
 
 [CancelCheckout](../packages/application/src/use-cases/orders/CancelCheckout.ts) coordinates a private buyer request with Stripe and the [service-only database operation](../supabase/migrations/20261223000001_buyer_cancellation.sql). A short order lock serializes each step. A durable cancellation claim excludes new payment approvals while Stripe is contacted. Buyer and worker finalization share one transaction that checks the order again, releases the recorded stock and saves the cancellation once. Reconciliation holds an unresolved payment for review if the provider order reference is absent or inconsistent. The [support procedure](STRIPE_SETUP.md#buyer-cancellation-and-support) covers lost responses.
 
-Apply all pending migrations through `20261223000001` before the updated backend images.
+Apply all pending migrations through `20261224000001` before the updated backend images.
 The hosted API and production workers using Supabase check the database contract at
 startup. A mismatched Stripe capture leaves the order in `REVIEW_REQUIRED` payment
 status and blocks fulfillment. Cleanup restores each product's recorded deduction

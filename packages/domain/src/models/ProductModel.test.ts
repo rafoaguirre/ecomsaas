@@ -280,6 +280,12 @@ describe('ProductModel', () => {
   // ---------------------------------------------------------------------------
 
   describe('isAvailable', () => {
+    it('prevents purchase of hidden products even after a later rename', () => {
+      const hidden = ProductModel.create(validInput).editCatalog({ isActive: false });
+      expect(hidden.editCatalog({ name: 'Renamed' }).isAvailable()).toBe(false);
+      expect(hidden.editCatalog({ isActive: true }).isAvailable()).toBe(true);
+    });
+
     it('should return true when available and in stock', () => {
       const product = ProductModel.create(validInput);
       expect(product.isAvailable()).toBe(true);

@@ -1,5 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { ProductRepository } from '@ecomsaas/application/ports';
+import type {
+  ProductRepository,
+  ProductEdits,
+  ProductEditBaseline,
+} from '@ecomsaas/application/ports';
 import {
   ConcurrencyError,
   NotFoundError,
@@ -16,6 +20,7 @@ import { applyPagination, asRecord, type PaginationOptions } from '../../common/
 type ProductRow = {
   id: string;
   store_id: string;
+  is_active?: boolean;
   name: string;
   slug: string;
   description: string | null;
@@ -42,8 +47,9 @@ export class SupabaseProductRepository implements ProductRepository {
   async findActiveByIds(storeId: string, ids: string[]) {
     const { data, error } = await this.supabase
       .from('products')
-      .select('*')
+      .select('*, stores!inner(is_active)')
       .eq('store_id', storeId)
+      .eq('stores.is_active', true)
       .eq('is_active', true)
       .in('id', ids)
       .returns<ProductRow[]>();
@@ -54,13 +60,12 @@ export class SupabaseProductRepository implements ProductRepository {
     id: string,
     options?: { activeOnly?: boolean }
   ): Promise<Result<ProductModel, NotFoundError>> {
-    let query = this.supabase.from('products').select('*').eq('id', id).limit(1);
-
-    if (options?.activeOnly) {
-      query = query.eq('is_active', true);
-    }
-
-    const { data, error } = await query.maybeSingle<ProductRow>();
+    const { data, error } = await this.supabase
+      .from(options?.activeOnly ? 'catalog_products_v1' : 'products')
+      .select('*')
+      .eq('id', id)
+      .limit(1)
+      .maybeSingle<ProductRow>();
 
     if (error) {
       throw new Error(`Failed to query product by id: ${error.message}`);
@@ -98,14 +103,11 @@ export class SupabaseProductRepository implements ProductRepository {
     options?: PaginationOptions & { categoryId?: string; activeOnly?: boolean }
   ): Promise<{ data: ProductModel[]; total: number }> {
     let query = this.supabase
-      .from('products')
+      .from(options?.activeOnly ? 'catalog_products_v1' : 'products')
       .select('*', { count: 'exact' })
       .eq('store_id', storeId)
-      .order('created_at', { ascending: false });
-
-    if (options?.activeOnly) {
-      query = query.eq('is_active', true);
-    }
+      .order('created_at', { ascending: false })
+      .order('id');
 
     if (options?.categoryId) {
       query = query.eq('category_id', options.categoryId);
@@ -159,10 +161,7 @@ export class SupabaseProductRepository implements ProductRepository {
     offset?: number;
     limit?: number;
   }): Promise<{ data: ProductModel[]; total: number }> {
-    let query = this.supabase
-      .from('products')
-      .select('*', { count: 'exact' })
-      .eq('is_active', true);
+    let query = this.supabase.from('catalog_products_v1').select('*', { count: 'exact' });
 
     if (options.q) {
       const escaped = options.q.replace(/[%_\\]/g, '\\$&');
@@ -195,7 +194,7 @@ export class SupabaseProductRepository implements ProductRepository {
       createdAt: 'created_at',
     };
     const sortField = sortFieldMap[options.sortBy ?? ''] ?? 'created_at';
-    query = query.order(sortField, { ascending: options.sortDirection === 'asc' });
+    query = query.order(sortField, { ascending: options.sortDirection === 'asc' }).order('id');
 
     ({ query } = applyPagination(query, {
       offset: options.offset,
@@ -240,28 +239,53 @@ export class SupabaseProductRepository implements ProductRepository {
     return payload;
   }
   async updateCatalog(
-    product: ProductModel,
-    options: Parameters<ProductRepository['updateCatalog']>[1]
+    previous: ProductModel,
+    changes: ProductEdits,
+    baseline?: ProductEditBaseline
   ): Promise<Result<ProductModel, Error>> {
-    const { inventory, ...fields } = this.payload(product);
-    const changes = {
-      ...fields,
-      ...(options.inventoryChanged ? { inventory } : {}),
-      ...(options.isActive === undefined ? {} : { is_active: options.isActive }),
+    const patch = {
+      name: changes.name,
+      description: changes.description,
+      price_amount: changes.price?.amount.toString(),
+      price_currency: changes.price?.currency,
+      compare_at_price_amount: changes.compareAtPrice?.amount.toString(),
+      compare_at_price_currency: changes.compareAtPrice?.currency,
+      images: changes.images,
+      category_id: changes.categoryId,
+      supplier_id: changes.supplierId,
+      availability: changes.availability,
+      inventory: changes.inventory,
+      tags: changes.tags,
+      metadata: changes.metadata,
+      is_active: changes.isActive,
     };
-    let query = this.supabase
-      .from('products')
-      .update(changes)
-      .eq('id', product.id)
-      .eq('store_id', product.storeId);
-    if (options.inventoryChanged) {
-      query = options.previousInventory
-        ? query.eq('inventory', JSON.stringify(options.previousInventory))
-        : query.is('inventory', null);
-    }
-    const { data, error } = await query.select('*').maybeSingle<ProductRow>();
-    if (error) return err(new Error('Product update failed', { cause: error }));
-    if (!data) return err(new ConcurrencyError('Product changed during editing'));
+    const original = {
+      ...this.payload(previous),
+      is_active: previous.isActive,
+      ...(baseline && {
+        name: baseline.name,
+        description: baseline.description,
+        price_amount: baseline.price.amount.toString(),
+        price_currency: baseline.price.currency,
+        tags: baseline.tags,
+        availability: baseline.availability,
+        is_active: baseline.isActive,
+      }),
+    };
+    const keys = (Object.keys(patch) as (keyof typeof patch)[]).filter(
+      (k) => patch[k] !== undefined
+    );
+    if (!keys.length) return ok(previous);
+    const { data, error } = await this.supabase
+      .rpc('edit_catalog_product', {
+        p_id: previous.id,
+        p_store_id: previous.storeId,
+        p_expected: Object.fromEntries(keys.map((k) => [k, original[k]])),
+        p_changes: Object.fromEntries(keys.map((k) => [k, patch[k]])),
+      })
+      .single<ProductRow>();
+    if (error?.code === '40001') return err(new ConcurrencyError('Product changed during editing'));
+    if (error || !data) return err(new Error('Product update failed', { cause: error }));
     return ok(this.toProductModel(data));
   }
   async save(product: ProductModel): Promise<Result<ProductModel, Error>> {
@@ -344,6 +368,7 @@ export class SupabaseProductRepository implements ProductRepository {
     return ProductModel.fromData({
       id: row.id,
       storeId: row.store_id,
+      isActive: row.is_active ?? true,
       name: row.name,
       slug: row.slug,
       description: row.description ?? undefined,

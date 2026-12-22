@@ -6,6 +6,7 @@ import type {
 
 import {
   NotFoundError,
+  ConcurrencyError,
   ValidationError,
   VendorProfileModel,
   VerificationStatus,
@@ -135,6 +136,20 @@ describe('VendorsService', () => {
 
     expect(result.businessName).toBe('Updated');
   });
+
+  it.each([new ConcurrencyError('Profile exists'), new ValidationError('Already created')])(
+    'recovers the authenticated vendor profile after a concurrent insert',
+    async (error) => {
+      const profile = VendorProfileModel.fromData(baseProfile);
+      vi.mocked(getVendorProfile.execute)
+        .mockResolvedValueOnce(err(new NotFoundError('VendorProfile', profile.userId)))
+        .mockResolvedValueOnce(ok(profile));
+      vi.mocked(createVendorProfile.execute).mockResolvedValueOnce(err(error));
+      expect(await service.ensureProfile(profile.userId, 'Example')).toMatchObject({
+        id: profile.id,
+      });
+    }
+  );
 
   it('allows Admin to update any vendor profile', async () => {
     const updated = VendorProfileModel.fromData({

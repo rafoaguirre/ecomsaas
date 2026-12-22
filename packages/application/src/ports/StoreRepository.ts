@@ -1,5 +1,10 @@
 import type { StoreModel, Result, NotFoundError } from '@ecomsaas/domain';
 
+export interface InitialStoreRepository {
+  /** Serialize setup for this owner and return their first existing or newly committed store. */
+  completeInitialStore(userId: string, draft: StoreModel): Promise<StoreModel>;
+}
+
 /**
  * Repository port for Store aggregate root.
  *

@@ -150,6 +150,10 @@ describe('ProductsService', () => {
   // ── update ─────────────────────────────────────────────────────────────────
 
   describe('update', () => {
+    const original = ProductModel.create({ ...baseProductInput, id: 'prod-1' });
+    beforeEach(() => {
+      vi.mocked(getProductUC.execute).mockResolvedValue(ok(original));
+    });
     it('updates product when vendor owns it', async () => {
       const updated = ProductModel.create({ ...baseProductInput, id: 'prod-1', name: 'Updated' });
 
@@ -158,21 +162,22 @@ describe('ProductsService', () => {
       const result = await service.update('prod-1', { name: 'Updated' } as any, vendorUser);
 
       expect(result.name).toBe('Updated');
-      expect(ownership.verifyProductOwnership).toHaveBeenCalledWith(
-        'prod-1',
-        vendorUser,
-        productRepository
+      expect(ownership.verifyStoreOwnership).toHaveBeenCalledWith(original.storeId, vendorUser);
+      expect(updateProductUC.execute).toHaveBeenCalledWith(
+        expect.objectContaining({ product: original })
       );
+      expect(getProductUC.execute).toHaveBeenCalledOnce();
     });
 
     it('throws Forbidden when vendor does not own the product', async () => {
-      vi.mocked(ownership.verifyProductOwnership).mockRejectedValueOnce(
+      vi.mocked(ownership.verifyStoreOwnership).mockRejectedValueOnce(
         new ForbiddenException('You do not own this product')
       );
 
       await expect(service.update('prod-1', {} as any, otherVendor)).rejects.toBeInstanceOf(
         ForbiddenException
       );
+      expect(updateProductUC.execute).not.toHaveBeenCalled();
     });
 
     it('allows Admin to update any product', async () => {
@@ -186,11 +191,11 @@ describe('ProductsService', () => {
       const result = await service.update('prod-1', { name: 'Admin Update' } as any, adminUser);
 
       expect(result.name).toBe('Admin Update');
-      expect(ownership.verifyProductOwnership).toHaveBeenCalledWith(
-        'prod-1',
-        adminUser,
-        productRepository
+      expect(ownership.verifyStoreOwnership).toHaveBeenCalledWith(original.storeId, adminUser);
+      expect(updateProductUC.execute).toHaveBeenCalledWith(
+        expect.objectContaining({ product: original })
       );
+      expect(getProductUC.execute).toHaveBeenCalledOnce();
     });
   });
 

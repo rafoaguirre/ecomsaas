@@ -3,9 +3,10 @@
 import { revalidatePath } from 'next/cache';
 import { getStoreIdForAction } from '@/lib/auth';
 import { serverApi } from '@/lib/server-api-client';
-import { parsePriceToCents, parseTags } from '@/lib/product-utils';
+import { ApiError } from '@ecomsaas/api-client';
+import { parsePriceToCents, parseTags, productPatch, type ProductData } from '@/lib/product-utils';
 
-export type ProductState = { error?: string; success?: string } | null;
+export type ProductState = { error?: string; success?: string; conflict?: boolean } | null;
 
 export async function createProduct(
   _prev: ProductState,
@@ -44,13 +45,15 @@ export async function createProduct(
 }
 
 export async function updateProduct(
+  original: ProductData,
   _prev: ProductState,
   formData: FormData
 ): Promise<ProductState> {
   const result = await getStoreIdForAction();
   if ('error' in result) return { error: result.error };
 
-  const productId = formData.get('productId') as string;
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(original.id))
+    return { error: 'Invalid product.' };
   const name = formData.get('name') as string;
   const description = formData.get('description') as string;
   const priceStr = formData.get('price') as string;
@@ -65,18 +68,24 @@ export async function updateProduct(
   }
 
   try {
-    await serverApi.put(`/api/v1/products/${productId}`, {
-      name,
-      description: description || undefined,
-      price: { amount: String(priceAmount), currency },
-      availability,
-      tags: parseTags(tagsRaw),
-      isActive,
-    });
+    await serverApi.put(
+      `/api/v1/products/${original.id}`,
+      productPatch(original, {
+        name,
+        description,
+        price: { amount: String(priceAmount), currency },
+        availability,
+        tags: parseTags(tagsRaw),
+        isActive,
+      })
+    );
   } catch (error) {
-    return { error: error instanceof Error ? error.message : 'Failed to update product.' };
+    if (error instanceof ApiError && error.status === 409)
+      return { conflict: true, error: 'This product changed. Reload and review your edits.' };
+    return { error: 'Could not save this product. Review the details and try again.' };
   }
 
+  revalidatePath(`/dashboard/products/${original.id}`);
   revalidatePath('/dashboard/products');
   return { success: 'Product updated.' };
 }

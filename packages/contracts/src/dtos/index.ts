@@ -6,4 +6,4 @@ export * from './orders';
 export * from './subscriptions';
 export * from './users';
 export * from './vendors';
-export type { CatalogProduct, CatalogStore, PortfolioCatalog } from './PortfolioCatalog';
+export type { CatalogStore, PortfolioCatalog } from './PortfolioCatalog';

@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { ShadcnBadge } from '@ecomsaas/ui/shadcn';
-import { fetchProduct, fetchStoreBySlug } from '@/lib/api';
+import { fetchListing } from '@/lib/api';
 import { AVAILABILITY } from '@/lib/constants';
 import { formatPrice } from '@/lib/formatting';
 import { catalogImage } from '@/lib/catalog-image';
@@ -16,37 +16,40 @@ interface PageProps {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug, id } = await params;
   try {
-    const product = await fetchProduct(id, slug);
+    const listing = await fetchListing(slug, id);
+    if (!listing) return { title: 'Product Not Found — EcomSaaS' };
+    const { product } = listing;
     return {
       title: `${product.name} — EcomSaaS`,
       description: product.description ?? `Buy ${product.name} on EcomSaaS.`,
     };
   } catch {
-    return { title: 'Product Not Found — EcomSaaS' };
+    return { title: 'Product Unavailable — EcomSaaS' };
   }
 }
 
 export default async function ProductDetailPage({ params }: PageProps) {
   const { slug, id } = await params;
 
-  let product;
+  let listing;
   try {
-    product = await fetchProduct(id, slug);
+    listing = await fetchListing(slug, id);
   } catch {
-    notFound();
+    return (
+      <section className="mx-auto max-w-2xl space-y-4 px-4 py-12" role="alert">
+        <h1 className="text-2xl font-bold">We couldn’t verify this listing</h1>
+        <p>Try again to check the seller and current availability.</p>
+        <a
+          className="inline-block underline"
+          href={`/stores/${encodeURIComponent(slug)}/products/${encodeURIComponent(id)}`}
+        >
+          Try again
+        </a>
+      </section>
+    );
   }
-
-  let store;
-  try {
-    store = await fetchStoreBySlug(slug);
-  } catch {
-    store = null;
-  }
-
-  // Validate product belongs to this store
-  if (store && product.storeId !== store.id) {
-    notFound();
-  }
+  if (!listing) notFound();
+  const { store, product } = listing;
 
   const availability = AVAILABILITY[product.availability] ?? {
     label: product.availability,
@@ -69,7 +72,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
             </Link>
             <span>/</span>
             <Link href={`/stores/${slug}`} className="hover:text-foreground">
-              {store?.name ?? slug}
+              {store.name}
             </Link>
             <span>/</span>
             <span className="text-foreground line-clamp-1">{product.name}</span>
@@ -149,8 +152,8 @@ export default async function ProductDetailPage({ params }: PageProps) {
                   image: image?.src,
                 }}
                 store={{
-                  id: store?.id ?? product.storeId,
-                  name: store?.name ?? slug,
+                  id: store.id,
+                  name: store.name,
                   slug,
                 }}
                 disabled={!availability.canBuy}
@@ -181,24 +184,23 @@ export default async function ProductDetailPage({ params }: PageProps) {
             )}
 
             {/* Store info */}
-            {store && (
-              <div className="mt-6 rounded-[--radius-md] border border-border bg-neutral-50 p-4">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-100 text-sm font-bold text-brand-600">
-                    {store.name.charAt(0).toUpperCase()}
-                  </div>
-                  <div>
-                    <Link
-                      href={`/stores/${slug}`}
-                      className="text-sm font-semibold text-foreground hover:text-brand-600"
-                    >
-                      {store.name}
-                    </Link>
-                    {/* <p className="text-xs text-muted">by {store.vendorName}</p> */}
-                  </div>
+
+            <div className="mt-6 rounded-[--radius-md] border border-border bg-neutral-50 p-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-100 text-sm font-bold text-brand-600">
+                  {store.name.charAt(0).toUpperCase()}
+                </div>
+                <div>
+                  <Link
+                    href={`/stores/${slug}`}
+                    className="text-sm font-semibold text-foreground hover:text-brand-600"
+                  >
+                    {store.name}
+                  </Link>
+                  {/* <p className="text-xs text-muted">by {store.vendorName}</p> */}
                 </div>
               </div>
-            )}
+            </div>
           </div>
         </div>
       </section>

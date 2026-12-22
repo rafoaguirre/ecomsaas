@@ -1,3 +1,4 @@
+import { ConcurrencyError, ValidationError } from '@ecomsaas/domain';
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import {
   GetVendorProfile,
@@ -93,6 +94,19 @@ export class VendorsService {
       return toVendorProfileResponse(existing.value);
     }
 
-    return this.create({ userId, businessName });
+    try {
+      return await this.create({ userId, businessName });
+    } catch (error) {
+      // A parallel setup can create the profile between the lookup and insert.
+      if (error instanceof ConcurrencyError || error instanceof ValidationError) {
+        const created = await this.getVendorProfile.execute({
+          identifier: userId,
+          identifierType: 'userId',
+        });
+        if (created.isOk() && created.value.userId === userId)
+          return toVendorProfileResponse(created.value);
+      }
+      throw error;
+    }
   }
 }

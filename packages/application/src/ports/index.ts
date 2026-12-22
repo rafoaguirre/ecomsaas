@@ -1,5 +1,5 @@
-export type { StoreRepository } from './StoreRepository';
-export type { ProductRepository } from './ProductRepository';
+export type { StoreRepository, InitialStoreRepository } from './StoreRepository';
+export type { ProductRepository, ProductEdits, ProductEditBaseline } from './ProductRepository';
 export type { OrderRepository } from './OrderRepository';
 export type { OrderPlacementStore } from './OrderPlacementStore';
 export type {
