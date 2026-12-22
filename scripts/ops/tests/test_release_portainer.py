@@ -59,8 +59,8 @@ class Simulator:
             self.probes.append((origin.hostname,path,access,challenge))
             if denied:
                 return path in self.denied
-            assert raw and path == '/'
-            return self.demo
+            assert raw
+            return self.demo if path == '/' else self.shops[path]
         if origin.hostname in ('shop.example.test', 'vendor.example.test'):
             self.probes.append((origin.hostname, path, access, challenge))
             protected = (origin.hostname, path) in self.protected
@@ -236,6 +236,37 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(len(self.fake.puts), 1)
         self.assertNotIn('Verified', self.output.getvalue())
 
+    def test_private_aliases_require_opt_in_distinct_origins_and_a_matching_template(self):
+        alias = 'https://private.example.test:4101'
+        env = self.fake.env
+        target = r.Portainer()
+        env.update(STOREFRONT_PRIVATE_ORIGIN=alias)
+        with self.assertRaises(r.Stop):
+            target.snapshot(BODY, REG)
+        profile = self.fake.body = r.with_private_aliases(BODY)
+        self.assertNotIn(alias, profile)
+        self.assertEqual(profile.count('WEB_PRIVATE_ORIGIN:'), 2)
+        self.assertEqual(target.snapshot(profile, REG)[1], env)
+        for value in (alias, env['STOREFRONT_URL'], env['VENDOR_URL'], env['SUPABASE_URL'],
+                      'https://*.example.test', 'http://private.example.test', alias + '/',
+                      alias + '?url', 'https://private.example.test:04102', 'https://user@private.example.test'):
+            with self.subTest(value=value), self.assertRaises(r.Stop):
+                r.check_runtime(dict(env, VENDOR_PRIVATE_ORIGIN=value))
+        env['VENDOR_PRIVATE_ORIGIN'] = 'https://private.example.test:4102'
+        self.assertEqual(target.snapshot(profile, REG)[1], env)
+        with self.assertRaises(r.Stop):
+            r.check_runtime(dict(env, PUBLIC_STOREFRONT_ORIGIN='https://demo.example.test'))
+        with patch.object(sys, 'argv', ['release.py', 'compose', '--private-aliases',
+                                       '--public-storefront', '--tunnel']), self.assertRaises(r.Stop):
+            r.main()
+        with patch.object(sys, 'argv', ['release.py', 'compose', '--private-aliases']):
+            r.main()
+        self.assertEqual(self.output.getvalue(), profile)
+        self.fake.env = SAVED.copy()
+        with self.assertRaises(r.Stop):
+            target.snapshot(profile, REG)
+        self.assertFalse(self.fake.puts)
+
     def test_tunnel_template_and_health(self):
         body = r.with_tunnel(BODY, (r.REPO / r.TUNNEL).read_text())
         self.assertEqual(body.count('\nservices:\n'), 1)
@@ -306,7 +337,7 @@ class ReleaseTests(unittest.TestCase):
             self.fake.homepage = b'<p>Access denied</p>'
             self.assertFalse(r.public_checks(self.fake.env))
 
-    def test_public_storefront_is_a_third_origin_with_no_credentials(self):
+    def enable_demo(self):
         self.protect_tunnel()
         demo = 'https://demo.example.test'
         self.fake.env.update(PUBLIC_STOREFRONT_ORIGIN=demo, CF_ACCESS_TEAM_URL='https://fixture.cloudflareaccess.com',
@@ -314,7 +345,57 @@ class ReleaseTests(unittest.TestCase):
                              PORTFOLIO_INTERNAL_KEY='e'*64, TURNSTILE_SITE_KEY='0x'+'p'*22,
                              TURNSTILE_SECRET_KEY='0x'+'s'*32)
         self.fake.demo = b'<div data-portfolio="demo" data-store-count="3">'
+        self.fake.shops = {}
+        for shop, items in r.DEMO_PRODUCTS.items():
+            path = '/stores/' + shop
+            self.fake.demo += f'<a href="{path}"></a>'.encode()
+            self.fake.shops[path] = b'<div data-portfolio="demo">' + b''.join(
+                f'<a href="{path}/products/{item}"></a>'.encode() for item in items)
         self.fake.denied = {'/login','/register','/auth/callback','/orders','/api/v1/orders/fixture'}
+
+    def test_public_check_requires_all_reviewed_links_on_the_correct_shop(self):
+        self.enable_demo()
+        self.assertTrue(r.verify_demo(self.fake.env))
+        self.assertEqual(len(self.fake.shops), 3)
+        for path, page in self.fake.shops.items():
+            self.assertEqual(page.count(b'/products/'), 6)
+            missing = page[:page.rfind(b'<a ')]
+            first = page[page.index(b'<a '):page.index(b'</a>') + 4]
+            cases = {
+                'missing': missing,
+                'duplicate': missing + first,
+                'misplaced': page.replace(path.encode(), b'/stores/other', 1),
+                'unexpected': page + b'<a href="/stores/other/products/extra"></a>',
+                'missing banner': page.replace(b'data-portfolio="demo"', b''),
+                'private setting': page + self.fake.env['VENDOR_URL'].encode(),
+                'link in script only': missing + b'<script>' + page[len(missing):] + b'</script>',
+            }
+            for reason, broken in cases.items():
+                with self.subTest(path=path, reason=reason), patch.dict(self.fake.shops, {path: broken}):
+                    self.assertFalse(r.verify_demo(self.fake.env))
+        for broken in (self.fake.demo.replace(b'atlantic-roasters', b'other'),
+                       self.fake.demo.replace(b'data-store-count="3"', b'data-store-count="2"')):
+            with patch.object(self.fake, 'demo', broken):
+                self.assertFalse(r.verify_demo(self.fake.env))
+
+    def test_incomplete_catalog_stops_public_upgrade_before_build_or_stack_write(self):
+        self.enable_demo()
+        tunnel = r.with_tunnel(BODY, (r.REPO / r.TUNNEL).read_text())
+        self.fake.body = r.with_portfolio(tunnel)
+        path = '/stores/atlantic-roasters'
+        self.fake.shops[path] = self.fake.shops[path].rsplit(b'<a ', 1)[0]
+        with patch.dict(os.environ, ACCESS, PUBLIC_STOREFRONT_ORIGIN=self.fake.env['PUBLIC_STOREFRONT_ORIGIN']), \
+                patch.object(sys, 'argv', ['release.py', 'deploy', '--tunnel', '--public-storefront']), \
+                patch.object(r, 'with_tunnel', return_value=tunnel), \
+                patch.object(r, 'publish') as publish:
+            with self.assertRaisesRegex(r.Stop, 'application routes'):
+                r.main()
+            publish.assert_not_called()
+            self.assertFalse(self.fake.puts)
+
+    def test_public_storefront_is_a_third_origin_with_no_credentials(self):
+        self.enable_demo()
+        demo = self.fake.env['PUBLIC_STOREFRONT_ORIGIN']
         with patch.dict(os.environ, ACCESS):
             self.assertFalse(r.public_checks(self.fake.env, public_storefront=True))
             os.environ['PUBLIC_STOREFRONT_ORIGIN'] = demo
@@ -325,7 +406,8 @@ class ReleaseTests(unittest.TestCase):
                 self.fake.denied.remove(route)
                 self.assertFalse(r.public_checks(self.fake.env, True))
                 self.fake.denied.add(route)
-            for field in ('TURNSTILE_SECRET_KEY','PORTFOLIO_INTERNAL_KEY','SUPABASE_URL','VENDOR_URL'):
+            for field in ('TURNSTILE_SECRET_KEY','PORTFOLIO_INTERNAL_KEY','SUPABASE_URL','VENDOR_URL',
+                          'CF_ACCESS_TEAM_URL','STOREFRONT_ACCESS_AUD','VENDOR_ACCESS_AUD'):
                 self.fake.demo += self.fake.env[field].encode()
                 self.assertFalse(r.public_checks(self.fake.env, True))
                 self.fake.demo = self.fake.demo[:-len(self.fake.env[field])]

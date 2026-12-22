@@ -1,11 +1,14 @@
 // Run after pnpm build. Exercise the real Next.js production routers against a loopback-only API.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createServer, request } from 'node:http';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
+import { install } from '../../../test/db/fixtures/install.mjs';
+import { catalog as seed } from '../../../test/db/fixtures/demo-catalog.mjs';
 
 const host = '127.0.0.1';
 const demo = 'demo.example.test';
@@ -13,29 +16,51 @@ const shop = 'shop.example.test';
 const vendor = 'vendor.example.test';
 const apiKey = randomBytes(32).toString('hex');
 const turnstile = '0x' + randomBytes(16).toString('hex');
-const catalog = {
-  stores: [
-    {
-      id: 'coffee',
-      slug: 'coffee',
-      name: 'Sample Roastery',
-      storeType: 'CAFETERIA',
-      createdAt: '2020-01-01',
-    },
-  ],
-  products: [
-    {
-      id: 'tidal',
-      slug: 'tidal',
-      storeId: 'coffee',
-      name: 'Sample Espresso',
-      images: [{ src: '/catalog/tidal.webp', main: true }],
-      tags: [],
-      availability: 'AVAILABLE',
-      price: { amount: '1950', currency: 'CAD' },
-    },
-  ],
-};
+
+async function guestCatalog() {
+  const db = new PGlite();
+  try {
+    await install(db);
+    const vendors = [randomUUID(), randomUUID(), randomUUID()];
+    for (const id of vendors) {
+      await db.query(
+        'insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values ($1,$2,now(),$3::jsonb)',
+        [id, id + '@example.test', JSON.stringify({ role: 'Vendor' })]
+      );
+    }
+    await db.exec(seed(vendors, 'apply-test-catalog'));
+    await db.exec('set role service_role');
+    return (await db.query('select public.portfolio_catalog_v1() as demo')).rows[0].demo;
+  } finally {
+    await db.close();
+  }
+}
+
+// Feed real rendered HTML into the release checker. Replace its HTTP transport entirely.
+function verifyRenderedCatalog(pages) {
+  const check = spawnSync(
+    'python3',
+    [
+      '-B',
+      '-c',
+      `
+import json, sys
+from collections import defaultdict
+from unittest.mock import patch
+sys.path.insert(0, 'scripts/ops')
+import release_portainer as release
+pages = json.load(sys.stdin)
+env = defaultdict(lambda: 'private-fixture', PUBLIC_STOREFRONT_ORIGIN='https://demo.example.test')
+def offline(origin, path, *, raw=False, denied=False):
+    return True if denied else pages[path].encode()
+with patch.object(release, 'request', offline):
+    assert release.verify_demo(env)
+`,
+    ],
+    { input: JSON.stringify(pages), encoding: 'utf8' }
+  );
+  assert.equal(check.status, 0, check.stderr);
+}
 
 async function listen(server) {
   server.listen(0, host);
@@ -68,7 +93,7 @@ function probe(port, hostname, path, method = 'GET', extra = {}) {
     req.end();
   });
 }
-async function start(t, client, api) {
+async function start(t, client, api, privateAlias) {
   const reservation = createServer();
   const port = await listen(reservation);
   await new Promise((done) => reservation.close(done));
@@ -83,8 +108,9 @@ async function start(t, client, api) {
         NODE_ENV: 'production',
         NEXT_TELEMETRY_DISABLED: '1',
         WEB_RUNTIME: 'test',
-        STOREFRONT_MODE: 'portfolio',
-        PUBLIC_STOREFRONT_ORIGIN: 'https://' + demo,
+        ...(privateAlias
+          ? { WEB_PRIVATE_ORIGIN: 'https://' + privateAlias }
+          : { STOREFRONT_MODE: 'portfolio', PUBLIC_STOREFRONT_ORIGIN: 'https://' + demo }),
         WEB_SITE_URL: 'https://' + (client === 'vendor' ? vendor : shop),
         WEB_VENDOR_URL: 'https://' + vendor,
         WEB_STOREFRONT_URL: 'https://' + shop,
@@ -119,7 +145,29 @@ async function start(t, client, api) {
   throw new Error('Build both clients before the portfolio integration test');
 }
 
+test('production private login accepts its own alias and rejects all other hosts', async (t) => {
+  const buyer = 'private.example.test:4101';
+  const seller = 'private.example.test:4102';
+  for (const [client, canonical, alias, other] of [
+    ['storefront', shop, buyer, seller],
+    ['vendor', vendor, seller, buyer],
+  ]) {
+    const port = await start(t, client, 'http://127.0.0.1:1', alias);
+    for (const hostname of [canonical, alias]) {
+      const login = await probe(port, hostname, '/login');
+      assert.equal(login.status, 200);
+      assert.match(login.text, /name="email"/);
+      assert.ok(!login.text.includes('private.example.test'));
+    }
+    for (const hostname of [demo, other, 'private.example.test']) {
+      const login = await probe(port, hostname, '/login', 'GET', { 'x-forwarded-host': alias });
+      assert.equal(login.status, 403);
+    }
+  }
+});
+
 test('production storefront shares guest pages, keeps auth and commerce private, and denies vendor traffic', async (t) => {
+  const catalog = await guestCatalog();
   const calls = [];
   let limited = false;
   const api = createServer((req, res) => {
@@ -143,7 +191,7 @@ test('production storefront shares guest pages, keeps auth and commerce private,
     authorization: 'Bearer fixture',
   });
   assert.equal(page.status, 200);
-  assert.ok(page.text.includes('data-portfolio="demo"') && page.text.includes('Sample Roastery'));
+  assert.ok(page.text.includes('data-portfolio="demo"') && page.text.includes('Atlantic Roasters'));
   assert.ok(!page.headers['set-cookie']);
   assert.match(page.headers['content-security-policy'], /nonce-/);
   assert.match(page.headers['cache-control'], /no-store/);
@@ -161,15 +209,23 @@ test('production storefront shares guest pages, keeps auth and commerce private,
   ]) {
     assert.equal(page.text.includes(value), false, 'Private setting or link in demo');
   }
+  const pages = { '/': page.text };
+  for (const store of catalog.stores) {
+    const path = '/stores/' + store.slug;
+    const response = await probe(port, demo, path);
+    assert.equal(response.status, 200);
+    pages[path] = response.text;
+  }
+  verifyRenderedCatalog(pages);
   const img = await probe(port, demo, '/_next/image?url=%2Fcatalog%2Ftidal.webp&w=640&q=75');
   assert.equal(img.status, 200, img.text.slice(0, 125));
   assert.match(img.headers['content-type'], /^image\//);
-  const details = await probe(port, demo, '/stores/coffee/products/tidal');
-  assert.ok(details.text.includes('Sample Espresso'));
+  const details = await probe(port, demo, '/stores/atlantic-roasters/products/tidal');
+  assert.ok(details.text.includes('Tidal House Blend'));
   assert.ok(
-    !(await probe(port, demo, '/stores/wrong/products/tidal')).text.includes('Sample Espresso')
+    !(await probe(port, demo, '/stores/wrong/products/tidal')).text.includes('Tidal House Blend')
   );
-  assert.ok(!(await probe(port, demo, '/stores?q=missing')).text.includes('Sample Roastery'));
+  assert.ok(!(await probe(port, demo, '/stores?q=missing')).text.includes('Atlantic Roasters'));
   assert.equal((await probe(port, demo, '/checkout')).status, 200);
   assert.equal((await probe(port, shop, '/login')).status, 403);
   assert.equal((await probe(port, vendor, '/')).status, 403);

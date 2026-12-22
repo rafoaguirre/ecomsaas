@@ -6,8 +6,22 @@ type RequestHeaders = Pick<Headers, 'get'>;
 type Audience = 'private' | 'public' | 'deny';
 const keys = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 
-function origin(value: string | undefined) {
-  return value && /^https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,63}$/.test(value) ? value : undefined;
+function origin(value: string | undefined, allowPort = false) {
+  if (!value?.startsWith('https://')) return;
+  try {
+    const { hostname, port, origin } = new URL(value);
+    if (
+      origin === value &&
+      (!port || (allowPort && port !== '0')) &&
+      hostname.length <= 253 &&
+      /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(hostname) &&
+      !/\.(localhost|local|internal|home|lan|arpa|localdomain)$/.test(hostname)
+    )
+      return value;
+  } catch {
+    // An invalid origin grants no access.
+  }
+  return undefined;
 }
 
 export function privateOnly() {
@@ -21,19 +35,23 @@ export async function webAudience(
   headers: RequestHeaders,
   app: 'storefront' | 'vendor'
 ): Promise<Audience> {
+  const otherSite = app === 'vendor' ? process.env.WEB_STOREFRONT_URL : process.env.WEB_VENDOR_URL;
   if (privateOnly()) {
     if (process.env.WEB_RUNTIME !== 'test') return 'private';
     // An old public route must not become the full storefront on a private profile rollback.
     const host = headers.get('host');
-    return host &&
-      ('https://' + host === process.env.WEB_SITE_URL || /^127\.0\.0\.1:(3001|3002)$/.test(host))
+    if (!host) return 'deny';
+    const requested = 'https://' + host;
+    if (requested === process.env.WEB_SITE_URL || /^127\.0\.0\.1:(3001|3002)$/.test(host))
+      return 'private';
+    // Only the private template can opt in. Never use this alias for Access or public routing.
+    const alias = origin(process.env.WEB_PRIVATE_ORIGIN, true);
+    return alias === requested && alias !== otherSite && alias !== process.env.WEB_SUPABASE_URL
       ? 'private'
       : 'deny';
   }
   const site = origin(process.env.WEB_SITE_URL);
-  const peer = origin(
-    app === 'vendor' ? process.env.WEB_STOREFRONT_URL : process.env.WEB_VENDOR_URL
-  );
+  const peer = origin(otherSite);
   const demo = origin(process.env.PUBLIC_STOREFRONT_ORIGIN);
   const issuer = process.env.CF_ACCESS_TEAM_URL;
   const audience = process.env.WEB_ACCESS_AUD;

@@ -15,6 +15,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from html.parser import HTMLParser
 from urllib.parse import urlencode, urlsplit
 
 REPO = Path(__file__).resolve().parents[2]
@@ -24,6 +25,7 @@ COMPOSE = 'docker-compose.portainer.yml'
 TAG = 'ECOMSAAS_IMAGE_TAG'
 TUNNEL = 'docker-compose.tunnel.yml'
 WEB_ORIGINS = ('STOREFRONT_URL', 'VENDOR_URL')
+PRIVATE_ORIGINS = ('STOREFRONT_PRIVATE_ORIGIN', 'VENDOR_PRIVATE_ORIGIN')
 SERVICES = ('api', 'worker', 'storefront', 'vendor')
 DIGEST = r'sha256:[0-9a-f]{64}'
 RELEASE = r'[0-9a-f]{12}-[0-9a-f]{32}'
@@ -74,6 +76,15 @@ def with_tunnel(body, overlay):
             all(line.startswith('#') for line in prefix.splitlines()) and
             body.count('\nservices:\n') == 1, 'Unexpected tunnel overlay.')
     return body.replace(marker, marker + services.rstrip() + '\n\n', 1)
+
+
+def with_private_aliases(body):
+    """Opt in without changing the default template or existing release fingerprints."""
+    for site, alias in zip(WEB_ORIGINS, PRIVATE_ORIGINS, strict=True):
+        marker = "      WEB_SITE_URL: '${%s:?Set %s}'\n" % (site, site)
+        require(body.count(marker) == 1, 'Unexpected private template.')
+        body = body.replace(marker, marker + "      WEB_PRIVATE_ORIGIN: '${%s:-}'\n" % alias)
+    return body
 
 
 def with_portfolio(body):
@@ -250,10 +261,15 @@ def valid_anon(value):
 
 def check_runtime(env):
     origins = [env[k] for k in (*WEB_ORIGINS, 'SUPABASE_URL')]
-    require(len(set(origins)) == 3, 'Client and Supabase origins must differ.')
+    aliases = [env[k] for k in PRIVATE_ORIGINS if env.get(k)]
+    require(not (aliases and env.get('PUBLIC_STOREFRONT_ORIGIN')),
+            'Private aliases and the public profile are mutually exclusive.')
+    origins.extend(aliases)
+    require(len(set(origins)) == len(origins), 'Client, Supabase and private origins must differ.')
     for value in origins:
         url = https_origin(value)
-        require(value == value.lower() and url.port != 443 and
+        canonical = 'https://' + url.hostname + (f':{url.port}' if url.port else '')
+        require(value == canonical and len(url.hostname) <= 253 and url.port != 443 and
                 re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}', url.hostname)
                 and url.hostname.split('.')[-1] not in ('localhost','local','internal','home','lan','arpa','localdomain'),
                 'Use lowercase HTTPS domain names without paths or default ports.')
@@ -323,6 +339,8 @@ class Portainer:
                 'Use 32 random bytes encoded as lowercase hex for Redis.')
         require(env.get('LOG_LEVEL', 'info') == 'info', 'Set worker LOG_LEVEL to info.')
         check_runtime(env)
+        require(('WEB_PRIVATE_ORIGIN:' in body) == any(env.get(key) for key in PRIVATE_ORIGINS),
+                'Use --private-aliases and at least one private origin together.')
         if env.get('STORAGE_ENDPOINT'):
             https_origin(env['STORAGE_ENDPOINT'])
         return body, env, st.get('UpdateDate')
@@ -427,16 +445,55 @@ def check_portfolio(env):
                 'Expected positive portfolio limits.')
 
 
+# Independent release expectations. Only request these fixed paths, never a URL from HTML.
+DEMO_PRODUCTS = {
+    'atlantic-roasters': ('first-light', 'breakwater', 'fog-bank', 'tidal', 'south-shore', 'night-watch'),
+    'northline-living': ('oat-mug', 'fern-vase', 'clay-bowl', 'tide-mug', 'sand-vase', 'sage-bowl'),
+    'harbour-and-field': ('rust-cap', 'moss-tote', 'navy-cap', 'sand-tote', 'spruce-cap', 'red-tote'),
+}
+
+
+class DemoPage(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.demo = False
+        self.stores = None
+        self.links = []
+
+    def handle_starttag(self, tag, attrs):
+        fields = dict(attrs)
+        if fields.get('data-portfolio') == 'demo':
+            self.demo = True
+        if 'data-store-count' in fields:
+            self.stores = fields['data-store-count']
+        href = fields.get('href') or ''
+        if tag == 'a' and href.startswith('/stores/'):
+            self.links.append(href)
+
+
 def verify_demo(env):
     origin = https_origin(env['PUBLIC_STOREFRONT_ORIGIN'])
-    page = request(origin, '/', raw=True)
-    if b'data-portfolio="demo"' not in page or b'data-store-count="3"' not in page:
-        return False
     private = (*WEB_ORIGINS, 'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY',
                'STRIPE_PUBLISHABLE_KEY', 'STRIPE_SECRET_KEY', 'TURNSTILE_SECRET_KEY',
+               'CF_ACCESS_TEAM_URL', 'STOREFRONT_ACCESS_AUD', 'VENDOR_ACCESS_AUD',
                'PORTFOLIO_INTERNAL_KEY', 'REDIS_PASSWORD', 'CLOUDFLARE_TUNNEL_TOKEN')
-    if any(env[name].encode() in page for name in private):
+
+    def matches(path, expected):
+        page = request(origin, path, raw=True)
+        if any(env[name].encode() in page for name in private):
+            return False
+        parsed = DemoPage()
+        parsed.feed(page.decode('utf-8'))
+        parsed.close()
+        return (parsed.demo and sorted(parsed.links) == sorted(expected) and
+                (path != '/' or parsed.stores == str(len(DEMO_PRODUCTS))))
+
+    if not matches('/', ['/stores/' + shop for shop in DEMO_PRODUCTS]):
         return False
+    for shop, items in DEMO_PRODUCTS.items():
+        path = '/stores/' + shop
+        if not matches(path, [path + '/products/' + item for item in items]):
+            return False
     return all(request(origin, path, denied=True) for path in
                ('/login', '/register', '/auth/callback', '/orders', '/api/v1/orders/fixture'))
 
@@ -470,9 +527,13 @@ def main():
     p.add_argument('tag', nargs='?', help='Previously published tag for rollback only')
     p.add_argument('--timeout', default=240, type=int, help='Verification window in seconds')
     p.add_argument('--tunnel', action='store_true', help='Include the Cloudflare Tunnel connector')
+    p.add_argument('--private-aliases', action='store_true',
+                   help='Enable exact alternate HTTPS origins on the private profile only.')
     p.add_argument('--public-storefront', action='store_true',
                    help='Add a public demo hostname with --tunnel. Both original sites stay private.')
     args = p.parse_args()
+    require(not (args.private_aliases and args.public_storefront),
+            'Private aliases cannot be used with the public storefront.')
     require(not args.public_storefront or (args.tunnel and args.action in ('compose', 'publish', 'check', 'deploy', 'rollback')),
             'Use --public-storefront with --tunnel and a release action.')
     require((args.action == 'rollback') == bool(args.tag), 'Supply a tag only for rollback.')
@@ -481,6 +542,8 @@ def main():
     body = compose(sha)
     if args.tunnel:
         body = with_tunnel(body, run(['git', 'show', f'{sha}:{TUNNEL}'], REPO))
+    if args.private_aliases:
+        body = with_private_aliases(body)
     if args.public_storefront:
         body = with_portfolio(body)
     if args.action == 'compose':

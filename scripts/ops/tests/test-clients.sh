@@ -5,6 +5,8 @@ script="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/build-clients.sh"
 export NEXT_PUBLIC_API_URL=https://api.example.test NEXT_PUBLIC_SUPABASE_URL=https://db.example.test
 export STOREFRONT_URL=https://shop.example.test VENDOR_URL=https://vendor.example.test
 export STOREFRONT_IMAGE_ORIGINS=https://runtime-only.example.test
+export STOREFRONT_PRIVATE_ORIGIN=https://private.example.test:4101 VENDOR_PRIVATE_ORIGIN=https://private.example.test:4102
+export WEB_PRIVATE_ORIGIN="$STOREFRONT_PRIVATE_ORIGIN"
 export NEXT_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_fixture NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_fixture
 export SUPABASE_SERVICE_ROLE_KEY=private-fixture STRIPE_SECRET_KEY=private-fixture PORTAINER_API_KEY=private-fixture
 export TURNSTILE_SECRET_KEY=private-fixture TURNSTILE_SITE_KEY=public-fixture PORTFOLIO_INTERNAL_KEY=private-fixture
@@ -18,6 +20,7 @@ exec 3>&1
 docker() {
   case "$1" in
     build)
+      [[ -z "${STOREFRONT_PRIVATE_ORIGIN-}${VENDOR_PRIVATE_ORIGIN-}${WEB_PRIVATE_ORIGIN-}" ]] || exit 34
       [[ -z "${TURNSTILE_SECRET_KEY-}${TURNSTILE_SITE_KEY-}${PORTFOLIO_INTERNAL_KEY-}${CF_ACCESS_TEAM_URL-}${PUBLIC_STOREFRONT_ORIGIN-}" ]] || exit 33
       [[ -z "${SUPABASE_SERVICE_ROLE_KEY-}${STRIPE_SECRET_KEY-}${PORTAINER_API_KEY-}" ]] || exit 21
       [[ "$*" != *private-fixture* && "$*" != *SERVICE_ROLE* && "$*" != *STRIPE_SECRET* ]] || exit 22
