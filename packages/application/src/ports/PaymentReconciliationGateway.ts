@@ -13,6 +13,8 @@ export interface ReconciledPaymentStatus {
   readonly amount?: number;
   readonly currency?: string;
   readonly failureReason?: string;
+  /** Present only on a cancellable or cancelled intent with no funds received or authorized. */
+  readonly cancellationOrderId?: string;
 }
 
 /**

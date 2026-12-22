@@ -50,7 +50,46 @@ it('rejects auth actions and commerce at the server even with middleware absent'
     headers: { ...headers, authorization: 'Bearer fixture', 'content-type': 'application/json' },
   });
   expect((await realCheckout(request)).status).toBe(403);
+  const cancellation = new Request(request.url + '/order/cancel', {
+    method: 'POST',
+    headers: request.headers,
+  });
+  expect((await realCheckout(cancellation)).status).toBe(403);
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('forwards cancellation only as an authenticated private POST and strips unrelated headers', async () => {
+  vi.stubEnv('STOREFRONT_MODE', 'private');
+  vi.stubEnv('PUBLIC_STOREFRONT_ORIGIN', undefined);
+  vi.stubEnv('WEB_RUNTIME', 'test');
+  const path = '/api/v1/stores/shop/checkout/order/cancel';
+  const send = (method: string, auth?: string) =>
+    realCheckout(
+      new Request('https://shop.example.test' + path, {
+        method,
+        headers: {
+          host: 'shop.example.test',
+          'content-type': 'application/json',
+          cookie: 'unrelated=fixture',
+          ...(auth ? { authorization: auth } : {}),
+        },
+      })
+    );
+  expect((await send('GET', 'Bearer fixture')).status).toBe(404);
+  expect((await send('POST')).status).toBe(401);
+  expect(fetcher).not.toHaveBeenCalled();
+  fetcher.mockResolvedValueOnce(Response.json({ kind: 'busy' }));
+  const result = await send('POST', 'Bearer fixture');
+  expect(await result.json()).toEqual({ kind: 'busy' });
+  expect(result.headers.get('cache-control')).toContain('no-store');
+  expect(fetcher).toHaveBeenCalledWith(
+    'http://api:3000' + path,
+    expect.objectContaining({
+      method: 'POST',
+      headers: { authorization: 'Bearer fixture', 'content-type': 'application/json' },
+      redirect: 'error',
+    })
+  );
 });
 
 it('checks origin, method, size, token bytes and configuration before verification', async () => {

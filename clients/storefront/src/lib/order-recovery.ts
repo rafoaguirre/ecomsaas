@@ -28,7 +28,7 @@ type Review = RecoveryTarget & {
   items: Pick<OrderResponse['items'][number], 'productName' | 'quantity'>[];
 };
 type Verify = { kind: 'verify'; intent: string };
-type Stopped = { kind: 'busy' | 'expired' | 'review' };
+type Stopped = { kind: 'busy' | 'expired' | 'review' | 'release' };
 export type Recovery = LegacyReview | Review | Verify | Stopped | { kind: 'unlinked' };
 export type Reopened = Verify | Stopped | (PaymentTarget & { kind: 'payment'; intent: string });
 
@@ -66,6 +66,9 @@ async function inspect(
   );
   const intent = order.payment.providerPaymentId ?? '';
   requireMatch(intent.trim());
+  if (order.status === 'PLACED' && order.payment.status === 'CANCELLED') {
+    return { kind: 'release' as const };
+  }
   const recentConfirmation =
     attempt?.confirming && (!attempt.confirmingAt || Date.now() - attempt.confirmingAt < 120000);
   if (recentConfirmation || order.payment.status === 'PAID') {
@@ -172,7 +175,7 @@ export function resumeCheckout(
         undefined,
         review.attemptId === undefined
       );
-      if (result.kind === 'verify') return result;
+      if (result.kind !== 'ready') return result;
       const { review: fresh, body, stillBound } = result;
       requireMatch(
         fresh.attemptId === review.attemptId &&

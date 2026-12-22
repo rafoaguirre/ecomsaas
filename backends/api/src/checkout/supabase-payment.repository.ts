@@ -1,5 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { PaymentRepository, CheckoutSnapshot } from '@ecomsaas/application/ports';
+import type {
+  PaymentRepository,
+  CheckoutSnapshot,
+  CheckoutCancellationStore,
+} from '@ecomsaas/application/ports';
 import { err, ok, type Result } from '@ecomsaas/domain';
 import type { Payment, PaymentStatus, CurrencyCode, PaymentMethod } from '@ecomsaas/domain';
 import {
@@ -25,9 +29,42 @@ type PaymentRow = {
   updated_at: string;
 };
 
+function checkoutParams(snapshot: CheckoutSnapshot) {
+  return {
+    p_order_id: snapshot.orderId,
+    p_user_id: snapshot.userId,
+    p_store_id: snapshot.storeId,
+    p_intent: snapshot.paymentIntentId,
+    p_fingerprint: snapshot.fingerprint,
+    p_amount: snapshot.amount,
+    p_currency: snapshot.currency,
+  };
+}
+
 @Injectable()
-export class SupabasePaymentRepository implements PaymentRepository {
+export class SupabasePaymentRepository implements PaymentRepository, CheckoutCancellationStore {
   constructor(@Inject(SUPABASE_CLIENT) private readonly supabase: SupabaseClient) {}
+
+  async cancellationStep(snapshot: CheckoutSnapshot, step: 'inspect' | 'claim' | 'finish') {
+    const { data, error } = await this.supabase.rpc('buyer_checkout_cancellation', {
+      ...checkoutParams(snapshot),
+      p_step: step,
+    });
+    if (error) throw new Error('Could not verify cancellation');
+    const state: unknown = data;
+    switch (state) {
+      case 'missing':
+      case 'busy':
+      case 'review':
+      case 'verify':
+      case 'recorded':
+      case 'ready':
+      case 'cancelled':
+        return state;
+      default:
+        throw new Error('Invalid cancellation state');
+    }
+  }
 
   async checkCheckoutPayment(
     snapshot: CheckoutSnapshot,
@@ -35,13 +72,7 @@ export class SupabasePaymentRepository implements PaymentRepository {
     previousApproval?: string
   ): Promise<'ready' | 'busy' | 'review'> {
     const { data, error } = await this.supabase.rpc('check_checkout_payment', {
-      p_order_id: snapshot.orderId,
-      p_user_id: snapshot.userId,
-      p_store_id: snapshot.storeId,
-      p_intent: snapshot.paymentIntentId,
-      p_fingerprint: snapshot.fingerprint,
-      p_amount: snapshot.amount,
-      p_currency: snapshot.currency,
+      ...checkoutParams(snapshot),
       p_approval_id: approvalId ?? null,
       p_previous_approval: previousApproval ?? null,
     });

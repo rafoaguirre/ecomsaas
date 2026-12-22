@@ -66,9 +66,65 @@ describe('Stripe payment recovery', () => {
     };
     const retrieve = vi.fn().mockResolvedValue(intent);
     const create = vi.fn();
-    Object.assign(gateway, { _stripe: { paymentIntents: { retrieve, create } } });
-    return { gateway, intent, retrieve, create };
+    const cancel = vi.fn();
+    Object.assign(gateway, { _stripe: { paymentIntents: { retrieve, create, cancel } } });
+    return { gateway, intent, retrieve, create, cancel };
   }
+
+  const snapshot = {
+    orderId: input.orderId,
+    storeId: 'store',
+    userId: 'buyer',
+    fingerprint: 'a'.repeat(64),
+    paymentIntentId: input.existingIntentId,
+    amount: '2000',
+    currency: 'USD',
+  };
+  it.each([
+    { status: 'processing' },
+    { status: 'requires_action' },
+    { status: 'requires_confirmation' },
+    { status: 'requires_capture' },
+    { status: 'unknown' },
+    { id: 'pi_other' },
+    { metadata: { orderId: 'other' } },
+    { amount: 1000 },
+    { currency: 'cad' },
+    { amount_received: 100 },
+    { amount_capturable: 1 },
+    { amount_capturable: undefined },
+    { amount_received: undefined },
+  ])('refuses unsafe provider evidence %j before and after cancellation', async (change) => {
+    const { gateway, intent, retrieve, cancel } = fixture();
+    retrieve.mockResolvedValue({ ...intent, amount_capturable: 0, ...change });
+    cancel.mockResolvedValue({ ...intent, amount_capturable: 0, status: 'canceled', ...change });
+    expect(await gateway.inspectCancellation(snapshot)).toBe('review');
+    expect(await gateway.cancelUnpaidIntent(snapshot)).toBe('review');
+  });
+  it('uses the same cancellation key after lost responses and recognizes paid or cancelled retries', async () => {
+    const { gateway, intent, retrieve, cancel, create } = fixture();
+    const unpaid = { ...intent, amount_capturable: 0 };
+    const cancelled = { ...unpaid, status: 'canceled' };
+    retrieve
+      .mockResolvedValueOnce(unpaid)
+      .mockResolvedValueOnce(cancelled)
+      .mockResolvedValueOnce({ ...unpaid, status: 'succeeded', amount_received: 2000 })
+      .mockRejectedValueOnce(new Error('timeout'));
+    cancel.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(cancelled);
+    expect(await gateway.inspectCancellation(snapshot)).toBe('unpaid');
+    expect(await gateway.cancelUnpaidIntent(snapshot)).toBe('review');
+    expect(await gateway.cancelUnpaidIntent(snapshot)).toBe('cancelled');
+    expect(cancel).toHaveBeenCalledWith(
+      snapshot.paymentIntentId,
+      {},
+      { idempotencyKey: 'buyer-cancel-order-pi_original' }
+    );
+    expect(cancel.mock.calls[0]).toEqual(cancel.mock.calls[1]);
+    expect(await gateway.inspectCancellation(snapshot)).toBe('cancelled');
+    expect(await gateway.inspectCancellation(snapshot)).toBe('verify');
+    expect(await gateway.inspectCancellation(snapshot)).toBe('review');
+    expect(create).not.toHaveBeenCalled();
+  });
 
   it.each([
     { status: 'processing' },

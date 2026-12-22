@@ -5,6 +5,8 @@ import type { AuthUser } from '../auth/types/auth-user';
 import type {
   OrderRepository,
   PaymentGateway,
+  CheckoutCancellationGateway,
+  CheckoutCancellationStore,
   PaymentRepository,
   WebhookEventLog,
 } from '@ecomsaas/application/ports';
@@ -15,9 +17,9 @@ describe('CheckoutService', () => {
   let placeOrder: PlaceOrder;
   let confirmOrder: ConfirmOrder;
   let orderRepository: OrderRepository;
-  let paymentGateway: PaymentGateway;
+  let paymentGateway: PaymentGateway & CheckoutCancellationGateway;
   let webhookEventLog: WebhookEventLog;
-  let paymentRepository: PaymentRepository;
+  let paymentRepository: PaymentRepository & CheckoutCancellationStore;
   let service: CheckoutService;
 
   beforeEach(() => {
@@ -33,6 +35,8 @@ describe('CheckoutService', () => {
     } as unknown as OrderRepository;
     paymentGateway = {
       provider: 'stripe',
+      inspectCancellation: vi.fn(),
+      cancelUnpaidIntent: vi.fn(),
       readPaymentIntent: vi.fn(),
       createPaymentIntent: vi.fn(),
       confirmPaymentIntent: vi.fn(),
@@ -45,6 +49,7 @@ describe('CheckoutService', () => {
       record: vi.fn(),
     };
     paymentRepository = {
+      cancellationStep: vi.fn(),
       checkCheckoutPayment: vi.fn().mockResolvedValue('ready'),
       attachIntent: vi.fn(),
       record: vi.fn(),

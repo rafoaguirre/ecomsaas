@@ -9,6 +9,8 @@ interface StripePaymentIntent {
   status: string;
   amount: number;
   amount_received: number;
+  amount_capturable: number;
+  metadata?: { orderId?: string };
   currency: string;
   last_payment_error?: {
     message?: string | null;
@@ -20,6 +22,16 @@ interface StripePaymentClient {
     retrieve(paymentIntentId: string): Promise<StripePaymentIntent>;
     cancel(paymentIntentId: string): Promise<StripePaymentIntent>;
   };
+}
+
+export function stripeCancellationOrder(intent: StripePaymentIntent) {
+  if (
+    (intent.status === 'requires_payment_method' || intent.status === 'canceled') &&
+    intent.amount_received === 0 &&
+    intent.amount_capturable === 0
+  )
+    return intent.metadata?.orderId;
+  return undefined;
 }
 
 export class StripePaymentReconciliationGateway
@@ -34,6 +46,7 @@ export class StripePaymentReconciliationGateway
     return {
       providerPaymentId: paymentIntent.id,
       rawStatus: paymentIntent.status,
+      cancellationOrderId: stripeCancellationOrder(paymentIntent),
       amount:
         paymentIntent.status === 'succeeded' ? paymentIntent.amount_received : paymentIntent.amount,
       currency: paymentIntent.currency,
@@ -47,6 +60,7 @@ export class StripePaymentReconciliationGateway
     return {
       providerPaymentId: payment.id,
       rawStatus: payment.status,
+      cancellationOrderId: stripeCancellationOrder(payment),
       state: mapStripePaymentState(payment.status),
       amount: payment.amount,
       currency: payment.currency,

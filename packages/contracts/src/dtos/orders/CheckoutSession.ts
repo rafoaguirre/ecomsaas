@@ -13,12 +13,19 @@ export interface CheckoutSessionResponse {
   providerData: Record<string, unknown>;
 }
 
-export type CheckoutRecoveryRequest = Pick<
+type CheckoutPaymentSnapshot = Pick<
   CheckoutSessionResponse,
   'paymentIntentId' | 'amount' | 'currency'
 > & {
   fingerprint: string;
-} & ({ mode: 'resume' } | { mode: 'approve'; previousApproval?: string });
+};
+export type CheckoutCancellationRequest = CheckoutPaymentSnapshot;
+export interface CheckoutCancellationResponse {
+  kind: 'cancelled' | 'busy' | 'verify' | 'review';
+}
+
+export type CheckoutRecoveryRequest = CheckoutPaymentSnapshot &
+  ({ mode: 'resume' } | { mode: 'approve'; previousApproval?: string });
 
 export type CheckoutRecoveryResponse =
   | { kind: 'ready'; session: CheckoutSessionResponse }

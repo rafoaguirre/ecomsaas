@@ -1,5 +1,6 @@
 import { confirmPurchase, paymentIsCurrent } from './payment-approval';
 import { createHash } from 'node:crypto';
+import { cancelCheckout } from './cancel-checkout';
 import { inspectRecovery, resumeCheckout, finishLegacyCheckout } from './order-recovery';
 import { guestSnapshot, transferGuest } from './guest-transfer';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
@@ -521,6 +522,78 @@ describe('checkout recovery', () => {
       post.mockResolvedValue({ ...session, ...stored.total });
       return { stored, original };
     }
+    async function cancellation() {
+      const { stored } = await linked();
+      const snapshot = {
+        ...stored.total,
+        paymentIntentId: 'one',
+        fingerprint: stored.metadata.fingerprint,
+      };
+      const signal = new AbortController().signal;
+      const run = () => cancelCheckout(cart, { ...target, buyerId: 'buyer', snapshot }, signal);
+      return { stored, run, snapshot, signal };
+    }
+
+    it('cancels only the reviewed reservation and leaves both carts and receipts untouched', async () => {
+      const { snapshot, signal, run } = await cancellation();
+      const key = 'ecom.checkout.buyer.a';
+      const original = localStorage.getItem(key);
+      const items = cart.getState().items;
+      post.mockResolvedValue({ kind: 'cancelled' });
+      expect(await run()).toBe('cancelled');
+      expect(post).toHaveBeenCalledExactlyOnceWith(
+        '/api/v1/stores/a/checkout/first/cancel',
+        snapshot,
+        { signal }
+      );
+      expect(cart.getState().items).toEqual(items);
+      expect(localStorage.getItem(key)).toBe(original);
+    });
+    it('rejects a changed account, amount, intent, store, reference or fingerprint before posting', async () => {
+      const { stored, run } = await cancellation();
+      for (const change of [
+        { userId: 'other' },
+        { storeId: 'other' },
+        { referenceId: 'other' },
+        { total: { ...stored.total, amount: '100' } },
+        { payment: { ...stored.payment, providerPaymentId: 'two' } },
+        { metadata: { ...stored.metadata, fingerprint: 'b'.repeat(64) } },
+      ]) {
+        get.mockResolvedValueOnce({ ...stored, ...change });
+        await expect(run()).rejects.toThrow();
+      }
+      getUser.mockResolvedValue({ data: { user: { id: 'other' } } });
+      await expect(run()).rejects.toThrow();
+      expect(post).not.toHaveBeenCalled();
+    });
+    it.each([
+      ['PAID', 'CONFIRMED', 'verify'],
+      ['PROCESSING', 'PLACED', 'review'],
+      ['CANCELLED', 'CANCELLED', 'cancelled'],
+    ])('rechecks %s before sending a cancellation', async (status, state, result) => {
+      const { stored, run } = await cancellation();
+      get.mockResolvedValue({ ...stored, ...order(status, state) });
+      expect(await run()).toBe(result);
+      expect(post).not.toHaveBeenCalled();
+    });
+    it('finishes an interrupted release without offering another payment', async () => {
+      const { stored, run } = await cancellation();
+      get.mockResolvedValue({ ...stored, ...order('CANCELLED', 'PLACED') });
+      expect(await inspectRecovery(cart, target)).toEqual({ kind: 'release' });
+      expect(post).not.toHaveBeenCalled();
+      post.mockResolvedValue({ kind: 'cancelled' });
+      expect(await run()).toBe('cancelled');
+      expect(post).toHaveBeenCalledOnce();
+    });
+    it('does not queue a second tab or retire the attempt on a lost reply', async () => {
+      const { run } = await cancellation();
+      const original = localStorage.getItem('ecom.checkout.buyer.a');
+      post.mockRejectedValue(new Error('connection lost'));
+      const results = await Promise.allSettled([run(), run()]);
+      expect(results.map((result) => result.status)).toEqual(['rejected', 'rejected']);
+      expect(post).toHaveBeenCalledOnce();
+      expect(localStorage.getItem('ecom.checkout.buyer.a')).toBe(original);
+    });
     async function review() {
       const state = await inspectRecovery(cart, target);
       if (state.kind !== 'resume') throw new Error('Missing resume');

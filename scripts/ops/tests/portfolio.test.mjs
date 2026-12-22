@@ -244,6 +244,7 @@ test('production storefront shares guest pages, keeps auth and commerce private,
   }
   assert.equal((await probe(port, demo, '/', 'POST', { 'next-action': 'fixture' })).status, 404);
   assert.equal((await probe(port, demo, '/api/v1/stores/shop/checkout', 'POST')).status, 404);
+  assert.equal((await probe(port, demo, '/api/v1/stores/shop/checkout/order/cancel', 'POST')).status, 404);
   assert.equal((await probe(port, demo, '/demo/complete', 'POST')).status, 403);
   limited = true;
   assert.equal((await probe(port, demo, '/stores')).status, 429);

@@ -26,6 +26,9 @@ describe('StripePaymentReconciliationGateway', () => {
         cancel: vi.fn().mockResolvedValue({
           id: 'pi_123',
           status: 'canceled',
+          amount_received: 0,
+          amount_capturable: 0,
+          metadata: { orderId: 'order' },
           amount: 2000,
           currency: 'cad',
         }),
@@ -34,6 +37,7 @@ describe('StripePaymentReconciliationGateway', () => {
     const gateway = new StripePaymentReconciliationGateway(stripe);
     await expect(gateway.cancelPayment('pi_123')).resolves.toMatchObject({
       state: 'cancelled',
+      cancellationOrderId: 'order',
       providerPaymentId: 'pi_123',
     });
     expect(stripe.paymentIntents.cancel).toHaveBeenCalledWith('pi_123');

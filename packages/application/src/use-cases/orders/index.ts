@@ -21,4 +21,5 @@ export type {
 
 export { StartCheckout } from './StartCheckout';
 export { HandlePaymentEvent } from './HandlePaymentEvent';
+export { CancelCheckout } from './CancelCheckout';
 export { RecoverCheckout } from './RecoverCheckout';
