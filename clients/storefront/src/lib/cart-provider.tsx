@@ -8,13 +8,20 @@ import { createCartStore, type CartApi, type CartState } from './cart-store';
 import { cartKey, legacyCartKey, shopper, type CartScope } from './cart-scope';
 import { createClient } from './supabase/client';
 
-type View = { cart: CartApi; status: 'loading' | 'ready' | 'storage' | 'auth' };
+type View = {
+  demoSiteKey?: string;
+  cart: CartApi;
+  status: 'loading' | 'ready' | 'storage' | 'auth';
+};
 const Context = createContext<View | null>(null);
 const identityKey = 'ecomsaas-cart:v2:identity';
 function useCart() {
   const view = useContext(Context);
   if (!view) throw new Error('CartProvider is missing');
   return view;
+}
+export function useDemoSiteKey() {
+  return useCart().demoSiteKey;
 }
 export function useCartApi() {
   return useCart().cart;
@@ -37,7 +44,15 @@ export function CartBoundary({ children }: { children: ReactNode }) {
     ) : null;
   return <div key={cart.generation}>{children}</div>;
 }
-export function CartProvider({ initial, children }: { initial: CartScope; children: ReactNode }) {
+export function CartProvider({
+  initial,
+  children,
+  demoSiteKey,
+}: {
+  initial: CartScope;
+  demoSiteKey?: string;
+  children: ReactNode;
+}) {
   const router = useRouter();
   const [neutral] = useState(() => createCartStore({ kind: 'unknown' }));
   const [view, setView] = useState<View>({ cart: neutral, status: 'loading' });
@@ -45,7 +60,7 @@ export function CartProvider({ initial, children }: { initial: CartScope; childr
   const generation = useRef(0);
   const serverKey = cartKey(initial);
   useEffect(() => {
-    const auth = createClient().auth;
+    const auth = demoSiteKey ? null : createClient().auth;
     let current = neutral;
     let disposed = false;
     let request = 0;
@@ -70,7 +85,7 @@ export function CartProvider({ initial, children }: { initial: CartScope; childr
       if (invalidate) hide('loading');
       let scope: CartScope;
       try {
-        const { data, error } = await auth.getUser();
+        const { data, error } = auth ? await auth.getUser() : { data: { user: null }, error: null };
         scope = shopper(data.user, error);
       } catch {
         scope = { kind: 'unknown' };
@@ -96,7 +111,7 @@ export function CartProvider({ initial, children }: { initial: CartScope; childr
         // A change event is a hint to fetch the session. Never trust a stored ID.
         if (notify && localStorage.getItem(identityKey) !== key)
           localStorage.setItem(identityKey, key);
-        setLegacy(localStorage.getItem(legacyCartKey) !== null);
+        setLegacy(!!auth && localStorage.getItem(legacyCartKey) !== null);
         await next.persist.rehydrate();
         if (disposed || seq !== request) {
           next.dispose();
@@ -114,7 +129,7 @@ export function CartProvider({ initial, children }: { initial: CartScope; childr
         void resolve(true, false);
         return;
       }
-      if (event.key === legacyCartKey) setLegacy(event.newValue !== null);
+      if (auth && event.key === legacyCartKey) setLegacy(event.newValue !== null);
       if (event.key === current.key)
         void current.persist.rehydrate().catch(() => {
           /* store reports the failure */
@@ -132,20 +147,20 @@ export function CartProvider({ initial, children }: { initial: CartScope; childr
         hide('loading');
       }
     }
-    const {
-      data: { subscription },
-    } = auth.onAuthStateChange((event: AuthChangeEvent, session: Session | null) => {
-      if (event === 'INITIAL_SESSION') return;
-      const next = shopper(session?.user ?? null, null);
-      if (!matches(next)) {
-        request++;
-        hide('loading');
-        // Supabase may still hold the auth lock during its callback.
-        setTimeout(() => {
-          if (!disposed) void resolve();
-        }, 0);
+    const subscription = auth?.onAuthStateChange(
+      (event: AuthChangeEvent, session: Session | null) => {
+        if (event === 'INITIAL_SESSION') return;
+        const next = shopper(session?.user ?? null, null);
+        if (!matches(next)) {
+          request++;
+          hide('loading');
+          // Supabase may still hold the auth lock during its callback.
+          setTimeout(() => {
+            if (!disposed) void resolve();
+          }, 0);
+        }
       }
-    });
+    ).data.subscription;
     window.addEventListener('storage', storage);
     window.addEventListener('focus', focus);
     window.addEventListener('pageshow', restored);
@@ -154,13 +169,13 @@ export function CartProvider({ initial, children }: { initial: CartScope; childr
     return () => {
       disposed = true;
       current.dispose();
-      subscription.unsubscribe();
+      subscription?.unsubscribe();
       window.removeEventListener('storage', storage);
       window.removeEventListener('focus', focus);
       window.removeEventListener('pageshow', restored);
       window.removeEventListener('pagehide', suspend);
     };
-  }, [serverKey, router, neutral]);
+  }, [serverKey, router, neutral, demoSiteKey]);
   function acknowledge() {
     try {
       localStorage.removeItem(legacyCartKey);
@@ -171,7 +186,7 @@ export function CartProvider({ initial, children }: { initial: CartScope; childr
     }
   }
   return (
-    <Context.Provider value={view}>
+    <Context.Provider value={{ ...view, demoSiteKey }}>
       {legacy && (
         <aside className="bg-amber-50 p-3 text-center text-sm">
           Older carts need rebuilding on this device. Check{' '}
@@ -191,12 +206,17 @@ export function CartProvider({ initial, children }: { initial: CartScope; childr
             : 'We couldn’t load or save your cart. Enable site storage.'}{' '}
           <button className="underline" onClick={() => window.location.reload()}>
             Reload
-          </button>{' '}
-          or check{' '}
-          <Link className="underline" href="/orders">
-            My Orders
-          </Link>{' '}
-          before paying again.
+          </button>
+          {!demoSiteKey && (
+            <>
+              {' '}
+              or check{' '}
+              <Link className="underline" href="/orders">
+                My Orders
+              </Link>{' '}
+              before paying again.
+            </>
+          )}
         </div>
       )}
       {children}

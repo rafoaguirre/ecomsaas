@@ -55,6 +55,7 @@ export function SearchBar({
       </svg>
       <ShadcnInput
         type="search"
+        maxLength={80}
         aria-label="Search stores"
         placeholder="Search stores…"
         defaultValue={defaultValue}

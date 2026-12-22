@@ -33,7 +33,5 @@ gha-creds-*.json
 **/portainer-release*.json
 **/__pycache__/
 
-# The public demo has its own build and local Worker settings.
-clients/portfolio
 **/.dev.vars*
 **/.wrangler

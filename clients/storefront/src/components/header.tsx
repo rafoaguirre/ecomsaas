@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { logout } from '@/app/(auth)/actions';
 import { Logo } from '@/components/logo';
-import { useCartApi } from '@/lib/cart-provider';
+import { useCartApi, useDemoSiteKey } from '@/lib/cart-provider';
 import { CartButton } from '@/components/cart-button';
 
 function StoreLinks({ signedIn }: { signedIn: boolean }) {
@@ -35,11 +35,13 @@ function StoreLinks({ signedIn }: { signedIn: boolean }) {
 
 export function Header({ user }: { user: { email?: string } | null }) {
   const { scope } = useCartApi();
-  const vendor =
-    runtimeValue('VENDOR_URL') ??
-    (runtimeValue('SITE_URL')?.startsWith('http://localhost:')
-      ? 'http://localhost:3002'
-      : undefined);
+  const demo = useDemoSiteKey();
+  const vendor = demo
+    ? undefined
+    : (runtimeValue('VENDOR_URL') ??
+      (runtimeValue('SITE_URL')?.startsWith('http://localhost:')
+        ? 'http://localhost:3002'
+        : undefined));
   return (
     <>
       <header className="sticky top-0 z-40 border-b border-border bg-white/95 backdrop-blur print:hidden">
@@ -55,7 +57,7 @@ export function Header({ user }: { user: { email?: string } | null }) {
           </nav>
           <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
             <CartButton />
-            {user ? (
+            {demo ? null : user ? (
               <>
                 <span className="hidden max-w-48 truncate text-sm text-muted lg:inline">
                   {user.email}

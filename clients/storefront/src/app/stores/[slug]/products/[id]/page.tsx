@@ -14,9 +14,9 @@ interface PageProps {
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const { id } = await params;
+  const { slug, id } = await params;
   try {
-    const product = await fetchProduct(id);
+    const product = await fetchProduct(id, slug);
     return {
       title: `${product.name} — EcomSaaS`,
       description: product.description ?? `Buy ${product.name} on EcomSaaS.`,
@@ -31,7 +31,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
 
   let product;
   try {
-    product = await fetchProduct(id);
+    product = await fetchProduct(id, slug);
   } catch {
     notFound();
   }

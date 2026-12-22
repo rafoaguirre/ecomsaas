@@ -1,7 +1,7 @@
 'use client';
 
 import { runtimeValue } from '@ecomsaas/api-client';
-import { loadStripe } from '@stripe/stripe-js';
+import { loadStripe } from '@stripe/stripe-js/pure';
 import { Elements } from '@stripe/react-stripe-js';
 import type { ReactNode } from 'react';
 
