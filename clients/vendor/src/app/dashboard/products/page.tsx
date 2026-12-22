@@ -1,3 +1,4 @@
+import { runtimeValue } from '@ecomsaas/api-client';
 import Image from 'next/image';
 import { ListCell } from '@/components/list-cell';
 import Link from 'next/link';
@@ -14,7 +15,7 @@ import { requireStoreId } from '@/lib/auth';
 import { DeleteButton } from './delete-button';
 
 function CatalogThumbnail({ images }: { images: unknown }) {
-  const origin = process.env.NEXT_PUBLIC_STOREFRONT_URL;
+  const origin = runtimeValue('STOREFRONT_URL');
   if (!origin || !Array.isArray(images)) return null;
   const src = (images.find((image) => image?.main) ?? images[0])?.src;
   if (typeof src !== 'string' || !/^\/catalog\/[a-z0-9-]{1,64}\.webp$/.test(src)) return null;

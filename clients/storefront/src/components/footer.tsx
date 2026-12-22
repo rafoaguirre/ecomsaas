@@ -1,3 +1,4 @@
+import { runtimeValue } from '@ecomsaas/api-client';
 import Link from 'next/link';
 import { Logo } from '@/components/logo';
 
@@ -37,7 +38,7 @@ export function Footer() {
             <ul className="mt-3 space-y-2">
               <li>
                 <a
-                  href={process.env.NEXT_PUBLIC_VENDOR_URL ?? 'http://localhost:3002'}
+                  href={runtimeValue('VENDOR_URL') ?? 'http://localhost:3002'}
                   className="text-sm text-muted hover:text-foreground"
                 >
                   Vendor Dashboard
@@ -45,7 +46,7 @@ export function Footer() {
               </li>
               <li>
                 <a
-                  href={`${process.env.NEXT_PUBLIC_VENDOR_URL ?? 'http://localhost:3002'}/register`}
+                  href={`${runtimeValue('VENDOR_URL') ?? 'http://localhost:3002'}/register`}
                   className="text-sm text-muted hover:text-foreground"
                 >
                   Become a Vendor

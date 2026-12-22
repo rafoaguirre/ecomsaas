@@ -170,7 +170,7 @@ Start the current local infrastructure stack, which provisions Redis and the sta
 docker compose up -d
 ```
 
-**Five-service Portainer test deployment** packages both web apps, API, worker and Redis in one stack with loopback ports. Follow the [first release and rollback guide](docs/PORTAINER_DEPLOYMENT.md). Run `./scripts/ops/release-portainer.sh plan` for an offline preview.
+**Portainer test deployment** packages both web apps, API, worker, Redis and an automatic Stripe test listener in one stack. Set application origins and credentials at runtime. An [optional Cloudflare Tunnel](docs/PORTAINER_DEPLOYMENT.md#optional-cloudflare-tunnel) connects the two web applications. Follow the [first release and rollback guide](docs/PORTAINER_DEPLOYMENT.md). Run `./scripts/ops/release-portainer.sh plan` for an offline preview.
 
 **Backend-only Portainer deployment** uses the API, persistent worker, and authenticated Redis on your existing host. Build and test the actual image startup with `scripts/ops/build-ecomsaas-images.sh`. For Compose CLI, copy `portainer.env.example` to `portainer.env`, configure credentials and the published tag, then run `docker compose --env-file portainer.env -f docker-compose.ecomsaas.local.yml up -d`. For Portainer Git or upload deployment, enter those same variables in the stack UI. Each service receives an explicit subset of variables from Compose. The Docker host must reach the configured registry. See [deployment profiles and costs](./infra/terraform/README.md#deployment-profiles-and-costs).
 
@@ -238,7 +238,7 @@ pnpm --filter @ecomsaas/vendor dev     # Vendor     → http://localhost:3002
 
 ### Stripe Webhooks (Local Dev)
 
-For a private Docker test stack, use the [Compose listener](docs/PORTFOLIO_DEMO.md#stripe-test-listener). For local development without that listener, run in a separate terminal.
+The Portainer test stack starts its [Compose listener](docs/PORTFOLIO_DEMO.md#stripe-test-listener). For local development without that listener, run in a separate terminal.
 
 ```bash
 stripe listen --forward-to localhost:3000/api/v1/webhooks/stripe

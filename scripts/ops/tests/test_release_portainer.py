@@ -30,7 +30,8 @@ SAVED = dict(REGISTRY=REG, ECOMSAAS_IMAGE_TAG=OLD, STRIPE_SECRET_KEY='sk_test_fi
              SUPABASE_URL=ENV['NEXT_PUBLIC_SUPABASE_URL'], SUPABASE_ANON_KEY=ENV['NEXT_PUBLIC_SUPABASE_ANON_KEY'],
              CORS_ORIGIN=ENV['STOREFRONT_URL'] + ',' + ENV['VENDOR_URL'],
              SUPABASE_SERVICE_ROLE_KEY='private-fixture', SUPABASE_JWT_SECRET='private-fixture',
-             STRIPE_WEBHOOK_SECRET='private-fixture')
+             STOREFRONT_URL=ENV['STOREFRONT_URL'], VENDOR_URL=ENV['VENDOR_URL'],
+             STRIPE_PUBLISHABLE_KEY=ENV['NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY'])
 SAVED.update({s.upper() + '_DIGEST': 'sha256:' + 'b' * 64 for s in r.SERVICES})
 HEALTH = {'status': 'ok', 'checks': {'redis': 'ok', 'database': 'ok'}}
 
@@ -41,20 +42,21 @@ class Simulator:
         self.env = SAVED.copy()
         self.extra = {}
         self.body = BODY
-        self.health = HEALTH
+        self.unhealthy = set()
+        self.tunnel = False
         self.homepage = b'<p data-store-count="0">No stores found</p>'
         self.status = [1]
         self.health_requests = 0
         self.digest = DIG
         self.logs = b'Worker ready\nJob processors registered\nIn-process cron scheduler started\n'
 
-    def __call__(self, origin, path, key=None, payload=None, raw=False):
-        if origin.hostname == 'api.example.test':
-            assert key is None and path == '/health'
-            self.health_requests += 1
-            return self.health
+    def __call__(self, origin, path, key=None, payload=None, raw=False, access=False):
+        if access:
+            assert origin.hostname in ('shop.example.test', 'vendor.example.test')
+            assert key is None
         if origin.hostname == 'shop.example.test' and path == '/':
             assert key is None and raw
+            self.health_requests += 1
             return self.homepage
         if origin.hostname in ('shop.example.test', 'vendor.example.test'):
             assert key is None and path == '/login' and raw
@@ -75,10 +77,10 @@ class Simulator:
             return {'StackFileContent': self.body}
         assert path.startswith('/api/endpoints/2/docker/')
         if 'containers/json?' in path:
-            return [dict(Id=str(i) * 64, State='running', ImageID=DIG, Status='Up (healthy)',
+            return [dict(Id=str(i) * 64, State='running', ImageID=DIG, Status='Up (unhealthy)' if s in self.unhealthy else 'Up (healthy)',
                          Labels={'com.ecomsaas.release': self.env[r.TAG],
                             'com.docker.compose.service': s, 'com.docker.compose.project': 'testing'})
-                    for i, s in enumerate(['api', 'worker', 'redis', 'storefront', 'vendor'])]
+                    for i, s in enumerate(['api', 'worker', 'redis', 'storefront', 'vendor', 'stripe'] + (['cloudflared'] if self.tunnel else []))]
         if '/images/' in path:
             return dict(RepoDigests=[f'{REG}/ecomsaas/{s}@{self.digest}' for s in r.SERVICES])
         if '/logs?' in path:
@@ -94,7 +96,7 @@ class ReleaseTests(unittest.TestCase):
         self.check_main = r.exact_main
         self.fake = Simulator()
         self.output = io.StringIO()
-        profile = [BODY, 'linux/amd64', *(ENV[k] for k in r.PUBLIC)]
+        profile = [BODY, 'linux/amd64']
         self.rec = dict(registry=REG, commit=SHA, tag=NEW, digests=dict.fromkeys(r.SERVICES, DIG),
                         profile=hashlib.sha256(json.dumps(profile).encode()).hexdigest())
         self.folder = tempfile.TemporaryDirectory()
@@ -113,16 +115,16 @@ class ReleaseTests(unittest.TestCase):
                                             digests=dict.fromkeys(r.SERVICES, 'sha256:' + 'b' * 64))))
 
     def test_verify_catalog_even_when_api_and_logins_respond(self):
-        self.assertTrue(r.public_checks())
+        self.assertTrue(r.public_checks(self.fake.env))
         self.fake.homepage = b'<p data-store-count="12">12 stores found</p>'
-        self.assertTrue(r.public_checks())
+        self.assertTrue(r.public_checks(self.fake.env))
         self.fake.homepage = b'<p>Unable to load stores.</p>'
-        self.assertFalse(r.public_checks())
+        self.assertFalse(r.public_checks(self.fake.env))
 
     def test_invalid_origin_and_wrong_previous_digest_stop_before_build(self):
         for value in (ENV['NEXT_PUBLIC_SUPABASE_URL'], ENV['VENDOR_URL'], ENV['NEXT_PUBLIC_API_URL'],
                       'https://Shop.example.test', 'https://shop.example.test:443'):
-            with patch.dict(os.environ, STOREFRONT_URL=value), self.assertRaises(r.Stop):
+            with patch.dict(self.fake.env, STOREFRONT_URL=value), self.assertRaises(r.Stop):
                 r.main()
         self.fake.env['API_DIGEST'] = DIG
         with patch.object(r, 'publish', side_effect=AssertionError), self.assertRaises(r.Stop):
@@ -166,7 +168,8 @@ class ReleaseTests(unittest.TestCase):
         for key, bad in [('REDIS_PASSWORD', '****'), ('STRIPE_SECRET_KEY', 'sk_live_fixture'),
                          ('REGISTRY', 'other.test'), ('CORS_ORIGIN', SAVED['CORS_ORIGIN'] + '/'),
                          ('CORS_ORIGIN', SAVED['CORS_ORIGIN'] + ',*'), ('API_DIGEST', 'latest'),
-                         ('SUPABASE_URL', 'https://other.example.test'), ('STORAGE_ENDPOINT', 'http://bad.test')]:
+                         ('SUPABASE_URL', 'https://127.0.0.1'), ('SUPABASE_ANON_KEY', 'sb_secret_fixture'),
+                         ('STRIPE_PUBLISHABLE_KEY', 'sk_test_fixture'), ('STRIPE_WEBHOOK_SECRET', 'obsolete'), ('STORAGE_ENDPOINT', 'http://bad.test')]:
             self.fake.env = {**SAVED, key: bad}
             with self.assertRaises(r.Stop):
                 r.main()
@@ -199,10 +202,39 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(len(self.fake.puts), 1)
         self.assertNotIn('Verified', self.output.getvalue())
 
-    def test_health_200_degraded_or_disabled_and_missing_worker_logs(self):
-        for key, bad in [('database', 'degraded'), ('redis', 'disabled')]:
-            self.fake.health = dict(status='ok', checks={**HEALTH['checks'], key: bad})
-            self.assertFalse(r.public_checks())
+    def test_tunnel_template_and_health(self):
+        body = r.with_tunnel(BODY, (r.REPO / r.TUNNEL).read_text())
+        self.assertEqual(body.count('\nservices:\n'), 1)
+        self.assertIn('  cloudflared:', body)
+        self.assertNotIn('  cloudflared:', BODY)
+        p = r.Portainer()
+        self.assertIsNone(p.sample(self.rec, True))
+        self.fake.tunnel = True
+        self.fake.env.update(r.release_vars(self.rec))
+        self.assertIsNotNone(p.sample(self.rec, True))
+        for name in ('stripe', 'api', 'redis', 'cloudflared'):
+            self.fake.unhealthy = {name}
+            self.assertIsNone(p.sample(self.rec, True))
+
+    def test_access_credentials_require_explicit_matching_origins(self):
+        with patch.dict(os.environ, CF_ACCESS_CLIENT_ID='fixture', CF_ACCESS_CLIENT_SECRET='dummy'):
+            self.assertTrue(r.public_checks(SAVED))
+            self.assertFalse(r.public_checks(dict(SAVED, VENDOR_URL='https://other.example.test')))
+            with self.assertRaises(r.Stop):
+                self.real_request(r.https_origin(ENV['PORTAINER_URL']), '/', access=True)
+            with patch.object(r.http.client, 'HTTPSConnection') as ctor:
+                ctor.return_value.getresponse.return_value.status = 200
+                self.real_request(r.https_origin(SAVED['STOREFRONT_URL']), '/', access=True, raw=True)
+                sent = ctor.return_value.request.call_args.args[3]
+                self.assertEqual(sent['CF-Access-Client-Secret'], 'dummy')
+                self.assertNotIn('X-API-Key', sent)
+
+    def test_publish_needs_only_builder_settings(self):
+        with patch.dict(os.environ, {'REGISTRY': REG}, clear=True), patch.object(sys, 'argv', ['release.py','publish']), patch.object(r, 'publish') as publish:
+            r.main()
+            publish.assert_called_once()
+
+    def test_missing_worker_logs(self):
         self.fake.env.update(r.release_vars(self.rec))
         self.fake.logs = b'Worker starting'
         with patch.object(r.time, 'monotonic', side_effect=[0, 1, 2, 11]), self.assertRaisesRegex(

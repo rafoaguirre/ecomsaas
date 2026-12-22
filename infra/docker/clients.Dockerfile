@@ -28,25 +28,16 @@ WORKDIR /app/clients/${CLIENT}
 RUN mkdir -p public && grep -qx 'export default nextConfig;' next.config.ts && \
     sed -i 's|^export default nextConfig;$|export default { ...nextConfig, output: "standalone", outputFileTracingRoot: "/app" };|' next.config.ts
 
-# Only public values may enter the browser bundle and Docker build metadata.
-ARG NEXT_PUBLIC_API_URL
-ARG NEXT_PUBLIC_SUPABASE_URL
-ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
-ARG NEXT_PUBLIC_SITE_URL
-ARG NEXT_PUBLIC_VENDOR_URL
-ARG NEXT_PUBLIC_STOREFRONT_URL
-ARG NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
+# Deployment settings enter only at container startup.
 RUN --network=none pnpm run build && test -f ".next/standalone/clients/${CLIENT}/server.js"
 
 FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS runner
 ARG CLIENT
-ARG CLIENT_PORT
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=${CLIENT_PORT}
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0
 WORKDIR /app
 COPY --from=build --chown=node:node /app/clients/${CLIENT}/.next/standalone/ ./
 WORKDIR /app/clients/${CLIENT}
 COPY --from=build --chown=node:node /app/clients/${CLIENT}/.next/static/ ./.next/static/
 COPY --from=build --chown=node:node /app/clients/${CLIENT}/public/ ./public/
 USER node
-EXPOSE ${CLIENT_PORT}
 CMD ["node", "server.js"]

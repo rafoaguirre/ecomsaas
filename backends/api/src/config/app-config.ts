@@ -25,7 +25,8 @@ export interface AppConfig {
   readonly STRIPE_SECRET_KEY: string;
 
   /** Stripe webhook signing secret — used to verify webhook signatures. */
-  readonly STRIPE_WEBHOOK_SECRET: string;
+  readonly STRIPE_WEBHOOK_SECRET?: string;
+  readonly STRIPE_WEBHOOK_SECRET_FILE?: string;
 
   /** Redis connection URL (e.g. redis://localhost:6379). Optional — falls back to in-memory. */
   readonly REDIS_URL?: string;

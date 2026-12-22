@@ -1,3 +1,4 @@
+import { runtimeValue } from '@ecomsaas/api-client';
 import { paymentReturn } from './lib/payment-return';
 import { NextResponse, type NextRequest } from 'next/server';
 import { updateSession } from '@/lib/supabase/middleware';
@@ -12,7 +13,7 @@ export async function middleware(request: NextRequest) {
       : NextResponse.redirect(
           new URL(
             '/checkout/confirmation' + search,
-            process.env.NEXT_PUBLIC_SITE_URL || request.nextUrl.origin
+            runtimeValue('SITE_URL') || request.nextUrl.origin
           ),
           303
         );

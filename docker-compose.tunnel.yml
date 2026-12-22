@@ -1,0 +1,19 @@
+# Optional overlay. The Portainer release command renders one self-contained stack.
+services:
+  cloudflared:
+    image: cloudflare/cloudflared@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    restart: unless-stopped
+    read_only: true
+    user: '65532:65532'
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [edge]
+    environment:
+      TUNNEL_TOKEN: '${CLOUDFLARE_TUNNEL_TOKEN:?Set the scoped connector token in Portainer}'
+      TUNNEL_METRICS: 127.0.0.1:20241
+    command: [tunnel, --no-autoupdate, --loglevel, error, run]
+    healthcheck:
+      test: [CMD, cloudflared, tunnel, ready]
+      interval: 15s
+      timeout: 5s
+      retries: 4

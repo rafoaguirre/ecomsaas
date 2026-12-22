@@ -1,8 +1,8 @@
-# Release a five-service Portainer test stack
+# Release the Portainer test stack
 
-Use one isolated **Docker Standalone** stack for the API, worker, Redis, storefront and vendor dashboard. Supabase, Stripe test mode, email and durable media storage remain external. The existing [backend-only stack](../docker-compose.ecomsaas.local.yml) remains available. A Git pull updates source. An operator publishes or changes the running release explicitly.
+Use one isolated **Docker Standalone** stack for the API, worker, Redis, storefront, vendor dashboard and automatic test listener. Cloudflare Tunnel is opt-in. Supabase, Stripe test mode, email and durable media storage remain external. The existing [backend-only stack](../docker-compose.ecomsaas.local.yml) remains available. A Git pull updates source. An operator publishes or changes the running release explicitly.
 
-For an isolated test catalog or hands-free sandbox webhooks, follow the [portfolio demo runbook](PORTFOLIO_DEMO.md). Both are optional. Run the listener as a separate Compose project on the same host to keep the release template and rollback procedure unchanged.
+The [demo catalog](PORTFOLIO_DEMO.md) remains a separate, operator-run import. Deployment never seeds a database. The [Stripe listener](PORTFOLIO_DEMO.md#stripe-test-listener) starts with the stack. Use a dedicated sandbox and stop prior listeners or competing destinations before switching.
 
 ## Prepare the host once
 
@@ -18,17 +18,34 @@ The new [Compose file](../docker-compose.portainer.yml) binds only to IPv4 loopb
 | Storefront | `STOREFRONT_HOST_PORT` | `127.0.0.1:3001`    |
 | Vendor     | `VENDOR_HOST_PORT`     | `127.0.0.1:3002`    |
 
-Choose distinct, available TCP ports in the stack environment. For example, `VENDOR_HOST_PORT=4102` sends traffic from `127.0.0.1:4102` to the vendor container on port 3002. Update the host proxy target accordingly. The internal container ports stay fixed and Redis stays private. If a browser-facing HTTPS origin also changes, rebuild both clients with the new URLs and update CORS and Supabase redirects before testing.
+Keep host ports distinct. Only the storefront and vendor dashboard need HTTPS routes. The browser uses its storefront origin for a [narrow checkout proxy](../clients/storefront/src/app/api/v1/[...path]/route.ts) that forwards bearer-authenticated order lookup and checkout requests. It excludes webhook routes and strips cookies and Access headers. Vendor actions and server rendering also use `INTERNAL_API_URL=http://api:3000`. Keep the API host port private. The API checks database and Redis health inside its container.
 
-Compose sets `INTERNAL_API_URL=http://api:3000` for both Next.js servers. The API joins the clients' default network and the private backend network. Redis and the worker stay on the backend network. Server-rendered catalog pages and vendor server actions use Docker DNS even when the host publishes a different port. Browsers and email redirects continue to use the public HTTPS origins. Outside Compose, leave `INTERNAL_API_URL` unset to use `NEXT_PUBLIC_API_URL`.
+Set `STOREFRONT_URL` and `VENDOR_URL` in the stack to distinct, lowercase HTTPS origins without paths, credentials, trailing slashes or default ports. Use a different origin for Supabase. Both clients read settings at runtime and Compose derives API CORS from the two web URLs. When domains change, update proxy routes, Supabase redirect allowlists, stack variables and any probe allowlist, then redeploy the containers and reload open tabs. Reuse the same image digests.
 
-For existing installations, deploy the updated Compose template and client images together. Verify the marketplace shows a store count or an empty catalog. An HTTP 200 alone can also indicate a rendered error page.
-
-A separate proxy container has its own loopback. Use a host-based proxy for this template. Check port availability and [Docker's loopback publishing requirements](https://docs.docker.com/engine/network/port-publishing/). Keep Redis unpublished. Allow only the intended testers and provider callbacks. Check that both apps, browsers and the release operator can reach their required origins.
-
-Prepare a separate Supabase test project. Apply migrations through at least `20261220000001` and confirm `select public.backend_ready_20261220();` returns true as the service role. Follow the [upgrade and rollback procedure](../infra/terraform/README.md#backend-upgrade-and-rollback) for existing data. Follow the [Supabase Auth runbook](SUPABASE_AUTH.md) to select a signing mode, allow both clients' email return URLs and update the installed Compose template before digest-only releases. Register the Stripe **test** webhook at the API origin under `/api/v1/webhooks/stripe`. The worker runs both queues and cron. Disable competing schedulers for the same database.
+Prepare a separate Supabase test project. Apply migrations through at least `20261220000001` and confirm `select public.backend_ready_20261220();` returns true as the service role. Follow the [upgrade and rollback procedure](../infra/terraform/README.md#backend-upgrade-and-rollback) for existing data. Follow the [Supabase Auth runbook](SUPABASE_AUTH.md) to select a signing mode, allow both clients' email return URLs and update the installed Compose template before digest-only releases. The worker runs both queues and cron. Disable competing schedulers for the same database.
 
 For upgrades, pause checkout and schedulers, drain the API and worker and back up the database before migrating. Check readiness, then roll out all four images from the same commit together. Checkout requires an `attemptId` and old clients must reload. Keep the schema on rollback and use a tested compatible release. Exercise the new order email outbox only with test accounts and a test sender during rehearsal.
+
+## Optional Cloudflare Tunnel
+
+The default template works behind an existing trusted HTTPS proxy. To use the [tunnel overlay](../docker-compose.tunnel.yml), create a dedicated remotely managed tunnel and configure [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) **before** publishing either hostname. Restrict both applications to invited testers. A tunnel alone can expose an application to the Internet.
+
+| Stack value                    | Cloudflare published application service |
+| ------------------------------ | ---------------------------------------- |
+| Hostname from `STOREFRONT_URL` | `http://storefront:3001`                 |
+| Hostname from `VENDOR_URL`     | `http://vendor:3002`                     |
+
+Use these Docker service names even with different host ports. Preserve the public Host header. Do not route the API, Redis, management tools or registry. Keep default caching off for authenticated HTML, checkout and API responses. Verify the two login flows, email redirects and checkout under Access. Check from a signed-out browser that Access denies unauthenticated visitors.
+
+Set `CLOUDFLARE_TUNNEL_TOKEN` only in restricted Portainer stack settings. Only the connector receives it. This [tunnel token](https://developers.cloudflare.com/tunnel/reference/tunnel-tokens/) permits running a connector. Keep account-wide API keys and DNS management credentials off the host. The dashboard owns DNS, routes and Access policies. A connector token cannot provision them. The connector joins only the two web applications on the edge network. Metrics bind inside the container.
+
+Append `--tunnel` to **every** release command below for this profile, including publication, verification and rollback. To obtain one unexpanded Portainer editor file, run `./scripts/ops/release-portainer.sh compose --tunnel`. For a local Compose operator, use `-f docker-compose.portainer.yml -f docker-compose.tunnel.yml` together. Never run a second copy of the stack against the same database.
+
+For automated probes behind Access, authorize a dedicated [service token](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/) on both web applications using a Service Auth policy. Supply `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` and the two exact approved web origins (`STOREFRONT_URL`, `VENDOR_URL`) to the release operator process only. The operator checks the origin pair against the stack, sends these headers only to the approved web origins and rejects redirects. Manual Portainer deployments can use interactive verification instead.
+
+## Upgrade an existing test deployment
+
+Keep the prior template, settings, tag, image digests and receipt privately. Pause checkout, drain work, back up and check schema compatibility as above. Stop any old listener. Publish the new images and update the **same** stack in one operation with the new template, four digests, tag and runtime settings. Retain the stack name, Redis volume, database and loopback ports. Remove the old `STRIPE_WEBHOOK_SECRET` and `CORS_ORIGIN` variables. Use the matching publishable key and web URLs. The previous template and receipts cannot perform this first transition through the digest-only updater. For a failed transition, stop the new listener and restore the compatible previous template, images, settings and prior delivery path together. Remove obsolete connector containers explicitly when disabling a tunnel and revoke unused tokens. Never remove the Redis volume.
 
 ## First publication from an existing clone
 
@@ -44,20 +61,20 @@ mkdir -p "$HOME/.config/ecomsaas"
 cp -n portainer-build.env.example "$HOME/.config/ecomsaas/build.env"
 ```
 
-Edit the external file before continuing. Use the target platform (`linux/amd64` or `linux/arm64`) and four distinct lowercase HTTPS origins without paths, trailing slashes or default ports. Use only browser-public Supabase and Stripe test publishable keys. [Build arguments may appear in image metadata](https://docs.docker.com/build/building/secrets/). Never put operator access, service role credentials, JWT secrets or private keys in build settings.
+The build file needs only `REGISTRY` and `DOCKER_PLATFORM` (`linux/amd64` or `linux/arm64`). No application settings or credentials enter the client builds. Each standalone image is checked against two sets of disposable runtime settings.
 
 ```bash
 source "$HOME/.config/ecomsaas/build.env"
 ./scripts/ops/release-portainer.sh publish
 ```
 
-Publication verifies the commit against upstream main and its successful push CI. It builds from a Git archive, tests both backend entrypoints, tests each client login page and a static asset, and records the four published digests. A failed build or push can leave unused images. Use only a completed release with all four digests. Protect the private JSON receipts in `~/.local/share/ecomsaas-releases/` and back them up separately. A receipt contains identifiers and a build configuration fingerprint. Keep it off Git and out of public logs.
+Publication verifies the commit against upstream main and its successful push CI. It builds from a Git archive, tests both backend entrypoints, tests each client login page and a static asset, and records the four published digests. A failed build or push can leave unused images. Use only a completed release with all four digests. Protect the private JSON receipts in `~/.local/share/ecomsaas-releases/` and back them up separately. A receipt contains identifiers and a template and platform fingerprint. Keep it off Git and out of public logs.
 
 ## First stack creation
 
-1. In [Portainer](https://docs.portainer.io/user/docker/stacks/add) select **Stacks → Add stack → Web editor** or **Upload**. Use a dedicated test name. Supply `docker-compose.portainer.yml` unchanged. The command `./scripts/ops/release-portainer.sh compose` prints the committed template with unexpanded variables.
+1. In [Portainer](https://docs.portainer.io/user/docker/stacks/add) select **Stacks → Add stack → Web editor** or **Upload**. Use a dedicated test name. Supply `docker-compose.portainer.yml` unchanged for private deployments, or the single generated tunnel template above. The command `./scripts/ops/release-portainer.sh compose` prints the committed template with unexpanded variables.
 2. Enter `REGISTRY` and the five release values from the successful publication in Portainer. They are `ECOMSAAS_IMAGE_TAG`, `API_DIGEST`, `WORKER_DIGEST`, `STOREFRONT_DIGEST` and `VENDOR_DIGEST`. Each application runs by digest. The tag identifies the release.
-3. Use [portainer.env.example](../portainer.env.example) as a server-side checklist. Set a unique Redis password of exactly 64 lowercase hex characters from a password manager or `openssl rand -hex 32`. Provide the matching Supabase URL and public key, service role, JWT mode (plus the JWT secret only for `hs256`), Stripe test secret and webhook signing secret. Set `CORS_ORIGIN` to exactly the two HTTPS client origins separated by a comma. Use `LOG_LEVEL=info`. Configure a test sender and HTTPS object storage if needed. Without a test sender, email delivery is simulated and marked complete. Only generated message IDs are logged. Configure the test sender before creating orders to verify real delivery. Direct upload signing requires S3-compatible storage. Memory mode returns HTTP 501 for signing.
+3. Use [portainer.env.example](../portainer.env.example) as a server-side checklist. Set a unique Redis password of exactly 64 lowercase hex characters from a password manager or `openssl rand -hex 32`. Provide the matching Supabase URL and public key, service role, JWT mode (plus the JWT secret only for `hs256`), both web origins, `STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY` from the same sandbox. The CLI manages signing. Use `LOG_LEVEL=info`. Configure a test sender and HTTPS object storage if needed. Without a test sender, email delivery is simulated and marked complete. Only generated message IDs are logged. Configure the test sender before creating orders to verify real delivery. Direct upload signing requires S3-compatible storage. Memory mode returns HTTP 501 for signing.
 4. Keep credentials in the restricted stack settings. Portainer and Docker administrators can inspect container environments. Never put the Portainer token in the stack or paste a rendered Compose configuration, receipt or real logs in a public issue. Review all values before clicking **Deploy the stack**. The first manual deployment bypasses CLI preflight checks. Both backends enforce test-only Stripe credentials at startup through the fixed REQUIRE_STRIPE_TEST_KEY setting in this template. Keep that setting enabled.
 
 ## Verify and update
@@ -79,13 +96,13 @@ git log -1 --oneline
 ./scripts/ops/release-portainer.sh deploy
 ```
 
-The updater checks the existing stack, test credentials, origins and receipt. It publishes images, rechecks main and the stack, then submits one update preserving unrelated variables. It waits for [asynchronous stack completion](https://docs.portainer.io/faqs/troubleshooting/stacks-deployments-and-updates/why-did-my-api-client-start-getting-409-errors-after-upgrading), two stable container samples, matching digests, healthy Redis, worker startup, API database and Redis health, both login forms and the storefront's rendered store count. The probes check availability. Confirm separately that the proxy serves this release. The client image smoke tests also check the public origin of authentication redirects. A proxy sign-in redirect can prevent these probes. Older worker startup messages may have rolled out of the log window. Inspect failures privately. Never retry a timed-out or conflicting update blindly.
+The updater checks the existing stack, test credentials, origins and receipt. It publishes images, rechecks main and the stack, then submits one update preserving unrelated variables. It waits for [asynchronous stack completion](https://docs.portainer.io/faqs/troubleshooting/stacks-deployments-and-updates/why-did-my-api-client-start-getting-409-errors-after-upgrading), two stable container samples, matching digests, healthy Redis, worker startup, listener health, optional tunnel readiness, API database and Redis health, both login forms and the storefront's rendered store count. The probes check availability. Confirm separately that the proxy serves this release. The client image smoke tests also check the public origin of authentication redirects. A proxy sign-in redirect can prevent these probes. Older worker startup messages may have rolled out of the log window. Inspect failures privately. Never retry a timed-out or conflicting update blindly.
 
 ## Recovery and M1 evidence
 
 For an externally managed Compose project, use its original Compose deployment path. The Portainer rollback command below requires a managed stack. Preserve the runtime settings and Redis volume. Reject a target that fails to render the known store and product, even if the homepage returns HTTP 200.
 
-Compose can briefly serve mixed versions. A concurrent writer can still race the final check. If the stack remains active and the schema, queues, template and public build settings are compatible, restore a known-good release with its previous tag.
+Compose can briefly serve mixed versions. A concurrent writer can still race the final check. If the stack remains active and the schema, queues, template and platform are compatible, restore a known-good release with its previous tag.
 
 ```bash
 ./scripts/ops/release-portainer.sh rollback "$PREVIOUS_TAG"
@@ -101,6 +118,7 @@ Record the commit, schema, image identities and recovery results privately. Veri
 python3 -B -m unittest discover -s scripts/ops/tests -p 'test_*.py'
 bash scripts/ops/tests/test-clients.sh
 bash scripts/ops/tests/test-publish.sh
+bash scripts/ops/tests/smoke-stripe-test.sh
 node --test scripts/ops/tests/portainer-compose.test.mjs
 ```
 

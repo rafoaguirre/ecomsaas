@@ -21,7 +21,9 @@ const settings = {
   SUPABASE_SERVICE_ROLE_KEY: 'fixture-service-role',
   SUPABASE_JWT_SECRET: 'fixture-jwt',
   STRIPE_SECRET_KEY: 'fixture-stripe',
-  STRIPE_WEBHOOK_SECRET: 'fixture-webhook',
+  STOREFRONT_URL: 'https://shop.example.test',
+  VENDOR_URL: 'https://vendor.example.test',
+  STRIPE_PUBLISHABLE_KEY: 'pk_test_fixture',
 };
 for (const app of apps) settings[app.toUpperCase() + '_DIGEST'] = 'sha256:' + digest(app);
 
@@ -29,7 +31,7 @@ for (const app of apps) settings[app.toUpperCase() + '_DIGEST'] = 'sha256:' + di
 // Desktop installs expose the Compose v2 plugin only as docker-compose outside HOME.
 const isolated = { PATH: process.env.PATH, HOME: '/nonexistent', DOCKER_CONFIG: '/nonexistent' };
 const plugin = spawnSync('docker', ['compose', 'version'], { env: isolated }).status === 0;
-function render(omit, overrides = {}) {
+function render(omit, overrides = {}, input = source) {
   assert.ok(!/^\s*(env_file|include|extends|secrets|configs):/m.test(source), 'No external files');
   const env = { ...isolated, ...settings, ...overrides };
   if (omit) delete env[omit];
@@ -47,7 +49,7 @@ function render(omit, overrides = {}) {
   if (plugin) args.unshift('compose');
   const result = spawnSync(plugin ? 'docker' : 'docker-compose', args, {
     env,
-    input: source,
+    input,
     encoding: 'utf8',
     timeout: 15000,
   });
@@ -76,6 +78,7 @@ test('Portainer pins each application to its own digest and labels the whole rel
     'api',
     'redis',
     'storefront',
+    'stripe',
     'vendor',
     'worker',
   ]);
@@ -111,10 +114,24 @@ test('only the API and web clients publish ports, exclusively on loopback', () =
 
 test('web servers reach the API on its container port and stay isolated from Redis', () => {
   const { api, worker, redis, storefront, vendor } = render(undefined, { API_HOST_PORT: '4100' });
-  assert.deepEqual(Object.keys(api.networks).sort(), ['default', 'ecomsaas_net']);
+  assert.deepEqual(Object.keys(api.networks).sort(), ['default', 'ecomsaas_net', 'payments']);
   for (const client of [storefront, vendor]) {
-    assert.deepEqual(Object.keys(client.networks), ['default']);
-    assert.deepEqual(client.environment, { INTERNAL_API_URL: 'http://api:3000' });
+    assert.deepEqual(Object.keys(client.networks).sort(), ['default', 'edge']);
+    const shop = client === storefront;
+    assert.deepEqual(client.environment, {
+      INTERNAL_API_URL: 'http://api:3000',
+      PORT: shop ? '3001' : '3002',
+      WEB_RUNTIME: 'test',
+      WEB_SITE_URL: shop ? settings.STOREFRONT_URL : settings.VENDOR_URL,
+      WEB_SUPABASE_ANON_KEY: settings.SUPABASE_ANON_KEY,
+      WEB_SUPABASE_URL: settings.SUPABASE_URL,
+      ...(shop
+        ? {
+            WEB_VENDOR_URL: settings.VENDOR_URL,
+            WEB_STRIPE_PUBLISHABLE_KEY: settings.STRIPE_PUBLISHABLE_KEY,
+          }
+        : { WEB_STOREFRONT_URL: settings.STOREFRONT_URL }),
+    });
   }
   for (const backend of [worker, redis]) {
     assert.deepEqual(Object.keys(backend.networks), ['ecomsaas_net']);
@@ -137,7 +154,7 @@ test('host port overrides change only the three published ports', () => {
   assert.deepEqual(customized, defaults);
 });
 
-test('containers run without extra privileges, builds or mounts except Redis data', () => {
+test('containers run without extra privileges, builds or mounts except Redis data and the signing volume', () => {
   for (const [name, service] of Object.entries(render())) {
     assert.equal(service.build, undefined, name);
     assert.ok(!service.privileged, name);
@@ -151,7 +168,15 @@ test('containers run without extra privileges, builds or mounts except Redis dat
       source,
       target,
     ]);
-    assert.deepEqual(mounts, name === 'redis' ? [['volume', 'redis_data', '/data']] : [], name);
+    assert.deepEqual(
+      mounts,
+      name === 'redis'
+        ? [['volume', 'redis_data', '/data']]
+        : ['stripe', 'api'].includes(name)
+          ? [['volume', 'signing', '/run/stripe']]
+          : [],
+      name
+    );
   }
 });
 
@@ -175,16 +200,25 @@ test('only the worker consumes queues and Redis authentication stays out of comm
       assert.equal(env[key], settings[key], key);
     }
   }
-  for (const key of [
-    'SUPABASE_ANON_KEY',
-    'SUPABASE_JWT_SECRET',
-    'STRIPE_WEBHOOK_SECRET',
-    'CORS_ORIGIN',
-  ]) {
+  for (const key of ['SUPABASE_ANON_KEY', 'SUPABASE_JWT_SECRET', 'CORS_ORIGIN']) {
     assert.equal(api.environment[key], settings[key], key);
     assert.equal(worker.environment[key], undefined, key);
   }
   assert.equal(api.environment.PORT, '3000');
+  assert.equal(api.environment.STRIPE_WEBHOOK_SECRET, undefined);
+  assert.equal(api.environment.STRIPE_WEBHOOK_SECRET_FILE, '/run/stripe/signing');
+  assert.equal(api.volumes[0].read_only, true);
+  assert.equal(api.depends_on.stripe.condition, 'service_healthy');
+  const { stripe } = render();
+  assert.deepEqual(Object.keys(stripe.networks), ['payments']);
+  assert.deepEqual(stripe.environment, {
+    HOME: '/tmp',
+    STRIPE_API_KEY: settings.STRIPE_SECRET_KEY,
+  });
+  assert.equal(stripe.read_only, true);
+  assert.match(stripe.image, /@sha256:[a-f0-9]{64}$/);
+  assert.match(api.healthcheck.test[3], /database/);
+  assert.match(api.healthcheck.test[3], /redis/);
   assert.equal(api.environment.EMAIL_CONSUMER_ENABLED, 'false');
   assert.equal(api.environment.AUTOMATION_QUEUE_ENABLED, 'true');
   assert.equal(worker.environment.QUEUE_NAME, 'ecomsaas-automation');
@@ -214,4 +248,25 @@ test('local release inputs and receipts are excluded from Git and Docker context
       assert.ok(rules.includes(rule), file + ' must ignore ' + rule);
     }
   }
+});
+
+test('optional tunnel has no host port, backend network or other credentials', () => {
+  const overlay = read('docker-compose.tunnel.yml');
+  const merged = source.replace(
+    '\nservices:\n',
+    '\nservices:\n' + overlay.split('\nservices:\n')[1]
+  );
+  const services = render(undefined, { CLOUDFLARE_TUNNEL_TOKEN: 'fixture-token' }, merged);
+  const { cloudflared, ...core } = services;
+  assert.deepEqual(core, render());
+  assert.deepEqual(Object.keys(cloudflared.networks), ['edge']);
+  assert.deepEqual(cloudflared.environment, {
+    TUNNEL_TOKEN: 'fixture-token',
+    TUNNEL_METRICS: '127.0.0.1:20241',
+  });
+  assert.equal(cloudflared.ports, undefined);
+  assert.equal(cloudflared.read_only, true);
+  assert.match(cloudflared.image, /@sha256:[a-f0-9]{64}$/);
+  assert.ok(!cloudflared.command.join(' ').includes('fixture-token'));
+  render('CLOUDFLARE_TUNNEL_TOKEN', {}, merged);
 });

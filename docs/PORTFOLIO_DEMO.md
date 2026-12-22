@@ -20,36 +20,14 @@ An invalid account, duplicate owner, existing unrelated shop (including hidden s
 
 ## Stripe test listener
 
-Stripe needs a delivery route for webhook events. A private API can use one outbound [Stripe CLI](https://docs.stripe.com/cli) listener instead of a publicly registered endpoint. The [companion Compose file](../docker-compose.stripe-test.yml) is independent of application releases and publishes no ports. It forwards only `payment_intent.succeeded` and `payment_intent.payment_failed` to the API service inside Docker. The background worker handles other jobs.
+The [Portainer test stack](PORTAINER_DEPLOYMENT.md) includes the listener. Supply one dedicated sandbox’s `STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY` in the stack. The former is private. The latter is a browser key. Verify the sandbox permits CLI access and stop other workstation listeners and duplicate webhook destinations for these events before the first deployment. The listener sees matching events across the sandbox.
 
-### One-time setup on the Docker host
+1. The pinned [Stripe CLI](https://docs.stripe.com/cli/listen) rejects live keys through its startup wrapper. It retrieves the signing secret, starts the listener, checks the reported secret when present and publishes the result atomically in a private memory-backed volume. The CLI output stays out of the logs.
+2. The API waits for the listener and Redis. Only the API mounts the signing volume as a reader. It checks the file at startup, rereads it for each signature verification and rejects missing or malformed data. Only `payment_intent.succeeded` and `payment_intent.payment_failed` go to the internal webhook route. No inbound webhook URL, manual CLI session or separate signing credential is required.
+3. Confirm healthy containers and the fixed message `Test listener ready`. Place one sandbox order. Verify one paid receipt, one stock deduction, one vendor order and successful delivery. A running process alone cannot verify a payment.
 
-1. Use the same isolated sandbox as the running API. Enable CLI access in that sandbox if required. Verify the API accepts test keys only. Use the **CLI** webhook signing secret configured in the API. A registered Dashboard endpoint has a different secret.
-2. Outside the repository, create an owner-only directory (mode 700) with two single-line files (mode 600) using a password manager or secret provisioner. Put the test API key in `api.key` and the matching CLI signing secret in `signing.key`. No quotes, variable names or shell exports inside the files. Never paste values into Compose, shell history or logs. If obtaining the signing secret for the first time, use an authenticated test-only CLI session and redirect `stripe listen --print-secret` to a new protected file. Set the same secret in the API and recreate it only if its configuration changed.
-3. In Portainer, identify the existing application network shared by the two clients and API. Confirm the **only** endpoint named `api` there is the intended service. Use that network, not the Redis network. The listener can reach other services on the selected network. No host ports, public DNS, Docker socket or extra proxy rules are needed.
-4. Stop older workstation listeners and check for duplicate forwarding from registered endpoints before enabling this one. The CLI receives matching events across the sandbox. Avoid sharing that sandbox with unrelated projects.
-5. From the reviewed repository checkout on that same Linux host, set the three non-secret values below. Use an absolute directory path and the numeric UID of its owner. Use the current user only if they own both files.
-
-```bash
-export ECOMSAAS_API_NETWORK='<existing-application-network>'
-export STRIPE_TEST_DIR="$HOME/.config/ecomsaas/stripe-test"
-export STRIPE_FILE_UID="$(id -u)"
-docker compose --env-file /dev/null -f docker-compose.stripe-test.yml up -d
-docker compose --env-file /dev/null -f docker-compose.stripe-test.yml logs --tail 12 listener
-```
-
-If you use the Portainer stack editor instead of the Docker host CLI, keep the listener in its own stack. Set the same three stack variables and mount the files from the target host. Confirm your Portainer version supports these file-backed Compose secrets before starting. Choose only one method.
-
-The listener checks the CLI signing secret against the mounted value before forwarding. It cannot inspect the API's configuration. Look for `Test listener ready`, then place one test order. Verify a successful delivery in the API, one paid receipt, one stock deduction and the matching vendor order. A running container alone does not establish successful payment.
-
-Docker restarts the listener unless explicitly stopped. For key rotation or a replaced application network, verify both files and the network again, then repeat `up -d --force-recreate`. Stop the listener before removing the application network. If authentication, signing or routing fails, stop the companion, resolve the mismatch and recheck with a single test order. Do not disable signature checks.
-
-```bash
-docker compose --env-file /dev/null -f docker-compose.stripe-test.yml down
-```
-
-This stops only the companion and leaves the external network intact. For a public deployment, configure a signed HTTPS [Stripe webhook endpoint](https://docs.stripe.com/webhooks) and retire test forwarding.
+To rotate credentials, replace both keys together in Portainer and redeploy. For a failed listener, pause checkout, verify sandbox permissions and connectivity, then redeploy. Review interrupted payments before retrying. CLI forwarding can miss events during downtime. Leave signature verification enabled. A production deployment should use a registered [signed Stripe endpoint](https://docs.stripe.com/webhooks) with its own signing secret and delivery retries. Never mix both paths.
 
 ## Offline verification
 
-Run `node --test test/db/demo-catalog.test.mjs` after installing dependencies. Run `bash scripts/ops/tests/smoke-stripe-test.sh` with Docker Compose. It uses disposable files, an internal network and a CLI stub. Neither test needs a real account.
+Run `node --test test/db/demo-catalog.test.mjs` after installing dependencies. Run `bash scripts/ops/tests/smoke-stripe-test.sh` with Docker Compose. The test uses a disposable project, internal network, test signing volume and CLI stub. Neither test needs a real account.

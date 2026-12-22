@@ -100,13 +100,6 @@ jobs:
       - name: Verify the private Stripe listener with an offline CLI stub
         run: bash scripts/ops/tests/smoke-stripe-test.sh
       - name: Build and smoke the two standalone clients without publishing
-        env:
-          NEXT_PUBLIC_API_URL: https://api.example.test
-          STOREFRONT_URL: https://shop.example.test
-          VENDOR_URL: https://vendor.example.test
-          NEXT_PUBLIC_SUPABASE_URL: https://db.example.test
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_fixture
-          NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk_test_fixture
         run: bash scripts/ops/build-clients.sh --no-push registry.example.test fixture linux/amd64
 
   secret-scan:
