@@ -2,7 +2,7 @@
 
 > Quick reference for the architectural decisions shaping the current implementation and near-term roadmap.
 
-The [December 2026 implementation plan](IMPLEMENTATION_PLAN.md) is the current priority baseline. M1 proves one release environment, M2 makes checkout durable and resumable, M3 adds operational visibility and measured performance, and M4 polishes the commerce demo before a bounded read-only copilot. Existing code, local validation, and live environment verification are tracked separately.
+The [M1 test release](M1_RELEASE_PROOF.md) verified checkout, fulfillment and isolated recovery. The [active roadmap](IMPLEMENTATION_PLAN.md#active-delivery-milestones) tracks M1.5 portfolio verification, M2 checkout recovery, M3 operational visibility and M4 commerce polish and read-only assistance. It separates implementation from deployed verification.
 
 ## Core Technology Decisions
 
@@ -15,7 +15,7 @@ The [December 2026 implementation plan](IMPLEMENTATION_PLAN.md) is the current p
 - **Implemented:** `BullMQQueue` adapter in `packages/infrastructure/queue` with single-worker dispatch map, retry/backoff
 - **Admin:** Bull Board dashboard at `/admin/queues` (HTTP Basic Auth in every environment, disabled without a password)
 - **Fallback:** Graceful degradation to `InMemoryQueue` when Redis is not configured
-- **Deployment profiles:** keep Redis-backed BullMQ in `gcp-scale/` and Portainer; the low-cost `gcp/` Terraform composition runs without Redis. Applying and verifying a live environment remains an M1 task.
+- Portainer and `gcp-scale/` keep Redis-backed BullMQ. The low-cost `gcp/` Terraform configuration runs without Redis.
 
 ### Email: **Resend**
 
@@ -25,7 +25,7 @@ The [December 2026 implementation plan](IMPLEMENTATION_PLAN.md) is the current p
 - **Templates:** Order confirmation, status update — pure functions with HTML escaping
 - **Reliability:** order emails and worker-driven operational emails use a durable notification-delivery store for cross-instance idempotency
 - **Async direction:** scalable deployments can keep BullMQ-backed email delivery; the low-cost demo deployment does not assume Redis-backed durability for the current cron-driven automation path
-- **Fallback:** Console sender when `RESEND_API_KEY` is not configured
+- Without `RESEND_API_KEY`, the console sender simulates delivery and logs only generated message IDs. External delivery testing remains deferred.
 
 ### Background Worker: **Standalone Node.js + croner**
 
@@ -37,14 +37,14 @@ The [December 2026 implementation plan](IMPLEMENTATION_PLAN.md) is the current p
 - **Processors:** reconciliation, alerting, and cleanup all run real application-layer use cases
 - **Shutdown:** Graceful SIGTERM/SIGINT handling — stops crons, drains worker, closes queue
 - **Docker:** Dedicated Compose service with Redis health dependency
-- **Implemented packaging:** the demo composition uses direct API automation without a worker VM or Redis; scale and Portainer keep persistent queue consumers. Scheduler extraction and optional consumer runtime modes already exist. Live release and rollback proof remains part of M1.
+- The GCP demo runs scheduled work directly in the API. Scale and Portainer keep persistent queue consumers.
 
 ### Payment Processing: **Stripe PaymentIntents First**
 
 - Current checkout uses Stripe PaymentIntents with webhook-driven confirmation
 - Payment events and webhook replays are persisted for durable idempotency
 - Stripe Connect onboarding and payout splitting remain deferred
-- Checkout creates a separate order and PaymentIntent per store. A browser attempt ID, server purchase fingerprint and stable provider key support retries. M2 retains cross-device recovery and browser failure testing.
+- Checkout creates a separate order and PaymentIntent per store. A browser attempt ID, server purchase fingerprint and stable provider key support retries. After storage loss, [My Orders](STRIPE_SETUP.md#interrupted-payments-and-upgrades) requires the buyer to review the original reservation before resuming its attached intent.
 
 ### Recovery and Delivery Boundaries
 
@@ -123,7 +123,7 @@ The [December 2026 implementation plan](IMPLEMENTATION_PLAN.md) is the current p
 - Intended uses include product catalogues and frequently accessed endpoints; the adapter's presence alone does not establish a measured cache benefit.
 - **Implemented:** `RedisCache` adapter in `packages/infrastructure/cache` (ioredis, key namespacing, TTL, mget/mset)
 - **Fallback:** Graceful degradation to `InMemoryCache` when Redis is not configured
-- **Deployment direction:** Redis caching remains part of `gcp-scale/`; the low-cost `gcp/` Terraform composition omits Redis. Live release proof remains M1 work.
+- The scale reference uses Redis. The low-cost GCP demo uses the in-memory fallback.
 
 ### ID Generation Boundary
 
@@ -175,7 +175,7 @@ The [December 2026 implementation plan](IMPLEMENTATION_PLAN.md) is the current p
 - HTTP e2e tests: API flows
 - PostgreSQL regression tests: migration upgrades, recovery transactions, RPC permissions, and supported rollback contracts
 - Container checks: build the three backend Dockerfiles and exercise their default commands
-- Browser-level commerce journey and failure-path tests remain active M1/M2 work; neither frontend currently has its own test suite.
+- Both the [storefront](../clients/storefront/package.json) and [vendor dashboard](../clients/vendor/package.json) have Vitest suites. M2 still requires deployed browser tests for interrupted payments, concurrent attempts and recovery across devices.
 
 ## Deferred Decisions
 
@@ -207,7 +207,7 @@ The [December 2026 implementation plan](IMPLEMENTATION_PLAN.md) is the current p
 
 ### Docker Compose Services
 
-The root `docker-compose.yml` starts Redis and a worker. Run the API and both frontends through the workspace development commands. Worker business automation requires the corresponding Supabase/Stripe/email configuration. The separate `docker-compose.ecomsaas.local.yml` is the registry-backed API, worker, and authenticated Redis stack for Portainer/existing-host deployment.
+The root `docker-compose.yml` starts authenticated Redis and a worker. Run the API and both frontends through the workspace development commands. Configure worker credentials before running provider-backed jobs.
 
 ### Ports
 
@@ -242,39 +242,15 @@ packages/
 
 ## Portainer Deployment Strategy
 
-Use a registry reachable from the Docker host and Portainer to deploy the backend on existing hardware. This can avoid additional cloud compute charges. Hardware, electricity, and external services still contribute to cost.
+Use the [Portainer release guide](PORTAINER_DEPLOYMENT.md) for the full test stack. Publish the four application images together and keep their digests and release receipt for rollback. Set application URLs and credentials at runtime so a domain change can reuse the same images.
 
-The [five-service test stack](PORTAINER_DEPLOYMENT.md) also hosts the storefront and vendor dashboard. A trusted operator publishes four images from one verified main commit. Portainer runs them by digest alongside Redis. The host proxy terminates HTTPS and forwards to loopback. Server credentials remain in the operator environment and Portainer.
+- Keep the API private. The [automatic Stripe listener](PORTFOLIO_DEMO.md#stripe-test-listener) uses a dedicated sandbox and forwards events inside the stack.
+- Use a trusted HTTPS proxy or an [optional Cloudflare Tunnel](PORTAINER_DEPLOYMENT.md#optional-cloudflare-tunnel) for the two web apps. Keep Access service credentials with the release operator.
+- Treat the [image allowlist](PORTAINER_DEPLOYMENT.md#storefront-image-origins) as public. An empty or invalid list leaves bundled artwork available.
 
 ### Backend-only deployment
 
-1. **Build images locally** with `scripts/ops/build-ecomsaas-images.sh`:
-
-   ```bash
-   scripts/ops/build-ecomsaas-images.sh --branch main
-   ```
-
-   - Generates tags like `localhost:5000/ecomsaas/api:<tag>` and `localhost:5000/ecomsaas/worker:<tag>`
-   - Both images pass startup checks before either push. Each invocation appends a unique release ID to the tag prefix. Deploy only the pair tag printed after both pushes succeed.
-   - Pushes images to local Docker registry (`REGISTRY` env var, default `localhost:5000`)
-
-2. Configure all variables from `portainer.env.example`, including the registry, published image tag, Redis password, Supabase credentials, and Stripe keys. For Portainer Git or upload deployments, enter them in the stack UI. For Compose CLI, copy the example to `portainer.env` and fill in the values.
-
-3. Deploy `docker-compose.ecomsaas.local.yml` through Portainer, or run `docker compose --env-file portainer.env -f docker-compose.ecomsaas.local.yml up -d`. The stack pulls the published API and worker images. The registry hostname must be reachable from the deployment host.
-
-### Environment Config Pattern
-
-Compose interpolates stack variables into explicit per-service environments. The API receives its public and server credentials, while the worker receives the server credentials needed for background jobs. Both connect to authenticated Redis. The persistent worker consumes `ecomsaas-automation` and the separate `ecomsaas` email queue.
-
-The package-level `.env.prod.example` files describe standalone backend configuration. Portainer and Compose use the root variables documented in `portainer.env.example`. Live credential files remain gitignored and excluded from image build contexts.
-
-### Deployment Flow
-
-```
-Build → Default container startup test → Push → Portainer pulls the published tag
-```
-
-The stack includes the backend services. Host the storefront and vendor Next.js applications separately. See the [deployment and cost guide](../infra/terraform/README.md#deployment-profiles-and-costs) for provider allowances, image retention, and operating costs.
+Use the [backend-only procedure](../README.md#backend-only-portainer-deployment) when hosting the clients and managing webhook delivery separately. This profile deploys a tagged API and worker pair with Redis. Its API binds to host loopback.
 
 ## Key Principles
 
@@ -295,9 +271,7 @@ The stack includes the backend services. Host the storefront and vendor Next.js 
 
 ---
 
-**Last Updated**: December 4, 2026
-
-**Status**: Core commerce, worker modes, recovery hardening, and low-idle deployment packaging are implemented. Active milestones prioritize release proof, resumable checkout, operational visibility, and a polished commerce demo before bounded read-only AI work. Live deployment verification and broader product epics remain open.
+**Last updated** December 22, 2026
 
 ## Dependency security updates
 

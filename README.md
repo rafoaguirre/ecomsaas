@@ -43,6 +43,7 @@ flowchart LR
 - **[Architecture Overview](docs/ARCHITECTURE.md)** - System design, technology stack, and architectural decisions
 - **[Implementation Plan](docs/IMPLEMENTATION_PLAN.md)** - Detailed phased development roadmap
 - **[Technical Decisions](docs/DECISIONS.md)** - Quick reference for all key technical decisions
+- **[Portainer test deployment](docs/PORTAINER_DEPLOYMENT.md)** - Runtime settings, optional Cloudflare Tunnel, upgrades and rollback
 - **[Stripe Setup](docs/STRIPE_SETUP.md)** - Stripe integration, webhook setup, and local testing
 - **[Commit Guide](docs/COMMIT_GUIDE.md)** - Commit message conventions and guidelines
 - **[TypeScript Config Examples](docs/TSCONFIG_EXAMPLES.md)** - Package configuration patterns
@@ -89,7 +90,8 @@ The December 2026 rebaseline prioritizes completing and proving the commerce jou
 | Milestone                                                | Outcome                                                                                                                                     |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | **M1 — Release proof**                                   | [Test release verified](docs/M1_RELEASE_PROOF.md) with browser checkout, fulfillment and isolated recovery. Email testing is deferred.      |
-| **M2 — Resumable checkout**                              | Verify recovery on multiple devices, edited shipping, delayed webhooks and partial payments across stores                                   |
+| **M1.5 — Portfolio demo**                                | [Walkthrough and sample catalog](docs/PORTFOLIO_DEMO.md) ready. Verify Access, the catalog and a sandbox payment on the deployment.         |
+| **M2 — Resumable checkout**                              | My Orders supports recovery across devices. Finish shipping edits, cancellation and deployed failure tests.                                 |
 | **M3 — Operational visibility and measured performance** | Correlate requests and jobs, expose actionable failures, strengthen critical security coverage, and measure checkout/order-list performance |
 | **M4 — Commerce demo and bounded copilot**               | Polish customer/vendor flows and currency-correct metrics, then ship a tenant-scoped read-only copilot with repeatable evaluations          |
 
@@ -98,10 +100,10 @@ Retain Supabase authentication, the modular API and worker, and the existing dep
 ## 🚧 Current Limitations / Next Steps
 
 - Actual API/worker image startup and database recovery paths have local regression coverage using synthetic external-service credentials. Live GCP IAM, DNS/TLS activation, deployed health, and capacity remain environment verification work.
-- Checkout requires a secure origin and browser support for Web Locks. It persists a per-store attempt in the browser and reuses its order and provider intent on retry. Losing browser storage breaks automatic recovery. Cross-device recovery and live browser failure tests remain open.
+- Checkout requires a secure origin and browser support for Web Locks. Recovery uses the original shipping address. Shipping edits, buyer cancellation and deployed tests for interrupted payments remain open.
 - Vendor revenue shows all-time paid totals by currency backed by matching ledger entries. Cancelled and refunded orders, including partial refunds, are excluded. Trends and date filters remain open.
 - The AI vendor copilot, storefront publishing, realtime expansion, and application-level observability remain roadmap items. Tracing abstractions alone do not provide end-to-end operational visibility.
-- Deployment profiles package the backend. Client hosting and external services need separate configuration, and free allowances do not guarantee a zero-cost installation. The scale profile has an idle cost floor and a single persistent worker.
+- The full Portainer test stack hosts both clients. GCP and backend-only deployments require separate client hosting. External services can incur charges. The scale profile has an idle cost floor and a single persistent worker.
 - The platform is suitable for portfolio review and architectural discussion, but it is not yet represented as production-audited software.
 
 ## 🏗️ Architecture
@@ -177,13 +179,19 @@ For host processes that use this Redis, put the same `REDIS_PASSWORD`, `REDIS_HO
 
 Bundled catalog images work by default. For external products, configure [approved public image origins](docs/PORTAINER_DEPLOYMENT.md#storefront-image-origins) in `STOREFRONT_IMAGE_ORIGINS` at runtime.
 
-**Backend-only Portainer deployment** uses the API, persistent worker, and authenticated Redis on your existing host. Build and test the actual image startup with `scripts/ops/build-ecomsaas-images.sh`. For Compose CLI, copy `portainer.env.example` to `portainer.env`, configure credentials and the published tag, then run `docker compose --env-file portainer.env -f docker-compose.ecomsaas.local.yml up -d`. For Portainer Git or upload deployment, enter those same variables in the stack UI. Each service receives an explicit subset of variables from Compose. The Docker host must reach the configured registry. See [deployment profiles and costs](./infra/terraform/README.md#deployment-profiles-and-costs).
+### Backend-only Portainer deployment
 
-The backend-only API listens on host loopback at `API_HOST_PORT` (default `3000`). Before updating an older backend-only stack, move any direct network clients to an authenticated proxy that can reach that loopback port.
+Use [the backend-only template](docker-compose.ecomsaas.local.yml) when hosting both web apps separately. It runs the API, worker and authenticated Redis. Configure webhook delivery separately.
+
+1. From the reviewed checkout, run `scripts/ops/build-ecomsaas-images.sh`. The script checks both images before pushing to `REGISTRY`. Use the pair tag printed after both pushes succeed.
+2. Set `REGISTRY`, `ECOMSAAS_IMAGE_TAG`, backend credentials and `STRIPE_WEBHOOK_SECRET` using [the environment example](portainer.env.example). Set `CORS_ORIGIN` to the client origins when they differ from the local defaults. The Docker host must reach the registry.
+3. For Portainer Git or upload deployments, enter the settings in the stack UI. For Compose CLI, use a private `portainer.env` and run `docker compose --env-file portainer.env -f docker-compose.ecomsaas.local.yml up -d`.
+
+The backend-only API listens on host loopback at `API_HOST_PORT` (default `3000`). Before updating an older backend-only stack, move any direct network clients to an authenticated proxy that can reach that loopback port. The backend `.env.prod.example` files describe standalone services. Compose reads the explicitly mapped stack variables.
 
 ### Environment Setup
 
-Copy each `.env.example` and fill in your values:
+For local development, copy each `.env.example` and fill in your values. The [Portainer test stack](docs/PORTAINER_DEPLOYMENT.md#first-stack-creation) reads its settings at runtime from stack variables.
 
 ```bash
 # API server
