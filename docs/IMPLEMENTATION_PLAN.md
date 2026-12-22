@@ -1,6 +1,6 @@
 # Implementation Plan
 
-> The [M1 test release](M1_RELEASE_PROOF.md) and private M1.5 checks passed. The [isolated preview](PUBLIC_PORTFOLIO.md) requires its own release decision. M2 supports recovery across devices, with shipping changes, cancellation and deployed failure tests still open. Transactional order email verification remains deferred.
+> The [M1 test release](M1_RELEASE_PROOF.md) and private M1.5 checks passed. The [shared storefront demo](PUBLIC_PORTFOLIO.md) awaits staging and approval. M2 supports recovery across devices, with shipping changes, cancellation and deployed failure tests still open. Transactional order email verification remains deferred.
 >
 > **Original Start Date:** January 22, 2026
 >
@@ -27,7 +27,7 @@ establish those results. PR checks must pass for the proposed merge commit.
 
 ## Active delivery milestones
 
-Use the [Portainer test stack](PORTAINER_DEPLOYMENT.md) for private commerce verification. The public preview has a separate release path.
+Use the [Portainer test stack](PORTAINER_DEPLOYMENT.md) for private commerce verification. The opt-in demo uses the same stack and a separate hostname.
 Keep one product slice active alongside release and observability work. The GCP
 demo and scale reference require separate validation if selected. See the
 [deployment profiles](../infra/terraform/README.md#deployment-profiles-and-costs) for costs and service limits.
@@ -71,7 +71,7 @@ An untested scale deployment is described as a reference, without capacity claim
 
 ### M1.5 — Portfolio demonstration
 
-**Private verification complete.** The sample catalog, Access and automatic sandbox delivery were checked on the test deployment. The [public preview](PUBLIC_PORTFOLIO.md) is an independent, opt-in release.
+**Private verification complete.** The sample catalog, Access and automatic sandbox delivery were checked on the test deployment. The [guest storefront](PUBLIC_PORTFOLIO.md) is an opt-in runtime profile.
 
 - [x] Provide an [opt-in test catalog](PORTFOLIO_DEMO.md) with original product illustrations, storefront covers and vendor inventory previews.
 - [x] Exercise the public browsing and private fulfillment screens with synthetic data and record the [walkthrough](media/commerce-demo.mp4).
@@ -81,9 +81,9 @@ An untested scale deployment is described as a reference, without capacity claim
 - [x] Restrict external catalog images to [runtime-approved origins](PORTAINER_DEPLOYMENT.md#storefront-image-origins), authenticate development Redis and limit published development Redis and backend-only API ports to loopback.
 - [x] Verify Access, app-specific redirects and signed-out denial for both private apps. Keep first-time email placement in a fresh mailbox and transactional order delivery as separate follow-ups.
 - [x] Confirm the three-shop catalog on the private deployment and a sandbox payment through the Compose listener. Keep identities, credentials and deployment details private.
-- [x] Isolate anonymous browsing, a per-tab cart and simulated checkout in the [preview Worker](../clients/portfolio/worker.mjs). Check the catalog, routing, limits and challenge responses with [offline regression tests](../scripts/ops/tests/portfolio.test.mjs).
+- [x] Reuse the storefront for the [guest demo](PUBLIC_PORTFOLIO.md). Restrict catalog reads, enforce Access on the private applications and verify the cart, limits and simulated checkout with [offline tests](../scripts/ops/tests/portfolio.test.mjs).
 - [x] Update audited dependencies and align the private API, worker and queue dashboard. Rehearse pending and delayed jobs in both directions using disposable Redis. See the [upgrade checklist](PORTAINER_DEPLOYMENT.md#queue-upgrade-and-rollback) and [queue smoke test](../scripts/ops/fixtures/queue-smoke.mjs).
-- [ ] If approved, stage the preview on a dedicated hostname, verify the real Turnstile integration, check private app denial and rehearse preview rollback before sharing.
+- [ ] Rehearse the portfolio migration, verify both private sites, stage the guest route, test real Turnstile and load limits, and rehearse rollback before approving public access.
 
 ### M2 — Durable, resumable checkout
 
@@ -1403,7 +1403,7 @@ Each phase should meet:
 
 ## Next Steps
 
-1. Keep private commerce behind Access. Follow the [isolated preview runbook](PUBLIC_PORTFOLIO.md) for a separately approved release. Check the [vendor journey](PORTFOLIO_DEMO.md#check-vendor-onboarding) before inviting sellers.
+1. Keep private commerce behind Access. Follow the [public storefront runbook](PUBLIC_PORTFOLIO.md) for a separately approved release. Check the [vendor journey](PORTFOLIO_DEMO.md#check-vendor-onboarding) before inviting sellers.
 2. Finish M2 shipping edits, buyer cancellation, safe stock release and the support path for ambiguous attempts. Exercise cross-device recovery, concurrent tabs, delayed webhooks, interrupted redirects and multi-store failures on the deployment.
 3. Begin M3 correlation and failure visibility alongside M2. Measure performance before broad optimization or scale claims.
 4. Finish the M4 commerce demo and currency-correct metrics before introducing the bounded read-only copilot.

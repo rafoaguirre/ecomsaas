@@ -7,6 +7,8 @@ export STOREFRONT_URL=https://shop.example.test VENDOR_URL=https://vendor.exampl
 export STOREFRONT_IMAGE_ORIGINS=https://runtime-only.example.test
 export NEXT_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_fixture NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_fixture
 export SUPABASE_SERVICE_ROLE_KEY=private-fixture STRIPE_SECRET_KEY=private-fixture PORTAINER_API_KEY=private-fixture
+export TURNSTILE_SECRET_KEY=private-fixture TURNSTILE_SITE_KEY=public-fixture PORTFOLIO_INTERNAL_KEY=private-fixture
+export CF_ACCESS_TEAM_URL=https://fixture.cloudflareaccess.com PUBLIC_STOREFRONT_ORIGIN=https://demo.example.test
 export BUILDX_BUILDER=unexpected DOCKER_BUILDKIT=0
 
 run_fixture() {
@@ -16,6 +18,7 @@ exec 3>&1
 docker() {
   case "$1" in
     build)
+      [[ -z "${TURNSTILE_SECRET_KEY-}${TURNSTILE_SITE_KEY-}${PORTFOLIO_INTERNAL_KEY-}${CF_ACCESS_TEAM_URL-}${PUBLIC_STOREFRONT_ORIGIN-}" ]] || exit 33
       [[ -z "${SUPABASE_SERVICE_ROLE_KEY-}${STRIPE_SECRET_KEY-}${PORTAINER_API_KEY-}" ]] || exit 21
       [[ "$*" != *private-fixture* && "$*" != *SERVICE_ROLE* && "$*" != *STRIPE_SECRET* ]] || exit 22
       [[ "$BUILDX_BUILDER" == default && "$DOCKER_BUILDKIT" == 1 ]] || exit 28

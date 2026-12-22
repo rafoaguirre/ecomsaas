@@ -4,7 +4,7 @@
 
 The recording uses local production builds with synthetic sessions, a disposable catalog and a simulated order API. Checkout stops before submitting payment. The second half follows a sample paid order. See [M1 release evidence](M1_RELEASE_PROOF.md) for the separate Stripe test and replay checks.
 
-For anonymous visitors, use the [isolated public preview](PUBLIC_PORTFOLIO.md). It builds the same sample shops locally. Skip the account creation, import and Stripe steps below for that preview.
+For anonymous visitors, stage the [public storefront profile](PUBLIC_PORTFOLIO.md) on the same stack. It uses the tagged sample listings below. Check for an existing import first. The vendor dashboard and actual checkout stay private.
 
 ## Check vendor onboarding
 

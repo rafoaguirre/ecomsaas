@@ -53,7 +53,14 @@ class Simulator:
         self.digest = DIG
         self.logs = b'Worker ready\nJob processors registered\nIn-process cron scheduler started\n'
 
-    def __call__(self, origin, path, key=None, payload=None, raw=False, access=False, challenge=False):
+    def __call__(self, origin, path, key=None, payload=None, raw=False, access=False, challenge=False, denied=False):
+        if origin.hostname == 'demo.example.test':
+            assert not access and not challenge and key is None and payload is None
+            self.probes.append((origin.hostname,path,access,challenge))
+            if denied:
+                return path in self.denied
+            assert raw and path == '/'
+            return self.demo
         if origin.hostname in ('shop.example.test', 'vendor.example.test'):
             self.probes.append((origin.hostname, path, access, challenge))
             protected = (origin.hostname, path) in self.protected
@@ -299,20 +306,51 @@ class ReleaseTests(unittest.TestCase):
             self.fake.homepage = b'<p>Access denied</p>'
             self.assertFalse(r.public_checks(self.fake.env))
 
-    def test_public_storefront_requires_opt_in_and_receives_no_credentials(self):
+    def test_public_storefront_is_a_third_origin_with_no_credentials(self):
         self.protect_tunnel()
+        demo = 'https://demo.example.test'
+        self.fake.env.update(PUBLIC_STOREFRONT_ORIGIN=demo, CF_ACCESS_TEAM_URL='https://fixture.cloudflareaccess.com',
+                             STOREFRONT_ACCESS_AUD='c'*64, VENDOR_ACCESS_AUD='d'*64,
+                             PORTFOLIO_INTERNAL_KEY='e'*64, TURNSTILE_SITE_KEY='0x'+'p'*22,
+                             TURNSTILE_SECRET_KEY='0x'+'s'*32)
+        self.fake.demo = b'<div data-portfolio="demo" data-store-count="3">'
+        self.fake.denied = {'/login','/register','/auth/callback','/orders','/api/v1/orders/fixture'}
         with patch.dict(os.environ, ACCESS):
             self.assertFalse(r.public_checks(self.fake.env, public_storefront=True))
-            self.fake.protected = {route for route in self.fake.protected if route[0].startswith('vendor.')}
-            self.assertFalse(r.public_checks(self.fake.env))
-            self.fake.probes.clear()
+            os.environ['PUBLIC_STOREFRONT_ORIGIN'] = demo
             self.assertTrue(r.public_checks(self.fake.env, public_storefront=True))
-            self.assertEqual([call[0] for call in self.fake.probes if call[2]], ['vendor.example.test'])
-            self.fake.protected.clear()
-            self.assertFalse(r.public_checks(self.fake.env, public_storefront=True))
-        for args in (['deploy'], ['publish', '--tunnel']):
+            self.assertEqual(set(call[0] for call in self.fake.probes if call[2]),
+                             {'shop.example.test','vendor.example.test'})
+            for route in list(self.fake.denied):
+                self.fake.denied.remove(route)
+                self.assertFalse(r.public_checks(self.fake.env, True))
+                self.fake.denied.add(route)
+            for field in ('TURNSTILE_SECRET_KEY','PORTFOLIO_INTERNAL_KEY','SUPABASE_URL','VENDOR_URL'):
+                self.fake.demo += self.fake.env[field].encode()
+                self.assertFalse(r.public_checks(self.fake.env, True))
+                self.fake.demo = self.fake.demo[:-len(self.fake.env[field])]
+            for route in list(self.fake.protected):
+                self.fake.protected.remove(route)
+                self.assertFalse(r.public_checks(self.fake.env, True))
+                self.fake.protected.add(route)
+            for field in ('STOREFRONT_URL','VENDOR_URL','SUPABASE_URL'):
+                os.environ['PUBLIC_STOREFRONT_ORIGIN'] = self.fake.env[field]
+                self.assertFalse(r.public_checks(dict(self.fake.env, PUBLIC_STOREFRONT_ORIGIN=self.fake.env[field]), True))
+        for args in (['deploy'], ['publish'], ['compose']):
             with patch.object(sys, 'argv', ['release.py', *args, '--public-storefront']), self.assertRaises(r.Stop):
                 r.main()
+
+    def test_portfolio_template_reuses_services_and_scopes_secrets(self):
+        tunnel = r.with_tunnel(BODY, (r.REPO / r.TUNNEL).read_text())
+        profile = r.with_portfolio(tunnel)
+        self.assertNotIn('PORTFOLIO', tunnel)
+        self.assertEqual(tunnel.count('    image:'),profile.count('    image:'))
+        self.assertEqual(profile.count('STOREFRONT_MODE: portfolio'),3)
+        for service in ['api','storefront','vendor','stripe','redis','worker','cloudflared']:
+            block = profile.split('\n  ' + service + ':\n')[1].split('\n\n')[0]
+            self.assertEqual('PORTFOLIO_INTERNAL_KEY:' in block, service in ('api','storefront'))
+            self.assertEqual('TURNSTILE_SECRET_KEY:' in block, service == 'storefront')
+            self.assertEqual('WEB_ACCESS_AUD:' in block, service in ('storefront','vendor'))
 
     def test_tunnel_exposure_blocks_build_and_stack_write_even_if_policy_changes(self):
         self.protect_tunnel()

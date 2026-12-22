@@ -15,7 +15,7 @@ Use `docs/AGENT_GUIDE.md` as the primary instruction source for this repository.
 
 ## Current Delivery Context
 
-- Keep the [isolated preview](../docs/PUBLIC_PORTFOLIO.md) on a dedicated Worker. Build only from synthetic fixtures. Never connect it to application data, auth, payments, email or private routes. Run `node --test scripts/ops/tests/portfolio.test.mjs` for preview changes. The private M1.5 catalog and sandbox delivery checks passed. Preview publication is separate.
+- Use the [existing storefront](../docs/PUBLIC_PORTFOLIO.md) for the opt-in guest demo. Keep both original hosts behind Access. Preserve the restricted service query, guest-only cart and simulated completion. Run the portfolio router tests after building both clients. Publication requires separate staging and approval.
 - Keep the [portfolio demo](../docs/PORTFOLIO_DEMO.md) opt-in. The catalog is operator-run and insert-only. The test listener provisions signing automatically. Keep the tunnel optional and runtime credentials out of builds.
 - Keep the API and worker aligned on BullMQ 6 with the compatible Bull Board adapter. Review [queue migration and rollback](../docs/PORTAINER_DEPLOYMENT.md#queue-upgrade-and-rollback) and run the API and worker image tests on isolated networks for queue changes.
 - Keep [storefront image origins](../docs/PORTAINER_DEPLOYMENT.md#storefront-image-origins) runtime-configurable. Only bundled catalog artwork goes through the server optimizer. Keep development Redis authenticated and published Compose ports on loopback.

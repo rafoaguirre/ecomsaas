@@ -2,7 +2,7 @@
 
 > Quick reference for the architectural decisions shaping the current implementation and near-term roadmap.
 
-The [M1 test release](M1_RELEASE_PROOF.md) verified checkout, fulfillment and isolated recovery. The [active roadmap](IMPLEMENTATION_PLAN.md#active-delivery-milestones) tracks the verified private M1.5 demo, optional preview release, M2 checkout recovery, M3 operational visibility and M4 commerce polish and read-only assistance. It separates implementation from deployed verification.
+The [M1 test release](M1_RELEASE_PROOF.md) verified checkout, fulfillment and isolated recovery. The [active roadmap](IMPLEMENTATION_PLAN.md#active-delivery-milestones) tracks the verified private M1.5 demo, optional public storefront release, M2 checkout recovery, M3 operational visibility and M4 commerce polish and read-only assistance. It separates implementation from deployed verification.
 
 ## Core Technology Decisions
 
@@ -244,7 +244,7 @@ packages/
 
 ## Public portfolio boundary
 
-Publish the [interactive preview](PUBLIC_PORTFOLIO.md) independently. A separate Worker and a fixed sample catalog avoid exposing existing listings, account flows or checkout endpoints. The [builder](../scripts/ops/build-portfolio.mjs) reuses the SQL fixture and bundled artwork. The preview intentionally maintains its own small cart UI. Changes to the private clients require a separate decision about updating the simulation. Keep authenticated commerce checks on the private stack.
+Use the [existing storefront](PUBLIC_PORTFOLIO.md) on a separate public origin so catalog, cart and checkout review share one implementation. Keep both original origins under Access. The guest renderer uses a service-only projection of the tagged catalog. Anonymous users can simulate completion without accounts, shipping or payments. Sharing the stack adds public load to the existing API and Redis, so stage and monitor limits before sharing.
 
 ## Portainer Deployment Strategy
 

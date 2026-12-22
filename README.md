@@ -2,7 +2,7 @@
 
 A multi-tenant TypeScript e-commerce platform enabling vendors to create and manage online stores with Supabase authentication, Stripe payments, and shared domain and application layers.
 
-[Watch the customer and vendor walkthrough](docs/media/commerce-demo.mp4) · [Run the private sample catalog](docs/PORTFOLIO_DEMO.md) · [Build the isolated public demo](docs/PUBLIC_PORTFOLIO.md) · [Read the Stripe sandbox evidence](docs/M1_RELEASE_PROOF.md)
+[Watch the customer and vendor walkthrough](docs/media/commerce-demo.mp4) · [Run the private sample catalog](docs/PORTFOLIO_DEMO.md) · [Stage the public storefront demo](docs/PUBLIC_PORTFOLIO.md) · [Read the Stripe sandbox evidence](docs/M1_RELEASE_PROOF.md)
 
 [![Three sample shops in the EcomSaaS marketplace](docs/media/marketplace.jpg)](docs/PORTFOLIO_DEMO.md)
 
@@ -90,7 +90,7 @@ The December 2026 rebaseline prioritizes completing and proving the commerce jou
 | Milestone                                                | Outcome                                                                                                                                      |
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | **M1 — Release proof**                                   | [Test release verified](docs/M1_RELEASE_PROOF.md) with browser checkout, fulfillment and isolated recovery. Order email testing is deferred. |
-| **M1.5 — Portfolio demo**                                | Private catalog and sandbox delivery verified. [Public simulation](docs/PUBLIC_PORTFOLIO.md) built separately. Publication is opt-in.        |
+| **M1.5 — Portfolio demo**                                | Private catalog and sandbox delivery verified. [Public demo](docs/PUBLIC_PORTFOLIO.md) reuses the storefront. Staging pending.               |
 | **M2 — Resumable checkout**                              | My Orders supports recovery across devices. Finish shipping edits, cancellation and deployed failure tests.                                  |
 | **M3 — Operational visibility and measured performance** | Correlate requests and jobs, expose actionable failures, strengthen critical security coverage, and measure checkout/order-list performance  |
 | **M4 — Commerce demo and bounded copilot**               | Polish customer/vendor flows and currency-correct metrics, then ship a tenant-scoped read-only copilot with repeatable evaluations           |
@@ -119,7 +119,6 @@ ecomsaas/
 │   ├── api/           # Main NestJS API
 │   └── worker/        # Background scheduler and queue consumer
 ├── clients/
-│   ├── portfolio/     # Standalone Cloudflare preview with simulated checkout
 │   ├── storefront/    # Customer storefront and marketplace
 │   └── vendor/        # Vendor dashboard
 ├── packages/

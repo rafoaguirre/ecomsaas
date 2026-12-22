@@ -53,11 +53,11 @@ Tunnel automation requires a dedicated [service token](https://developers.cloudf
 
 With `--tunnel`, `check`, `deploy` and `rollback` expect both apps to be private. Before an update and again during verification, the operator requests each root and login page, the vendor dashboard and storefront checkout without credentials. Protected routes must return the [standard Access login redirect](https://developers.cloudflare.com/pages/configuration/debugging-pages/) for that hostname. An application redirect, anonymous success, generic error or custom denial page fails verification. The operator never follows redirects. It then uses the token only on approved private origins to verify the login forms and storefront catalog. These probes sample routes. Review Access policies for the entire hostnames, including API paths.
 
-Keep both applications private for the portfolio. Use the [standalone Worker](PUBLIC_PORTFOLIO.md) for anonymous browsing and simulated checkout. The optional `--public-storefront` flag with `--tunnel` only changes the release probes for a separately configured anonymous storefront. It neither restricts the catalog nor disables commerce. Leave it off for the private test stack.
+To reuse the storefront for anonymous browsing, follow the [public demo runbook](PUBLIC_PORTFOLIO.md). The optional `--tunnel --public-storefront` profile adds runtime settings for a third hostname and dedicated anonymous probes. Both original applications stay private. Switching profiles requires a template change. The private-only templates remain unchanged.
 
 ## Queue upgrade and rollback
 
-The API, worker and infrastructure adapter use BullMQ 6 together. The protected dashboard uses Bull Board 8. The [public preview](PUBLIC_PORTFOLIO.md) has no queue dependency and does not require a private rollout.
+The API, worker and infrastructure adapter use BullMQ 6 together. The protected dashboard uses Bull Board 8. The [guest storefront](PUBLIC_PORTFOLIO.md) shares this deployment. Follow these steps before its first BullMQ 6 rollout.
 
 Before the first private upgrade from BullMQ 5, pause producers and scheduled tasks. Inspect the existing queue owners and repeatable jobs with the current version. The application schedules work through Croner or an external scheduler and adds ordinary jobs to Redis. If legacy repeatable jobs exist, stop the upgrade and follow the [BullMQ migration guide](https://docs.bullmq.io/guide/migrations/migrate-from-v5-to-v6) with their owner. Never remove a schedule, queue or volume as a shortcut.
 

@@ -1,44 +1,51 @@
-# Public portfolio preview
+# Public storefront demo
 
-Visitors can browse three sample shops, try a multi-store cart and simulate checkout. A banner identifies the demonstration on every screen. There is no sign-in, address form, payment, order, inventory update or email. The [full test stack](PORTAINER_DEPLOYMENT.md) stays private, including the vendor dashboard and Stripe sandbox.
+The optional portfolio profile serves the existing [Next.js storefront](../clients/storefront/src/app) on two origins. The guest site shares the store pages, catalog search, filters, product pages, cart and checkout review with the full storefront. It labels the simulation and stops before sign-in, shipping or payment. Visitors can complete a challenge and see a simulated receipt. Closing the public route leaves private buyer and vendor testing available.
 
-The [Worker](../clients/portfolio/worker.mjs) is a separate application. Merging its code publishes no Worker, DNS record or Access policy. Use a new hostname with no existing application, shared login cookies, wildcard origin or tunnel fallback. Keep both private application hostnames protected. The Portainer `--public-storefront` option changes probes only and has no role in this release.
+One Portainer stack runs both web applications, the existing API, worker, Redis, Stripe test listener and tunnel. Public requests use host CPU, Redis and database reads. There is no second storefront, separate Worker deployment or public API route. Merging code does not publish the site. Private and portfolio templates have different release fingerprints.
 
-## Check the artifact offline
+## What crosses the boundary
 
-Use the repository's Node and pnpm versions in a clean checkout. After installing dependencies with `pnpm install --frozen-lockfile`, run the following commands from the root. The last command uses a separately installed Wrangler CLI (tested with 4.80.0).
+- [Access checks](../packages/api-client/src/access.ts) match the exact Host. Portfolio mode verifies Cloudflare's signed assertion for each private application with its own audience, team issuer, expiry and issuer keys. Preserve Host at the tunnel. Keep the entire private storefront and vendor hosts behind Access, including login, dashboard and callback paths. Keep published ports on loopback. Trust the client address only on the Cloudflare route.
+- [Guest routing](../clients/storefront/src/lib/portfolio/gateway.ts) permits marketplace pages, checkout review, bundled assets and one simulation POST. The gateway drops authentication headers and cookies before guest page rendering. The public site has no auth client, vendor links, Stripe initialization or private runtime settings. Its guest cart persists in browser storage on its own origin. Use host-only cookies and separate origins without shared authentication or wildcard redirects.
+- The [catalog migration](../supabase/migrations/20261222000001_portfolio_catalog.sql) removes direct anonymous reads of the underlying stores and products. Existing authenticated reads and ownership policies remain in place. Inventory any consumers of anonymous PostgREST reads before applying this change. The API uses a service-only function with a fixed list of store/product slug pairs and the `portfolio-v1` marker on both records. Only active records are included. Slugs serve as display identifiers. Review all visible content, including changes to names, tags, location, descriptions and prices, before publication. Product images always use bundled assets. Missing or renamed rows disappear from the demo.
+- The [internal controller](../backends/api/src/portfolio/portfolio.controller.ts) requires a dedicated key. Redis counts dynamic requests per visitor in 60-second windows using keyed address hashes. Searches and simulations also count against the browsing budget. Missing configuration or an unavailable limiter blocks guest traffic. Apply edge protection to assets and dynamic traffic and measure load before sharing.
+- Only a challenge token goes to [demo completion](../clients/storefront/src/app/demo/complete/route.ts). The server validates it against the fixed [Turnstile verification endpoint](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/), expected hostname and `portfolio_checkout` action. A successful response clears the unchanged guest cart. This flow never reserves inventory, creates an order, processes a payment or queues a notification.
+
+## Prepare a private rehearsal
+
+1. Keep the existing private profile until a rollout is approved. Back up the database and Redis, preserve the current template, release receipt and image digests, and follow the [queue upgrade procedure](PORTAINER_DEPLOYMENT.md#queue-upgrade-and-rollback) before upgrading BullMQ. Rehearse the migration on a disposable copy first. Verify existing authenticated buyer and vendor reads. Apply the reviewed migration to the intended test project during the approved upgrade. Use the [insert-only sample catalog](PORTFOLIO_DEMO.md) only if missing. Verify three shops and 18 products.
+2. Keep `STOREFRONT_URL` and `VENDOR_URL` and their existing Auth redirects private. Use two [Access applications](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) with distinct audiences and restricted user policies. For automated probes, grant the release service token access only to those two applications. Store its credentials only in the operator environment.
+3. Reserve a third, unused HTTPS hostname covered by the certificate. Protect it with Access throughout staging. Use a dedicated [managed Turnstile widget](https://developers.cloudflare.com/turnstile/get-started/widget-management/dashboard/) restricted to this hostname. Leave pre-clearance off. Keep the demo hostname out of Supabase redirects and API CORS. Disable edge caching for HTML, React server responses and checkout. Never route the API, administrative services or an origin fallback.
+4. Use the runtime checklist below. Supply actual values privately in the existing Portainer stack. The published image is identical for both profiles. The optional template sets `STOREFRONT_MODE=portfolio` on both web apps and the API. The ordinary templates omit it and default to private operation.
+
+| Stack setting                                                                  | Purpose                                                                                                                                   |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_STOREFRONT_ORIGIN`                                                     | Exact new lowercase HTTPS origin, without path, port or trailing slash. Also set this one value on the release operator for verification. |
+| `CF_ACCESS_TEAM_URL`                                                           | Exact Access team issuer, such as `https://example.cloudflareaccess.com`                                                                  |
+| `STOREFRONT_ACCESS_AUD`, `VENDOR_ACCESS_AUD`                                   | Private application audience tags. Each web process receives its own as `WEB_ACCESS_AUD`.                                                 |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`                                   | Managed widget keys. Only the site key reaches browsers.                                                                                  |
+| `PORTFOLIO_INTERNAL_KEY`                                                       | Fresh 32-byte random secret encoded as 64 lowercase hex characters, shared only by storefront and API                                     |
+| `PORTFOLIO_BROWSE_LIMIT`, `PORTFOLIO_SEARCH_LIMIT`, `PORTFOLIO_CHECKOUT_LIMIT` | Optional integer limits of 1–9999 per minute. Defaults are 120, 30 and 5.                                                                 |
+
+5. Follow [publication](PORTAINER_DEPLOYMENT.md#first-publication-from-an-existing-clone) with both flags on every command. Generate the single unexpanded editor template with `./scripts/ops/release-portainer.sh compose --tunnel --public-storefront`. Publish the matching digests with `./scripts/ops/release-portainer.sh publish --tunnel --public-storefront`. Review and replace the template, digests and runtime settings on the **same** stack for this first profile change. Keep the volume, private origins, ports and connector. Never paste expanded credentials into a ticket or build context.
+6. Only after the new images are running, route the protected third hostname to the same `http://storefront:3001` service through the existing tunnel. Confirm the original private origins still challenge signed-out users. Verify private buyer checkout and vendor login in approved sessions. Verify the guest banner, three shops, 18 products, a multi-store cart, refresh, search, mobile layout, failed challenge recovery and the real Turnstile success path. Confirm unchanged order counts, inventory, Stripe activity and queue activity attributable to the simulation. Check request limits and response caching.
+
+## Public release and rollback
+
+After approval, remove the staging restriction on the third hostname only. Recheck the guest flow signed out and run `./scripts/ops/release-portainer.sh check --tunnel --public-storefront`. This check expects anonymous access and will fail during protected staging. It checks the demo marker and store count, denies login, signup, callbacks, orders and API reads, and still requires both private Access challenges and authorized logins. Review dashboard policies separately. Use both flags on subsequent `deploy` and `rollback` operations for this profile.
+
+To stop sharing, restore Access on the demo first, verify anonymous denial and detach only the third route. Keep the private Access policies. Restore the private template, settings and matching images together before retiring unused credentials. Never point a public hostname at an older private-only release. A digest rollback requires a matching template fingerprint. Once the public route is closed, use the saved private template and the private verification steps. Preserve Redis and the catalog. The private applications can keep the restrictive anonymous database policy.
+
+## Local checks
+
+Run these commands from the repository root after a frozen install. The production router test uses loopback and synthetic fixtures. The SQL test uses an in-memory PostgreSQL instance.
 
 ```sh
-node --test scripts/ops/tests/portfolio.test.mjs
-node scripts/ops/build-portfolio.mjs
-wrangler deploy --dry-run --config clients/portfolio/wrangler.jsonc
+pnpm build
+pnpm test
+node --test scripts/ops/tests/portfolio*.test.mjs test/db/demo-catalog.test.mjs
+python3 -B -m unittest discover -s scripts/ops/tests -p 'test_*.py'
 ```
 
-The [builder](../scripts/ops/build-portfolio.mjs) applies migrations and the [sample SQL](../scripts/ops/demo-catalog.sql) to a new, in-memory PGlite instance using synthetic vendor IDs. It accepts no database URL or export. The output in `clients/portfolio/dist` contains the HTML, CSS, two JavaScript files, display-only catalog JSON and 21 bundled WebP images. Each shop exposes a name, slug, description, city, province and six products. Each product exposes a name, slug, description, tag and integer CAD cents. No test account IDs or street addresses are exported.
-
-Wrangler reruns this build before packaging. Investigate any unexpected file or link in the output and rebuild from a clean checkout. Never copy a private project, credentials, database dump or unrelated assets into this directory. Publishing the directory alone would skip the Worker controls.
-
-## Prepare a separate release
-
-1. Review the [Wrangler template](../clients/portfolio/wrangler.jsonc) and the selected Cloudflare account. Reserve an unused Worker name and two unique rate-limit namespace IDs. The numbers in the template are examples. If needed, copy the template to the ignored `clients/portfolio/wrangler.preview.local.jsonc` and pass that path to every `--config` command. Keep `workers_dev` and `preview_urls` disabled, with no routes or other bindings. Review account limits and costs before launch.
-2. Create a dedicated managed Turnstile widget restricted to the exact preview hostname. Keep pre-clearance off. Use the [standard widget configuration](https://developers.cloudflare.com/turnstile/get-started/widget-management/dashboard/). Keep all keys out of source control and command arguments.
-3. With approval, deploy the reviewed build to the unused Worker with no public route. Use the same Wrangler command as the dry run, removing `--dry-run`. Confirm both default URLs remain disabled. In the Worker dashboard set **only** the following runtime settings. Store the secret using Cloudflare's encrypted secret field. No application credentials, service tokens or build-time settings are needed.
-
-| Runtime name           | Value                                                                                |
-| ---------------------- | ------------------------------------------------------------------------------------ |
-| `PORTFOLIO_ORIGIN`     | Exact lowercase HTTPS origin of the new host, without a port, path or trailing slash |
-| `TURNSTILE_SITE_KEY`   | Public site key for this widget, returned by `/settings.json`                        |
-| `TURNSTILE_SECRET_KEY` | Private Siteverify key for the same widget                                           |
-
-The Worker rejects incomplete configuration, mismatched origins and test key formats. It accepts standard `0x` site keys of 24–25 characters and secret keys of 32–128 characters. Check the format before changing validation if the provider issues a new type.
-
-4. Protect the new hostname with Access during staging. Confirm it is dedicated to this Worker before attaching a custom domain. Test with an approved session. Keep unrelated routes, tunnel settings, Auth redirects and the private stack unchanged.
-5. Only after approval for anonymous access, remove the staging restriction for the new hostname alone. Repeat the checks below in a clean browser. Keep a private release record of the commit, Worker version and outcomes.
-
-## Verify and roll back
-
-- Check that the banner is visible, three shops show six products apiece and images load on mobile. Add items from two shops, refresh in the same tab, change quantities and check subtotals. The cart uses session storage, with an in-memory fallback.
-- Complete one real Turnstile challenge. The [server check](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/) requires success, the exact hostname and the `portfolio_checkout` action. Only the token is posted to `/checkout`. Expect HTTP 204, a simulated receipt and an empty cart. Cancelled or failed checks must preserve the cart. Never record challenge tokens, request bodies or cookies.
-- Expect HTTP 404 for `/login`, `/dashboard`, `/api/v1/stores` and `/worker.mjs`. Confirm `/settings.json` contains only the public site key. Verify that the two original apps still deny signed-out requests.
-- The [Worker runs before static assets](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/). The [rate limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) cover 180 total requests and five checkout submissions per minute per connecting IP. They are approximate and local to each Cloudflare location. Shared networks may hit the same limit. A denial returns HTTP 429 with a 60-second retry delay. The offline tests cover denials and missing bindings. Review real traffic and usage after launch.
-- To stop public access, reinstate Access on this hostname and detach the preview domain. Verify anonymous denial before retiring the Worker or widget. To restore a known-good release, roll back the Worker and its assets together, check the matching runtime bindings and repeat staging checks. This operation requires no database, Portainer or payment rollback.
+These checks leave live DNS, Access, Turnstile, Portainer and database verification to the staged rollout.
