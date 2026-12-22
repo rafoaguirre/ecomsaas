@@ -24,14 +24,12 @@ interface StripePaymentClient {
   };
 }
 
-export function stripeCancellationOrder(intent: StripePaymentIntent) {
-  if (
+export function isUnfundedStripeIntent(intent: StripePaymentIntent) {
+  return (
     (intent.status === 'requires_payment_method' || intent.status === 'canceled') &&
     intent.amount_received === 0 &&
     intent.amount_capturable === 0
-  )
-    return intent.metadata?.orderId;
-  return undefined;
+  );
 }
 
 export class StripePaymentReconciliationGateway
@@ -46,7 +44,8 @@ export class StripePaymentReconciliationGateway
     return {
       providerPaymentId: paymentIntent.id,
       rawStatus: paymentIntent.status,
-      cancellationOrderId: stripeCancellationOrder(paymentIntent),
+      providerOrderId: paymentIntent.metadata?.orderId,
+      cancellationSafe: isUnfundedStripeIntent(paymentIntent),
       amount:
         paymentIntent.status === 'succeeded' ? paymentIntent.amount_received : paymentIntent.amount,
       currency: paymentIntent.currency,
@@ -60,7 +59,8 @@ export class StripePaymentReconciliationGateway
     return {
       providerPaymentId: payment.id,
       rawStatus: payment.status,
-      cancellationOrderId: stripeCancellationOrder(payment),
+      providerOrderId: payment.metadata?.orderId,
+      cancellationSafe: isUnfundedStripeIntent(payment),
       state: mapStripePaymentState(payment.status),
       amount: payment.amount,
       currency: payment.currency,

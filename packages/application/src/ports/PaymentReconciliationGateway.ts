@@ -13,8 +13,10 @@ export interface ReconciledPaymentStatus {
   readonly amount?: number;
   readonly currency?: string;
   readonly failureReason?: string;
-  /** Present only on a cancellable or cancelled intent with no funds received or authorized. */
-  readonly cancellationOrderId?: string;
+  /** Order identity returned by the provider, independent of the lookup key. */
+  readonly providerOrderId?: string;
+  /** True only for an unpaid or cancelled intent with no funds received or authorized. */
+  readonly cancellationSafe?: boolean;
 }
 
 /**

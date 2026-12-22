@@ -12,6 +12,8 @@ export type PaymentReconciliationSaveOutcome = 'saved' | 'conflict';
 export interface PaymentReconciliationStore {
   /** Return at most 100 eligible rows in ascending millisecond timestamp/id order. */
   findOrdersNeedingReconciliation(after?: { createdAt: Date; id: string }): Promise<OrderModel[]>;
+  /** Hold conflicting provider evidence without attributing a foreign receipt to this order. */
+  holdUnverifiedPayment(expectedOrder: OrderModel): Promise<PaymentReconciliationSaveOutcome>;
   /** Commit the narrow payment/order transition and its ledger record together. */
   savePaymentOutcome(
     order: OrderModel,

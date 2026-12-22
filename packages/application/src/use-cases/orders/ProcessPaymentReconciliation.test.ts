@@ -43,11 +43,13 @@ describe('ProcessPaymentReconciliation', () => {
         .fn()
         .mockImplementation((after) => Promise.resolve(after ? [] : [createOrder()])),
       savePaymentOutcome: vi.fn().mockResolvedValue('saved'),
+      holdUnverifiedPayment: vi.fn().mockResolvedValue('saved'),
     };
     gateway = {
       provider: 'stripe',
       lookupPaymentStatus: vi.fn().mockResolvedValue({
         providerPaymentId: 'pi_123',
+        providerOrderId: 'order-1',
         state: 'paid',
         rawStatus: 'succeeded',
         amount: 2000,
@@ -83,6 +85,49 @@ describe('ProcessPaymentReconciliation', () => {
     );
   });
 
+  it.each([
+    { providerOrderId: 'other' },
+    { providerOrderId: undefined },
+    { providerPaymentId: 'pi_unrelated' },
+    { providerOrderId: 'other', state: 'processing' as const },
+    { providerOrderId: 'other', state: 'cancelled' as const, cancellationSafe: true },
+    { state: 'cancelled' as const, cancellationSafe: false },
+    { state: 'cancelled' as const, cancellationSafe: true, amount: 10 },
+    { state: 'pending' as const, cancellationSafe: false },
+  ])('holds inconsistent provider evidence %j without recording a receipt', async (change) => {
+    vi.mocked(gateway.lookupPaymentStatus).mockResolvedValue({
+      providerPaymentId: 'pi_123',
+      providerOrderId: 'order-1',
+      state: 'paid',
+      rawStatus: 'succeeded',
+      amount: 2000,
+      currency: 'cad',
+      ...change,
+    });
+    expect(await useCase.execute({ triggeredAt })).toMatchObject({
+      ordersFlagged: 1,
+      ordersConfirmed: 0,
+      paymentStatusesUpdated: 0,
+    });
+    expect(store.holdUnverifiedPayment).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: 'order-1' })
+    );
+    expect(store.savePaymentOutcome).not.toHaveBeenCalled();
+  });
+
+  it('does not overwrite a racing payment or stop the next order on an identity conflict', async () => {
+    const first = OrderModel.fromData({ ...createOrder().toData(), id: 'other' });
+    vi.mocked(store.findOrdersNeedingReconciliation).mockResolvedValueOnce([first, createOrder()]);
+    vi.mocked(store.holdUnverifiedPayment).mockResolvedValueOnce('conflict');
+    expect(await useCase.execute({ triggeredAt })).toMatchObject({
+      ordersFlagged: 0,
+      ordersSkipped: 1,
+      ordersConfirmed: 1,
+    });
+    expect(store.holdUnverifiedPayment).toHaveBeenCalledExactlyOnceWith(first);
+    expect(store.savePaymentOutcome).toHaveBeenCalledOnce();
+  });
+
   it('retries an aborted outcome with the same observation key', async () => {
     vi.mocked(store.savePaymentOutcome).mockRejectedValueOnce(
       new Error('ledger transaction failed')
@@ -109,11 +154,14 @@ describe('ProcessPaymentReconciliation', () => {
     vi.mocked(store.findOrdersNeedingReconciliation)
       .mockResolvedValueOnce(waiting)
       .mockResolvedValueOnce([createOrder()]);
-    vi.mocked(gateway.lookupPaymentStatus).mockResolvedValue({
-      providerPaymentId: 'pi_123',
-      state: 'processing',
-      rawStatus: 'processing',
-    });
+    for (const order of [...waiting, createOrder()]) {
+      vi.mocked(gateway.lookupPaymentStatus).mockResolvedValueOnce({
+        providerPaymentId: 'pi_123',
+        providerOrderId: order.id,
+        state: 'processing',
+        rawStatus: 'processing',
+      });
+    }
     expect(await useCase.execute({ triggeredAt })).toMatchObject({ ordersEvaluated: 3 });
     const last = waiting[1];
     if (!last) throw new Error('Expected batch cursor');
@@ -152,6 +200,7 @@ describe('ProcessPaymentReconciliation', () => {
   it('flags mismatched paid amounts without confirming fulfillment', async () => {
     vi.mocked(gateway.lookupPaymentStatus).mockResolvedValue({
       providerPaymentId: 'pi_123',
+      providerOrderId: 'order-1',
       state: 'paid',
       rawStatus: 'succeeded',
       amount: 1500,
@@ -180,6 +229,7 @@ describe('ProcessPaymentReconciliation', () => {
   it('never substitutes the order total for an incomplete success receipt', async () => {
     vi.mocked(gateway.lookupPaymentStatus).mockResolvedValue({
       providerPaymentId: 'pi_123',
+      providerOrderId: 'order-1',
       state: 'paid',
       rawStatus: 'succeeded',
       currency: 'cad',
@@ -195,6 +245,7 @@ describe('ProcessPaymentReconciliation', () => {
     );
     vi.mocked(gateway.lookupPaymentStatus).mockResolvedValueOnce({
       providerPaymentId: 'pi_123',
+      providerOrderId: 'order-1',
       state: 'cancelled',
       rawStatus: 'canceled',
     });
@@ -214,7 +265,11 @@ describe('ProcessPaymentReconciliation', () => {
   it('keeps retryable payment-method failures eligible rather than recording terminal failure', async () => {
     vi.mocked(gateway.lookupPaymentStatus).mockResolvedValue({
       providerPaymentId: 'pi_123',
+      providerOrderId: 'order-1',
       state: 'pending',
+      cancellationSafe: true,
+      amount: 2000,
+      currency: 'cad',
       rawStatus: 'requires_payment_method',
     });
     expect(await useCase.execute({ triggeredAt })).toMatchObject({ paymentStatusesUpdated: 1 });
@@ -235,7 +290,11 @@ describe('ProcessPaymentReconciliation', () => {
       );
       vi.mocked(gateway.lookupPaymentStatus).mockResolvedValue({
         providerPaymentId: 'pi_123',
+        providerOrderId: 'order-1',
         state: 'pending',
+        cancellationSafe: true,
+        amount: 2000,
+        currency: 'cad',
         rawStatus: 'requires_payment_method',
       });
       expect(await useCase.execute({ triggeredAt })).toMatchObject({ paymentStatusesUpdated: 1 });
@@ -273,8 +332,12 @@ describe('ProcessPaymentReconciliation', () => {
     async (state) => {
       vi.mocked(gateway.lookupPaymentStatus).mockResolvedValue({
         providerPaymentId: 'pi_123',
+        providerOrderId: 'order-1',
         state,
         rawStatus: state,
+        cancellationSafe: state === 'cancelled',
+        amount: 2000,
+        currency: 'cad',
       });
       await useCase.execute({ triggeredAt });
       const call = vi.mocked(store.savePaymentOutcome).mock.calls[0];

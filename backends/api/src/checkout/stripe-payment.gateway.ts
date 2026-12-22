@@ -10,7 +10,7 @@ import type {
   PaymentIntentResult,
   PaymentEvent,
 } from '@ecomsaas/application/ports';
-import { stripeCancellationOrder } from '@ecomsaas/infrastructure/automation';
+import { isUnfundedStripeIntent } from '@ecomsaas/infrastructure/automation';
 import type { CurrencyCode } from '@ecomsaas/domain';
 import type { AppConfig } from '../config';
 
@@ -58,7 +58,7 @@ export class StripePaymentGateway implements PaymentGateway, CheckoutCancellatio
     )
       return 'review' as const;
     if (intent.status === 'succeeded') return 'verify' as const;
-    if (stripeCancellationOrder(intent) !== snapshot.orderId) return 'review' as const;
+    if (!isUnfundedStripeIntent(intent)) return 'review' as const;
     return intent.status === 'canceled' ? ('cancelled' as const) : ('unpaid' as const);
   }
 

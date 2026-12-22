@@ -5,7 +5,18 @@ import {
   type OrderModel,
   type Payment,
 } from '@ecomsaas/domain';
-import type { IdGenerator } from '../../ports';
+import type { IdGenerator, ReconciledPaymentStatus } from '../../ports';
+
+export function matchesUnfundedIntent(order: OrderModel, observation: ReconciledPaymentStatus) {
+  return (
+    observation.providerPaymentId === order.payment.providerPaymentId &&
+    observation.providerOrderId === order.id &&
+    observation.cancellationSafe === true &&
+    Number.isSafeInteger(observation.amount) &&
+    String(observation.amount) === order.total.amount.toString() &&
+    observation.currency?.toUpperCase() === order.total.currency
+  );
+}
 
 interface Receipt {
   readonly provider: string;

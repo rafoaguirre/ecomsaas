@@ -228,11 +228,17 @@ describe('ProcessStaleOrderCleanup', () => {
     }
   );
 
-  const evidence = { cancellationOrderId: 'order-1', amount: 2000, currency: 'cad' };
+  const evidence = {
+    cancellationSafe: true,
+    providerOrderId: 'order-1',
+    amount: 2000,
+    currency: 'cad',
+  };
 
   it.each([
-    { cancellationOrderId: undefined },
-    { cancellationOrderId: 'other' },
+    { providerOrderId: undefined },
+    { providerOrderId: 'other' },
+    { cancellationSafe: false },
     { amount: 1 },
     { currency: 'usd' },
     { providerPaymentId: 'pi_other' },

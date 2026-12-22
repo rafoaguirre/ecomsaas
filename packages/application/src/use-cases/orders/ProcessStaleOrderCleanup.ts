@@ -1,8 +1,8 @@
 import { OrderStatus, PaymentMethod, PaymentStatus } from '@ecomsaas/domain';
+import { matchesUnfundedIntent } from './paymentReceipt';
 import { STALE_ORDER_BATCH_SIZE } from '../../ports';
 import type {
   PaymentCancellationGateway,
-  ReconciledPaymentStatus,
   PaymentReconciliationGateway,
   StaleOrderCleanupStore,
 } from '../../ports';
@@ -72,16 +72,10 @@ export class ProcessStaleOrderCleanup {
               continue;
             }
             const payment = await this.paymentGateway.lookupPaymentStatus(providerPaymentId);
-            const matches = (observation: ReconciledPaymentStatus) =>
-              observation.providerPaymentId === providerPaymentId &&
-              observation.cancellationOrderId === order.id &&
-              Number.isSafeInteger(observation.amount) &&
-              String(observation.amount) === String(order.total.amount) &&
-              observation.currency?.toUpperCase() === order.total.currency;
             // Even an already-cancelled intent must pass the approval and reservation
             // checks. A timeout on the buyer path can leave a durable claim here.
             if (
-              !matches(payment) ||
+              !matchesUnfundedIntent(order, payment) ||
               (payment.state !== 'pending' && payment.state !== 'cancelled') ||
               (order.payment.status === PaymentStatus.Cancelled && payment.state !== 'cancelled') ||
               !(await this.orderStore.claimPaymentCancellation(order))
@@ -93,7 +87,7 @@ export class ProcessStaleOrderCleanup {
               // A cancellation race/error must leave stock reserved. Retrying a job
               // after a confirmed provider cancellation is safe even if DB save failed.
               const cancelled = await this.paymentGateway.cancelPayment(providerPaymentId);
-              if (!matches(cancelled) || cancelled.state !== 'cancelled') {
+              if (!matchesUnfundedIntent(order, cancelled) || cancelled.state !== 'cancelled') {
                 ordersSkipped += 1;
                 continue;
               }
