@@ -9,6 +9,7 @@ beforeEach(() => {
   vi.stubEnv('WEB_STRIPE_PUBLISHABLE_KEY', 'pk_test_fixture');
   vi.stubEnv('WEB_SUPABASE_URL', 'https://auth.example.test');
   vi.stubEnv('WEB_SUPABASE_ANON_KEY', 'sb_publishable_fixture');
+  vi.stubEnv('STOREFRONT_IMAGE_ORIGINS', 'https://assets.example.test');
   for (const key of [
     'INTERNAL_API_URL',
     'STRIPE_SECRET_KEY',
@@ -29,10 +30,19 @@ it('publishes a per-client allowlist and changes settings without recompiling', 
   const shop = publicSettings();
   expect(shop).not.toContain('hidden');
   expect(shop).toContain('pk_test_fixture');
+  expect(JSON.parse(shop).IMAGE_ORIGINS).toEqual(['https://assets.example.test']);
   vi.stubEnv('WEB_VENDOR_URL', 'https://seller.example.test');
   expect(publicSettings()).toContain('https://seller.example.test');
   vi.stubGlobal('document', { getElementById: () => ({ textContent: shop }) });
   expect(runtimeValue('VENDOR_URL')).toBe('https://vendor.example.test');
+});
+
+it('never serializes credentials or unvalidated tokens in the image configuration', () => {
+  vi.stubEnv('STOREFRONT_IMAGE_ORIGINS', 'https://assets.example.test,https://hidden@private.test');
+  const page = publicSettings();
+  expect(JSON.parse(page).IMAGE_ORIGINS).toEqual([]);
+  expect(page).not.toContain('hidden');
+  expect(page).not.toContain('private.test');
 });
 
 it.each([

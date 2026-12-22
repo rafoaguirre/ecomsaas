@@ -32,7 +32,7 @@ for (const app of apps) settings[app.toUpperCase() + '_DIGEST'] = 'sha256:' + di
 const isolated = { PATH: process.env.PATH, HOME: '/nonexistent', DOCKER_CONFIG: '/nonexistent' };
 const plugin = spawnSync('docker', ['compose', 'version'], { env: isolated }).status === 0;
 function render(omit, overrides = {}, input = source) {
-  assert.ok(!/^\s*(env_file|include|extends|secrets|configs):/m.test(source), 'No external files');
+  assert.ok(!/^\s*(env_file|include|extends|secrets|configs):/m.test(input), 'No external files');
   const env = { ...isolated, ...settings, ...overrides };
   if (omit) delete env[omit];
   const args = [
@@ -129,6 +129,7 @@ test('web servers reach the API on its container port and stay isolated from Red
         ? {
             WEB_VENDOR_URL: settings.VENDOR_URL,
             WEB_STRIPE_PUBLISHABLE_KEY: settings.STRIPE_PUBLISHABLE_KEY,
+            STOREFRONT_IMAGE_ORIGINS: '',
           }
         : { WEB_STOREFRONT_URL: settings.STOREFRONT_URL }),
     });
@@ -136,6 +137,52 @@ test('web servers reach the API on its container port and stay isolated from Red
   for (const backend of [worker, redis]) {
     assert.deepEqual(Object.keys(backend.networks), ['ecomsaas_net']);
   }
+});
+
+test('only the storefront receives optional image origins and no other service changes', () => {
+  const expected = render();
+  const origins = 'https://images.example.test,https://cdn.example.test:8443';
+  expected.storefront.environment.STOREFRONT_IMAGE_ORIGINS = origins;
+  assert.deepEqual(render(undefined, { STOREFRONT_IMAGE_ORIGINS: origins }), expected);
+});
+
+test('development Redis requires the same password as the worker and publishes only on loopback', () => {
+  const input = read('docker-compose.yml');
+  render('REDIS_PASSWORD', {}, input);
+  const { redis, worker } = render(undefined, {}, input);
+  assert.deepEqual(Object.keys(redis.environment), ['REDIS_PASSWORD']);
+  assert.equal(redis.environment.REDIS_PASSWORD, settings.REDIS_PASSWORD);
+  assert.equal(worker.environment.REDIS_PASSWORD, settings.REDIS_PASSWORD);
+  assert.equal(worker.environment.REDIS_HOST, 'redis');
+  assert.equal(worker.environment.REDIS_PORT, '6379');
+  assert.equal(worker.environment.REDIS_URL, undefined);
+  assert.equal(worker.depends_on.redis.condition, 'service_healthy');
+  assert.equal(redis.ports.length, 1);
+  assert.equal(redis.ports[0].host_ip, '127.0.0.1');
+  assert.equal(Number(redis.ports[0].published), 6379);
+  assert.equal(redis.ports[0].target, 6379);
+  assert.equal(redis.volumes[0].source, 'redis-data');
+  assert.match(
+    redis.command.join(' '),
+    /--appendonly yes --maxmemory 256mb --maxmemory-policy noeviction/
+  );
+  assert.ok(!JSON.stringify([redis.command, redis.healthcheck]).includes(settings.REDIS_PASSWORD));
+});
+
+test('backend-only stack confines its configurable API port to loopback', () => {
+  const input = read('docker-compose.ecomsaas.local.yml');
+  const env = { STRIPE_WEBHOOK_SECRET: 'fixture' };
+  const expected = render(undefined, env, input);
+  assert.equal(expected.api.ports.length, 1);
+  assert.equal(expected.api.ports[0].host_ip, '127.0.0.1');
+  assert.equal(Number(expected.api.ports[0].published), 3000);
+  assert.equal(expected.api.ports[0].target, 3000);
+  assert.equal(expected.redis.ports, undefined);
+  assert.equal(expected.worker.ports, undefined);
+  const custom = render(undefined, { ...env, API_HOST_PORT: '4100' }, input);
+  assert.equal(Number(custom.api.ports[0].published), 4100);
+  expected.api.ports[0].published = custom.api.ports[0].published;
+  assert.deepEqual(custom, expected);
 });
 
 test('host port overrides change only the three published ports', () => {

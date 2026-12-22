@@ -154,6 +154,22 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn('private-', self.output.getvalue())
         self.assertIn('Verified the application images', self.output.getvalue())
 
+    def test_old_template_stops_before_build_or_update_and_runtime_origins_survive_a_release(self):
+        self.fake.body = ''.join(line for line in BODY.splitlines(True) if 'STOREFRONT_IMAGE_ORIGINS' not in line)
+        with patch.object(r, 'publish', return_value=self.rec) as publish:
+            with self.assertRaisesRegex(r.Stop, 'Installed Compose differs'):
+                r.main()
+            publish.assert_not_called()
+            self.assertFalse(self.fake.puts)
+            self.assertEqual(self.fake.env, SAVED)
+            self.fake.body = BODY
+            origins = 'https://images.example.test,https://cdn.example.test:8443'
+            self.fake.env['STOREFRONT_IMAGE_ORIGINS'] = origins
+            r.main()
+        self.assertEqual(len(self.fake.puts), 1)
+        self.assertEqual(self.fake.env, dict(SAVED, STOREFRONT_IMAGE_ORIGINS=origins, **r.release_vars(self.rec)))
+        self.assertNotIn(origins, self.output.getvalue())
+
     def test_invalid_stack_stops_before_build(self):
         for alteration in [{'Id': 8}, {'Type': 1}, {'EndpointId': 7}, {'Name': 'prod'},
                            {'Status': 3}, {'GitConfig': {'URL': 'git'}}, {'WorkflowID': 1},

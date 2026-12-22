@@ -2,17 +2,19 @@ import Image from 'next/image';
 import Link from 'next/link';
 import type { StoreListItem } from '@/lib/api';
 import { STORE_TYPE_LABELS } from '@/lib/constants';
+import { catalogImage } from '@/lib/catalog-image';
 
 export function StoreCard({ store }: { store: StoreListItem }) {
+  const cover = catalogImage(store.coverImage);
   return (
     <Link
       href={`/stores/${store.slug}`}
       className="group block overflow-hidden rounded-2xl border border-border bg-white shadow-sm transition-shadow hover:shadow-md"
     >
       <div className="relative flex aspect-[9/5] items-center justify-center bg-gradient-to-br from-slate-100 to-stone-200">
-        {store.coverImage ? (
+        {cover ? (
           <Image
-            src={store.coverImage}
+            {...cover}
             fill
             alt=""
             sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 400px"

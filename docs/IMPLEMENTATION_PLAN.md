@@ -78,6 +78,7 @@ An untested scale deployment is described as a reference, without capacity claim
 - [x] Check import isolation, replay and rollback, and exercise the integrated test listener and signing-secret rotation with an offline fixture.
 - [x] Supply runtime configuration to both web apps, use a same-origin checkout route and provide an optional [Cloudflare Tunnel profile](PORTAINER_DEPLOYMENT.md#optional-cloudflare-tunnel).
 - [x] Test anonymous Access denial, explicit public storefront verification, listener reconnects and delivery failure recovery with isolated fixtures.
+- [x] Restrict external catalog images to [runtime-approved origins](PORTAINER_DEPLOYMENT.md#storefront-image-origins), authenticate development Redis and limit published development Redis and backend-only API ports to loopback.
 - [ ] Verify Access, redirects and signed-out denial on the chosen test hostnames before sharing.
 - [ ] After operator opt-in, verify the catalog on the selected test deployment and confirm one new sandbox payment through the Compose listener. Keep test identities and deployment details private.
 

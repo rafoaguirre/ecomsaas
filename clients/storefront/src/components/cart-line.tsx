@@ -4,17 +4,19 @@ import Link from 'next/link';
 import { useCartStore } from '@/lib/cart-provider';
 import type { CartItem } from '@/lib/cart-store';
 import { formatPrice } from '@/lib/formatting';
+import { catalogImage } from '@/lib/catalog-image';
 
 export function CartLine({ item, onClose }: { item: CartItem; onClose?: () => void }) {
   const updateQuantity = useCartStore((s) => s.updateQuantity);
   const removeItem = useCartStore((s) => s.removeItem);
+  const image = catalogImage(item.image);
   return (
     <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-3 [overflow-wrap:anywhere] sm:grid-cols-[auto_minmax(0,1fr)_auto]">
       {/* Thumbnail */}
       <div className="relative flex h-14 w-14 sm:h-20 sm:w-20 shrink-0 items-center justify-center rounded-md border border-border bg-white">
-        {item.image ? (
+        {image ? (
           <Image
-            src={item.image}
+            {...image}
             alt={item.productName}
             fill
             sizes="80px"

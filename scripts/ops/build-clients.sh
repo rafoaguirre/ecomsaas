@@ -39,7 +39,7 @@ fi
 
 unset NEXT_PUBLIC_API_URL NEXT_PUBLIC_SITE_URL NEXT_PUBLIC_VENDOR_URL NEXT_PUBLIC_STOREFRONT_URL
 unset NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
-unset STOREFRONT_URL VENDOR_URL SUPABASE_URL SUPABASE_ANON_KEY STRIPE_PUBLISHABLE_KEY
+unset STOREFRONT_URL VENDOR_URL SUPABASE_URL SUPABASE_ANON_KEY STRIPE_PUBLISHABLE_KEY STOREFRONT_IMAGE_ORIGINS
 unset SUPABASE_SERVICE_ROLE_KEY SUPABASE_JWT_SECRET STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET
 unset CLOUDFLARE_TUNNEL_TOKEN TUNNEL_TOKEN CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET
 unset REDIS_PASSWORD RESEND_API_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY PORTAINER_API_KEY
@@ -78,6 +78,7 @@ for client in storefront vendor; do
              -e WEB_SUPABASE_ANON_KEY="sb_publishable_$suffix" -e INTERNAL_API_URL=http://api:3000)
     if [[ "$client" == storefront ]]; then
       runtime+=(-e WEB_VENDOR_URL="https://vendor-$suffix.example.test" -e WEB_STRIPE_PUBLISHABLE_KEY="pk_test_$suffix")
+      runtime+=(-e STOREFRONT_IMAGE_ORIGINS="https://images-$suffix.example.test")
     else
       runtime+=(-e WEB_STOREFRONT_URL="https://storefront-$suffix.example.test")
     fi
@@ -102,6 +103,20 @@ for client in storefront vendor; do
             (port === "3001") !== html.includes("pk_test_" + suffix) ||
             !asset || (await get(asset[1])).status !== 200) {
           throw new Error("Unexpected login form or missing Next.js assets");
+        }
+        if (port === "3001") {
+          const origin = "https://images-" + suffix + ".example.test";
+          const policy = response.headers.get("content-security-policy");
+          if (policy !== "img-src \x27self\x27 " + origin || !html.includes(origin)) {
+            throw new Error("Expected the runtime image policy");
+          }
+          // Even an approved external source must never trigger a server fetch.
+          const optimize = src => get("/_next/image?url=" + encodeURIComponent(src) + "&w=128&q=75");
+          if ((await optimize(origin + "/image.webp")).status !== 400 ||
+              (await optimize("/login")).status !== 400 ||
+              (await optimize("/catalog/atlantic-roasters.webp")).status !== 200) {
+            throw new Error("Unexpected image optimizer policy");
+          }
         }
         for (const path of ["/auth/confirm", "/auth/callback"]) {
           const result = await fetch(base + path, { redirect: "manual", signal: AbortSignal.timeout(3000) });

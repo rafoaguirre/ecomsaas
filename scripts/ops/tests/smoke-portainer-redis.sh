@@ -12,8 +12,25 @@ export STRIPE_SECRET_KEY=fixture STRIPE_PUBLISHABLE_KEY=pk_test_fixture
 export STOREFRONT_URL=https://shop.example.test VENDOR_URL=https://vendor.example.test
 REDIS_PASSWORD="$(openssl rand -hex 32)"
 export REDIS_PASSWORD
-compose=(docker compose --env-file /dev/null -p "$project" -f docker-compose.portainer.yml)
-trap '"${compose[@]}" down --volumes' EXIT
-"${compose[@]}" up -d --no-deps --wait --wait-timeout 60 redis
-"${compose[@]}" exec -T redis redis-cli ping | grep -q NOAUTH
-"${compose[@]}" exec -T redis sh -ec 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping' | grep -qx PONG
+no_ports="$(mktemp)"
+printf 'services:\n  redis:\n    ports: !reset []\n' > "$no_ports"
+cleanup() {
+  "${compose[@]}" down --volumes
+  rm -f "$no_ports"
+}
+for profile in portainer dev; do
+  compose=(docker compose --env-file /dev/null -p "$project-$profile")
+  if [[ "$profile" == dev ]]; then
+    # Never contend for the developer's running Redis port.
+    compose+=(-f docker-compose.yml -f "$no_ports")
+  else
+    compose+=(-f docker-compose.portainer.yml)
+  fi
+  trap cleanup EXIT
+  "${compose[@]}" up -d --no-deps --wait --wait-timeout 60 redis
+  "${compose[@]}" exec -T redis redis-cli ping | grep -q NOAUTH
+  "${compose[@]}" exec -T redis sh -ec 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping' | grep -qx PONG
+  "${compose[@]}" down --volumes
+  trap - EXIT
+done
+rm -f "$no_ports"

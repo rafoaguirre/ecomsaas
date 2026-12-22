@@ -6,6 +6,7 @@ import { ShadcnBadge } from '@ecomsaas/ui/shadcn';
 import { fetchStoreBySlug, fetchStoreProducts } from '@/lib/api';
 import { STORE_TYPE_LABELS } from '@/lib/constants';
 import { ProductCard } from '@/components/product-card';
+import { catalogImage } from '@/lib/catalog-image';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -42,6 +43,7 @@ export default async function StorePage({ params }: PageProps) {
   }
 
   const address = store.address;
+  const cover = catalogImage(store.coverImage);
   const cityLine = address
     ? [address.city, address.province, address.country].filter(Boolean).join(', ')
     : null;
@@ -65,9 +67,9 @@ export default async function StorePage({ params }: PageProps) {
       <section className="border-b border-border bg-gradient-to-b from-brand-50/40 to-white">
         <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-8">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:gap-10">
-            {store.coverImage ? (
+            {cover ? (
               <Image
-                src={store.coverImage}
+                {...cover}
                 width={576}
                 height={320}
                 priority

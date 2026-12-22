@@ -214,7 +214,7 @@ The root `docker-compose.yml` starts Redis and a worker. Run the API and both fr
 - API: `localhost:3000`
 - Storefront: `localhost:3001`
 - Vendor: `localhost:3002`
-- Redis: `localhost:6379`
+- Redis at `127.0.0.1:6379` requires the [local Compose password](../README.md#local-infrastructure-optional).
 - Worker: no HTTP listener
 
 ## Shared Packages Structure

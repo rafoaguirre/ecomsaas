@@ -7,4 +7,4 @@ export {
   type ApiClientOptions,
   type RequestOptions,
 } from './create-api-client';
-export { runtimeValue, publicSettings, serverApiOrigin } from './runtime';
+export { imageOrigins, runtimeValue, publicSettings, serverApiOrigin } from './runtime';

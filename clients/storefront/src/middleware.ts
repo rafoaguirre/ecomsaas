@@ -1,9 +1,16 @@
-import { runtimeValue } from '@ecomsaas/api-client';
+import { imageOrigins, runtimeValue } from '@ecomsaas/api-client';
 import { paymentReturn } from './lib/payment-return';
 import { NextResponse, type NextRequest } from 'next/server';
 import { updateSession } from '@/lib/supabase/middleware';
 
 export async function middleware(request: NextRequest) {
+  const response = await sessionResponse(request);
+  // Also constrain browser redirects from an approved image host.
+  response.headers.set('Content-Security-Policy', ["img-src 'self'", ...imageOrigins()].join(' '));
+  return response;
+}
+
+async function sessionResponse(request: NextRequest) {
   if (request.nextUrl.pathname !== '/checkout/confirmation') return updateSession(request);
   const params = paymentReturn(request.nextUrl.searchParams);
   const search = params.size ? '?' + params.toString() : '';

@@ -164,15 +164,22 @@ pnpm build
 
 ### Local Infrastructure (Optional)
 
-Start the current local infrastructure stack, which provisions Redis and the standalone worker. The API and frontends still run via `pnpm dev`:
+The development stack starts Redis on `127.0.0.1:6379` and a standalone worker. Generate a fresh local password for this shell or load a saved value from your private environment. Keep the same 64 lowercase hex characters for both services.
 
 ```bash
+export REDIS_PASSWORD="$(openssl rand -hex 32)"
 docker compose up -d
 ```
 
+For host processes that use this Redis, put the same `REDIS_PASSWORD`, `REDIS_HOST=127.0.0.1` and `REDIS_PORT=6379` in the relevant backend's ignored `.env.local`. Remove any old `REDIS_URL` because it takes precedence. Avoid starting a second worker on the same queues. Keep development and deployment passwords separate.
+
 **Portainer test deployment** packages both web apps, API, worker, Redis and an automatic Stripe test listener in one stack. Set application origins and credentials at runtime. An [optional Cloudflare Tunnel](docs/PORTAINER_DEPLOYMENT.md#optional-cloudflare-tunnel) connects the two web applications. Follow the [first release and rollback guide](docs/PORTAINER_DEPLOYMENT.md). Run `./scripts/ops/release-portainer.sh plan` for an offline preview.
 
+Bundled catalog images work by default. For external products, configure [approved public image origins](docs/PORTAINER_DEPLOYMENT.md#storefront-image-origins) in `STOREFRONT_IMAGE_ORIGINS` at runtime.
+
 **Backend-only Portainer deployment** uses the API, persistent worker, and authenticated Redis on your existing host. Build and test the actual image startup with `scripts/ops/build-ecomsaas-images.sh`. For Compose CLI, copy `portainer.env.example` to `portainer.env`, configure credentials and the published tag, then run `docker compose --env-file portainer.env -f docker-compose.ecomsaas.local.yml up -d`. For Portainer Git or upload deployment, enter those same variables in the stack UI. Each service receives an explicit subset of variables from Compose. The Docker host must reach the configured registry. See [deployment profiles and costs](./infra/terraform/README.md#deployment-profiles-and-costs).
+
+The backend-only API listens on host loopback at `API_HOST_PORT` (default `3000`). Before updating an older backend-only stack, move any direct network clients to an authenticated proxy that can reach that loopback port.
 
 ### Environment Setup
 
