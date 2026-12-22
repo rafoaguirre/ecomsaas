@@ -104,8 +104,8 @@ The December 2026 rebaseline prioritizes completing and proving the commerce jou
 | Milestone                                                | Outcome                                                                                                                                      |
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | **M1 — Release proof**                                   | [Test release verified](docs/M1_RELEASE_PROOF.md) with browser checkout, fulfillment and isolated recovery. Order email testing is deferred. |
-| **M1.5 — Portfolio demo**                                | Private catalog and sandbox delivery verified. [Public demo](docs/PUBLIC_PORTFOLIO.md) reuses the storefront. Staging pending.               |
-| **M2 — Resumable checkout**                              | My Orders supports recovery across devices. Finish shipping edits, cancellation and deployed failure tests.                                  |
+| **M1.5 — Portfolio demo**                                | Complete. [Guest checkout](docs/PUBLIC_PORTFOLIO.md) verified. Buyer accounts, vendor tools and Stripe tests stay private.                   |
+| **M2 — Resumable checkout**                              | My Orders supports recovery and unpaid cancellation. Shipping edits and deployed failure tests remain.                                       |
 | **M3 — Operational visibility and measured performance** | Correlate requests and jobs, expose actionable failures, strengthen critical security coverage, and measure checkout/order-list performance  |
 | **M4 — Commerce demo and bounded copilot**               | Polish customer/vendor flows and currency-correct metrics, then ship a tenant-scoped read-only copilot with repeatable evaluations           |
 
@@ -114,7 +114,7 @@ Retain Supabase authentication, the modular API and worker, and the existing dep
 ## 🚧 Current Limitations / Next Steps
 
 - Actual API/worker image startup and database recovery paths have local regression coverage using synthetic external-service credentials. Live GCP IAM, DNS/TLS activation, deployed health, and capacity remain environment verification work.
-- Checkout requires a secure origin and browser support for Web Locks. Recovery uses the original shipping address. Shipping edits, buyer cancellation and deployed tests for interrupted payments remain open.
+- Checkout requires a secure origin and browser support for Web Locks. Recovery uses the original shipping address. Buyers can [cancel eligible unpaid reservations](docs/STRIPE_SETUP.md#buyer-cancellation-and-support) from My Orders. Shipping edits and deployed interruption tests remain open.
 - Vendor revenue shows all-time paid totals by currency backed by matching ledger entries. Cancelled and refunded orders, including partial refunds, are excluded. Trends and date filters remain open.
 - The AI vendor copilot, storefront publishing, realtime expansion, and application-level observability remain roadmap items. Tracing abstractions alone do not provide end-to-end operational visibility.
 - Before upgrading a Redis-backed stack, check for legacy repeatable jobs and follow the [queue upgrade and rollback steps](docs/PORTAINER_DEPLOYMENT.md#queue-upgrade-and-rollback).
@@ -238,7 +238,7 @@ Configure [session verification and email redirects](docs/SUPABASE_AUTH.md) for 
 npx supabase db push
 ```
 
-Apply all pending migrations through `20261220000001_checkout_recovery.sql` before
+Apply all pending migrations through `20261223000001_buyer_cancellation.sql` before
 the matching backend images. Hosted API startup checks the schema. Payments with
 a mismatched capture stay in review, and stale cleanup requires a record of the
 stock actually deducted. For a new cloud demo, follow the

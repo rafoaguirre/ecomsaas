@@ -1,6 +1,6 @@
 # Implementation Plan
 
-> The [M1 test release](M1_RELEASE_PROOF.md) and private M1.5 checks passed. The [shared storefront demo](PUBLIC_PORTFOLIO.md) awaits staging and approval. M2 supports recovery across devices, with shipping changes, cancellation and deployed failure tests still open. Transactional order email verification remains deferred.
+> The [M1 test release](M1_RELEASE_PROOF.md) and [M1.5 portfolio demo](PUBLIC_PORTFOLIO.md#milestone-verification) passed. M2 adds private checkout recovery and buyer cancellation. Shipping edits and deployed failure tests remain open. Transactional order email verification remains deferred.
 >
 > **Original Start Date:** January 22, 2026
 >
@@ -19,7 +19,7 @@ Actual API and worker images have been started and exercised, including HTTP
 startup, Redis-backed consumption, restart, and duplicate-delivery paths using
 synthetic external-service credentials. Terraform validation and PostgreSQL
 upgrade/rollback compatibility regressions also passed. Apply the pending
-migrations through `20261220000001` before the updated backend images, with producers paused
+migrations through `20261223000001` before the updated backend images, with producers paused
 and consumers drained as described in the [upgrade runbook](../infra/terraform/README.md#backend-upgrade-and-rollback).
 Live GCP IAM, domain ownership, certificate activation, provider integrations,
 and capacity remain environment validation work. Local image checks do not
@@ -71,7 +71,7 @@ An untested scale deployment is described as a reference, without capacity claim
 
 ### M1.5 — Portfolio demonstration
 
-**Private verification complete.** The sample catalog, Access and automatic sandbox delivery were checked on the test deployment. The [guest storefront](PUBLIC_PORTFOLIO.md) is an opt-in runtime profile.
+**Complete.** The [guest storefront](PUBLIC_PORTFOLIO.md#milestone-verification) serves a simulated checkout. The full buyer flow, sandbox payments and vendor tools remain private.
 
 - [x] Provide an [opt-in test catalog](PORTFOLIO_DEMO.md) with original product illustrations, storefront covers and vendor inventory previews.
 - [x] Exercise browsing and private fulfillment with synthetic data. Record the [walkthrough](media/commerce-demo.mp4) and show the [vendor inventory and shipping workflow](../README.md#vendor-experience).
@@ -83,7 +83,7 @@ An untested scale deployment is described as a reference, without capacity claim
 - [x] Confirm the three-shop catalog on the private deployment and a sandbox payment through the Compose listener. Keep identities, credentials and deployment details private.
 - [x] Reuse the storefront for the [guest demo](PUBLIC_PORTFOLIO.md). Restrict catalog reads, enforce Access on the private applications and verify the cart, limits and simulated checkout with [offline tests](../scripts/ops/tests/portfolio.test.mjs).
 - [x] Update audited dependencies and align the private API, worker and queue dashboard. Rehearse pending and delayed jobs in both directions using disposable Redis. See the [upgrade checklist](PORTAINER_DEPLOYMENT.md#queue-upgrade-and-rollback) and [queue smoke test](../scripts/ops/fixtures/queue-smoke.mjs).
-- [ ] Rehearse the portfolio migration, verify both private sites, stage the guest route, test real Turnstile and load limits, and rehearse rollback before approving public access.
+- [x] Rehearse migration and recovery in isolation. Verify public browsing, Turnstile, rate limits and simulated multi-store checkout. Recheck both private sites, signup and password recovery. Exclude the public hostname from Auth redirects. Capacity measurement remains in M3.
 
 ### M2 — Durable, resumable checkout
 
@@ -103,7 +103,8 @@ An untested scale deployment is described as a reference, without capacity claim
 - [x] Recover a pending reservation from My Orders after browser storage loss. [RecoverCheckout](../packages/application/src/use-cases/orders/RecoverCheckout.ts) verifies the owner, store, purchase and attached intent. [Order recovery](../clients/storefront/src/lib/order-recovery.ts) requires explicit review and preserves unrelated cart lines.
 - [x] Verify interrupted redirects using the authenticated order and matching payment ID. Keep expired, unresolved or conflicting attempts out of payment submission. [Recovery checks](STRIPE_SETUP.md#interrupted-payments-and-upgrades) document the review path.
 - [x] Serialize identical open purchases and competing approvals across devices with [database checks](../supabase/migrations/20261220000001_checkout_recovery.sql). Cover replay, cross-account isolation, missing storage, interrupted authentication followed by a verified retry, and provider ambiguity in [storefront](../clients/storefront/src/lib/checkout.test.ts), [API](../backends/api/src/checkout/checkout.service.spec.ts) and [database](../test/db/payment-recovery.test.mjs) tests.
-- [ ] Handle edited shipping, buyer cancellation and safe stock release. Define the resolution workflow for expired or ambiguous attempts that still require support.
+- [x] Let a buyer [cancel a verified unpaid reservation](../packages/application/src/use-cases/orders/CancelCheckout.ts) from My Orders. Serialize against approval and release recorded stock once. Cover conflicting evidence, lost replies and rollback. Document [support for expired and uncertain payments](STRIPE_SETUP.md#buyer-cancellation-and-support).
+- [ ] Support reviewed shipping edits. Preserve paid stores and prevent an address change from creating a second reservation or charge.
 - [ ] Exercise concurrent tabs, later-store failure, interrupted redirects, provider timeout, delayed or replayed webhooks and cross-user isolation in the deployed browser flow.
 
 **Exit criteria** A retry of the same purchase preserves paid stores and creates no extra reservations, orders or payments across the supported failure cases.
@@ -130,7 +131,8 @@ instrumentation only when it answers an operational question.
 
 - [x] Preserve store setup and settings entries on validation errors and explain address visibility. Local browser tests covered a duplicate slug and a lost response after successful creation.
 - [x] Check mobile navigation, cart actions, checkout, order detail and vendor fulfillment in Chrome at 320, 375, 430, 768 and 1280 CSS pixels. Local fixtures included a CAD 12.50 Stripe test order and separate fulfillment checks at every width.
-- [ ] Check vendor signup through a first listing in a disposable test project, including a fresh confirmation email, duplicate slug correction, retry after a lost response, sign-out and returning-vendor routing. Keep the setup form from reopening accidentally after completion and add a sign-out option during setup.
+- [x] Offer [sign-out during vendor setup](../clients/vendor/src/app/onboarding/page.tsx) independently of store form validation.
+- [ ] Check vendor signup through a first listing in a disposable test project, including a fresh confirmation email, duplicate slug correction, retry after a lost response, sign-out and returning-vendor routing. Keep the setup form from reopening accidentally after completion.
 - [ ] Before onboarding real sellers, approve the public business address policy. The public store API and invoice include the full address. If only locality should be public, revise the public contract, mapper and database read policies, then verify invoices separately.
 - [ ] Obtain approved Privacy Policy and Terms of Service content or destinations. Restore the footer links and verify both while signed out.
 
@@ -1403,8 +1405,8 @@ Each phase should meet:
 
 ## Next Steps
 
-1. Keep private commerce behind Access. Follow the [public storefront runbook](PUBLIC_PORTFOLIO.md) for a separately approved release. Check the [vendor journey](PORTFOLIO_DEMO.md#check-vendor-onboarding) before inviting sellers.
-2. Finish M2 shipping edits, buyer cancellation, safe stock release and the support path for ambiguous attempts. Exercise cross-device recovery, concurrent tabs, delayed webhooks, interrupted redirects and multi-store failures on the deployment.
+1. Keep account and payment flows behind Access. Repeat the [guest checks](PUBLIC_PORTFOLIO.md) after changes to public routes. Check the [vendor journey](PORTFOLIO_DEMO.md#check-vendor-onboarding) before inviting sellers.
+2. Finish M2 shipping edits. In an approved test release, verify cancellation against a competing payment, cross-device recovery, concurrent tabs, delayed webhooks, interrupted redirects and multi-store failures.
 3. Begin M3 correlation and failure visibility alongside M2. Measure performance before broad optimization or scale claims.
 4. Finish the M4 commerce demo and currency-correct metrics before introducing the bounded read-only copilot.
 5. Re-estimate at milestone boundaries. Pull additional Phase 8–11 work only after the active slice's exit criteria are met and its user value is explicit.
