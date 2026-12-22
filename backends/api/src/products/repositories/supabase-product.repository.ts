@@ -24,9 +24,9 @@ type ProductRow = {
   name: string;
   slug: string;
   description: string | null;
-  price_amount: string; // bigint comes back as string from Supabase
+  price_amount: number | string;
   price_currency: string;
-  compare_at_price_amount: string | null;
+  compare_at_price_amount: number | string | null;
   compare_at_price_currency: string | null;
   images: unknown;
   category_id: string | null;
@@ -358,7 +358,7 @@ export class SupabaseProductRepository implements ProductRepository {
 
   private toProductModel(row: ProductRow): ProductModel {
     const compareAtPrice =
-      row.compare_at_price_amount && row.compare_at_price_currency
+      row.compare_at_price_amount != null && row.compare_at_price_currency
         ? {
             amount: BigInt(row.compare_at_price_amount),
             currency: row.compare_at_price_currency as CurrencyCode,

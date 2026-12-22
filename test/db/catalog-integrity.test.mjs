@@ -158,6 +158,15 @@ test('catalog visibility, initial setup and concurrent edits', async (t) => {
         );
         assert.equal(edited.name, 'Updated');
         assert.equal(Number(edited.price_amount), 400);
+        const missing = { compare_at_price_amount: null, compare_at_price_currency: null };
+        const zero = { compare_at_price_amount: '0', compare_at_price_currency: 'CAD' };
+        const replacement = { compare_at_price_amount: '350', compare_at_price_currency: 'USD' };
+        await patch(missing, zero);
+        await assert.rejects(patch(missing, replacement), { code: '40001' });
+        const changed = await patch(zero, replacement);
+        assert.equal(Number(changed.compare_at_price_amount), 350);
+        assert.equal(changed.compare_at_price_currency, 'USD');
+        await assert.rejects(patch(zero, missing), { code: '40001' });
         await assert.rejects(
           patch(
             { name: 'Original', description: null },

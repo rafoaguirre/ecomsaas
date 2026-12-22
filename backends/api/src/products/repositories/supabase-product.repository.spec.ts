@@ -51,6 +51,51 @@ it('sends just the selected fields with their expected values, even after anothe
   });
 });
 
+it.each([0, '0', 250, null])(
+  'preserves the stored compare-at amount %j and its currency when editing',
+  async (amount) => {
+    const currency = amount === null ? null : 'CAD';
+    const row = {
+      id: product.id,
+      store_id: product.storeId,
+      name: product.name,
+      slug: product.slug,
+      price_amount: 200,
+      price_currency: 'CAD',
+      compare_at_price_amount: amount,
+      compare_at_price_currency: currency,
+      availability: product.availability,
+      created_at: product.createdAt.toISOString(),
+      updated_at: product.updatedAt.toISOString(),
+    };
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: row, error: null }),
+    };
+    const saved = { ...row, compare_at_price_amount: 350, compare_at_price_currency: 'USD' };
+    const rpc = vi.fn().mockReturnValue({ single: async () => ({ data: saved, error: null }) });
+    const repo = new SupabaseProductRepository({ from: () => query, rpc } as never);
+    const current = await repo.findById(product.id);
+    if (current.isErr()) throw current.error;
+    const result = await new UpdateProduct(repo).execute({
+      product: current.value,
+      compareAtPrice: { amount: 350n, currency: 'USD' },
+    });
+    expect(rpc).toHaveBeenCalledWith('edit_catalog_product', {
+      p_id: product.id,
+      p_store_id: product.storeId,
+      p_expected: {
+        compare_at_price_amount: amount === null ? null : String(amount),
+        compare_at_price_currency: currency,
+      },
+      p_changes: { compare_at_price_amount: '350', compare_at_price_currency: 'USD' },
+    });
+    expect(result.isOk() && result.value.compareAtPrice).toEqual({ amount: 350n, currency: 'USD' });
+  }
+);
+
 it('compares complete inventory and metadata objects before committing merged values', async () => {
   const { rpc, update } = setup();
   await update.execute({ product, inventory: { quantity: 7 }, metadata: { label: 'new' } });
