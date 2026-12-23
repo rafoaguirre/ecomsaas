@@ -29,6 +29,18 @@ In **Products**, choose **Add product** or **Edit**. Select **Track quantity** u
 - If a save fails, the editor keeps the draft, including visibility and stock tracking. Correct the rejected value and retry. If the editor reports a conflict, reload the saved product and review the latest count before reapplying your changes.
 - A change to stock, tracking or the threshold checks the full inventory that was loaded in the editor. If checkout or another editor has changed it, reload and review the current values. A price or description edit alone leaves concurrent stock changes intact.
 
+## Manage a product image
+
+Use a separate test listing, [configured storage](PORTAINER_DEPLOYMENT.md#product-image-storage) and an illustration you can publish. Anyone with the image URL can read it, including after a listing is hidden or the image is replaced.
+
+1. In **Products → Add product**, select a still JPEG, PNG or WebP up to 4 MiB and 16 megapixels. Check the preview. **Clear selection** cancels the upload. Saving sends the file with the product.
+2. Enter a price of 1000000. Confirm that the editor reports the 999999.99 maximum and retains the selection. Set a price between 0.01 and 999999.99 with up to two decimal places, then save.
+3. Verify the saved thumbnail in the dashboard. Check the store listing and product detail in the private storefront, then add the item to an empty cart and refresh. Existing cart lines keep their original snapshot. Guest demo artwork stays bundled.
+4. Open the listing in two tabs. Replace the photo in one. In the older tab try to remove it. Expect a conflict and reload before retrying. An independent description edit should keep the new photo. **Remove main image** unlinks only the primary photo when saved. Check that the next photo or a placeholder appears.
+5. Check an unsupported file and a failed save. Keep the draft available for retry. With storage disabled, save a text change and verify the gallery is unchanged.
+
+The [vendor](../test/browser/vendor-images.test.mjs) and [storefront](../test/browser/storefront-images.test.mjs) browser tests use local fixtures. The [API tests](../backends/api/test/e2e/product-images.e2e.spec.ts) exercise image processing and the S3 adapter against a local test service. Repeat these steps against the selected storage service before claiming a deployed upload.
+
 ## Import three shops and 18 products
 
 The [SQL script](../scripts/ops/demo-catalog.sql) adds six CAD listings per shop. The illustrations ship inside the storefront, so there is no third-party download or storage upload. The script changes no schema, permissions, authentication records, existing inventory or orders. It runs only when an operator invokes it. Never add it to migrations or startup.
