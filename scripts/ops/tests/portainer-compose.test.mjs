@@ -122,6 +122,7 @@ test('web servers reach the API on its container port and stay isolated from Red
       INTERNAL_API_URL: 'http://api:3000',
       PORT: shop ? '3001' : '3002',
       WEB_RUNTIME: 'test',
+      STOREFRONT_IMAGE_ORIGINS: '',
       WEB_SITE_URL: shop ? settings.STOREFRONT_URL : settings.VENDOR_URL,
       WEB_SUPABASE_ANON_KEY: settings.SUPABASE_ANON_KEY,
       WEB_SUPABASE_URL: settings.SUPABASE_URL,
@@ -129,7 +130,6 @@ test('web servers reach the API on its container port and stay isolated from Red
         ? {
             WEB_VENDOR_URL: settings.VENDOR_URL,
             WEB_STRIPE_PUBLISHABLE_KEY: settings.STRIPE_PUBLISHABLE_KEY,
-            STOREFRONT_IMAGE_ORIGINS: '',
           }
         : { WEB_STOREFRONT_URL: settings.STOREFRONT_URL }),
     });
@@ -139,10 +139,12 @@ test('web servers reach the API on its container port and stay isolated from Red
   }
 });
 
-test('only the storefront receives optional image origins and no other service changes', () => {
+test('only the catalog clients and upload API receive public image origins', () => {
   const expected = render();
   const origins = 'https://images.example.test,https://cdn.example.test:8443';
-  expected.storefront.environment.STOREFRONT_IMAGE_ORIGINS = origins;
+  for (const service of [expected.storefront, expected.vendor, expected.api]) {
+    service.environment.STOREFRONT_IMAGE_ORIGINS = origins;
+  }
   assert.deepEqual(render(undefined, { STOREFRONT_IMAGE_ORIGINS: origins }), expected);
 });
 
@@ -173,6 +175,10 @@ test('backend-only stack confines its configurable API port to loopback', () => 
   const input = read('docker-compose.ecomsaas.local.yml');
   const env = { STRIPE_WEBHOOK_SECRET: 'fixture' };
   const expected = render(undefined, env, input);
+  const origin = 'https://images.example.test';
+  const scoped = render(undefined, { ...env, STOREFRONT_IMAGE_ORIGINS: origin }, input);
+  assert.equal(scoped.api.environment.STOREFRONT_IMAGE_ORIGINS, origin);
+  assert.equal(scoped.worker.environment.STOREFRONT_IMAGE_ORIGINS, undefined);
   assert.equal(expected.api.ports.length, 1);
   assert.equal(expected.api.ports[0].host_ip, '127.0.0.1');
   assert.equal(Number(expected.api.ports[0].published), 3000);
