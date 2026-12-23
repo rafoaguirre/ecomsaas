@@ -48,6 +48,16 @@ function shopperAvailability(product: ProductModel) {
     : product.availability;
 }
 
+function catalogImages(product: ProductModel) {
+  return product.images
+    .filter((image) => typeof image?.src === 'string')
+    .map(({ src, alt, main }) => ({
+      src,
+      alt: typeof alt === 'string' ? alt : undefined,
+      main: main === true,
+    }));
+}
+
 export function toCatalogProduct(product: ProductModel): CatalogProduct {
   return {
     id: product.id,
@@ -57,7 +67,7 @@ export function toCatalogProduct(product: ProductModel): CatalogProduct {
     description: product.description,
     price: toMoneyResponse(product.price),
     compareAtPrice: product.compareAtPrice ? toMoneyResponse(product.compareAtPrice) : undefined,
-    images: product.images.map(({ src, alt, main }) => ({ src, alt, main })),
+    images: catalogImages(product),
     availability: shopperAvailability(product),
     tags: product.tags,
   };
@@ -74,6 +84,7 @@ export function toProductListResponse(
 }
 
 export function toProductSummary(product: ProductModel): ProductSummary {
+  const images = catalogImages(product);
   return {
     id: product.id,
     name: product.name,
@@ -82,7 +93,7 @@ export function toProductSummary(product: ProductModel): ProductSummary {
       amount: product.price.amount.toString(),
       currency: product.price.currency,
     },
-    mainImage: product.images?.[0]?.src,
+    mainImage: (images.find((image) => image.main) ?? images[0])?.src,
     availability: shopperAvailability(product),
   };
 }

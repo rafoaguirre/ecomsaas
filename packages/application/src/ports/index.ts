@@ -51,6 +51,4 @@ export type {
 } from './StaleOrderCleanupStore';
 export { STALE_ORDER_BATCH_SIZE } from './StaleOrderCleanupStore';
 
-export type { UploadSigner } from './UploadSigner';
-
 export * from './automation';

@@ -7,7 +7,7 @@ import { fetchStoreBySlug, fetchStoreProducts, ListingNotFound } from '@/lib/api
 import { CatalogUnavailable } from '@/components/catalog-unavailable';
 import { STORE_TYPE_LABELS } from '@/lib/constants';
 import { ProductCard } from '@/components/product-card';
-import { catalogImage } from '@/lib/catalog-image';
+import { catalogImage } from '@ecomsaas/api-client';
 
 interface PageProps {
   params: Promise<{ slug: string }>;

@@ -1,4 +1,5 @@
 import {
+  MAX_CHECKOUT_AMOUNT,
   MAX_INVENTORY_INPUT,
   supportsCheckoutCurrency,
   FulfillmentType,
@@ -50,8 +51,9 @@ const catalogAvailability = z
   .refine((value) => value !== ProductAvailability.PreOrder, 'Pre-orders are not supported');
 
 const catalogPrice = MoneyInputSchema.refine(
-  ({ currency, amount }) => supportsCheckoutCurrency(currency) && Number(amount) <= 99999999,
-  'Choose a supported catalog currency and at most 99999999 minor units'
+  ({ currency, amount }) =>
+    supportsCheckoutCurrency(currency) && Number(amount) <= MAX_CHECKOUT_AMOUNT,
+  `Choose a supported catalog currency and at most ${MAX_CHECKOUT_AMOUNT} minor units`
 );
 
 const inventoryInput = z.number().int().min(0).max(MAX_INVENTORY_INPUT);
@@ -69,7 +71,7 @@ export const CreateProductRequestSchema = z.object({
   description: z.string().optional(),
   price: catalogPrice,
   compareAtPrice: catalogPrice.optional(),
-  images: z.array(ImageUploadSchema).optional(),
+  images: z.array(z.never()).max(0).optional(),
   categoryId: z.string().min(1).optional(),
   supplierId: z.string().min(1).optional(),
   availability: catalogAvailability.optional(),
@@ -113,7 +115,12 @@ export const UpdateProductRequestSchema = z
     description: z.string().optional(),
     price: catalogPrice.optional(),
     compareAtPrice: catalogPrice.optional(),
-    images: z.array(ImageUploadSchema).optional(),
+    images: z.never().optional(),
+    imageVersion: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+    removeImage: z.literal(true).optional(),
     categoryId: z.string().min(1).optional(),
     supplierId: z.string().min(1).optional(),
     availability: catalogAvailability.optional(),
@@ -210,25 +217,6 @@ export const UpdateVendorProfileRequestSchema = z.object({
   phoneCountryCode: z.string().optional(),
   addresses: z.array(TypedAddressSchema).optional(),
   metadata: MetadataSchema.optional(),
-});
-
-const ALLOWED_IMAGE_TYPES = [
-  'image/png',
-  'image/jpeg',
-  'image/webp',
-  'image/gif',
-  'image/avif',
-] as const;
-
-export const PresignedUploadRequestSchema = z.object({
-  contentType: z.string().refine((v) => (ALLOWED_IMAGE_TYPES as readonly string[]).includes(v), {
-    message: `Content type must be one of: ${ALLOWED_IMAGE_TYPES.join(', ')}`,
-  }),
-  filename: z
-    .string()
-    .min(1)
-    .max(255)
-    .regex(/^[a-zA-Z0-9._\- ]+$/, 'Filename contains invalid characters'),
 });
 
 const checkoutSnapshot = z.object({

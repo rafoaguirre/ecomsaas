@@ -1,5 +1,6 @@
 import {
-  Body,
+  UploadedFile,
+  UseInterceptors,
   Controller,
   Delete,
   Get,
@@ -16,6 +17,7 @@ import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiConflictResponse,
+  ApiConsumes,
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiNoContentResponse,
@@ -39,7 +41,6 @@ import type { SortDirection } from '@ecomsaas/contracts/common';
 import {
   CreateProductRequestSchema,
   UpdateProductRequestSchema,
-  PresignedUploadRequestSchema,
 } from '@ecomsaas/validation/schemas';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -48,6 +49,8 @@ import { SupabaseAuthGuard } from '../auth/guards/supabase-auth.guard';
 import type { AuthUser } from '../auth/types/auth-user';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { ParseOptionalEnumPipe } from '../common/pipes/parse-optional-enum.pipe';
+import { ProductBody, ProductUpload } from './product-body';
+import type { ProductFile } from './product-images';
 import { ProductsService } from './products.service';
 
 const ProductSortBy = { name: 'name', price: 'price', createdAt: 'createdAt' } as const;
@@ -137,26 +140,18 @@ export class ProductsController {
 
   // ── Vendor/Admin endpoints ────────────────────────────────────────────────
 
-  @Post('products/images/presigned-url')
+  @Get('products/images/config')
   @UseGuards(SupabaseAuthGuard, RolesGuard)
   @Roles('Vendor', 'Admin')
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Get a presigned URL for direct product image upload' })
-  @ApiCreatedResponse({ description: 'Presigned upload URL generated' })
-  @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
-  @ApiForbiddenResponse({ description: 'Insufficient role' })
-  @HttpCode(HttpStatus.OK)
-  async getPresignedUploadUrl(
-    @Body(new ZodValidationPipe(PresignedUploadRequestSchema))
-    body: {
-      contentType: string;
-      filename: string;
-    }
-  ): Promise<{ key: string; uploadUrl: string }> {
-    return this.productsService.getPresignedUploadUrl(body.contentType, body.filename);
+  @ApiOperation({ summary: 'Get the configured public image origin for the product editor' })
+  imageConfig() {
+    return this.productsService.imageConfig();
   }
 
   @Post('products')
+  @UseInterceptors(ProductUpload)
+  @ApiConsumes('application/json', 'multipart/form-data')
   @UseGuards(SupabaseAuthGuard, RolesGuard)
   @Roles('Vendor', 'Admin')
   @ApiBearerAuth()
@@ -167,13 +162,16 @@ export class ProductsController {
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Insufficient role or not store owner' })
   async create(
-    @Body(new ZodValidationPipe(CreateProductRequestSchema)) body: CreateProductRequest,
-    @CurrentUser() user: AuthUser
+    @ProductBody(new ZodValidationPipe(CreateProductRequestSchema)) body: CreateProductRequest,
+    @CurrentUser() user: AuthUser,
+    @UploadedFile() image?: ProductFile
   ): Promise<ProductResponse> {
-    return this.productsService.create(body, user);
+    return this.productsService.create(body, user, image);
   }
 
   @Put('products/:id')
+  @UseInterceptors(ProductUpload)
+  @ApiConsumes('application/json', 'multipart/form-data')
   @UseGuards(SupabaseAuthGuard, RolesGuard)
   @Roles('Vendor', 'Admin')
   @ApiBearerAuth()
@@ -186,10 +184,11 @@ export class ProductsController {
   @ApiForbiddenResponse({ description: 'Insufficient role or not product owner' })
   async update(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body(new ZodValidationPipe(UpdateProductRequestSchema)) body: UpdateProductRequest,
-    @CurrentUser() user: AuthUser
+    @ProductBody(new ZodValidationPipe(UpdateProductRequestSchema)) body: UpdateProductRequest,
+    @CurrentUser() user: AuthUser,
+    @UploadedFile() image?: ProductFile
   ): Promise<ProductResponse> {
-    return this.productsService.update(id, body, user);
+    return this.productsService.update(id, body, user, image);
   }
 
   @Delete('products/:id')

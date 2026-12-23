@@ -2,7 +2,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import type { StoreListItem } from '@/lib/api';
 import { STORE_TYPE_LABELS } from '@/lib/constants';
-import { catalogImage } from '@/lib/catalog-image';
+import { catalogImage } from '@ecomsaas/api-client';
 
 export function StoreCard({ store }: { store: StoreListItem }) {
   const cover = catalogImage(store.coverImage);

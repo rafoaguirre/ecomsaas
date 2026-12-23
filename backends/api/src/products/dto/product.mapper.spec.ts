@@ -51,3 +51,27 @@ it.each([
     });
   }
 );
+
+it('filters malformed legacy image metadata and uses the same primary photo for search', () => {
+  const privateValue = { privateNote: 'hidden' };
+  const images = [
+    null,
+    { src: privateValue, main: true },
+    { src: '/catalog/first.webp', alt: privateValue, main: privateValue },
+    { src: '/catalog/main.webp', main: true },
+  ];
+  const model = ProductModel.create({
+    id: 'p',
+    storeId: 's',
+    name: 'Test',
+    slug: 'test',
+    price: { amount: 10n, currency: 'CAD' },
+    images: images as never,
+  });
+  expect(toProductSummary(model).mainImage).toBe('/catalog/main.webp');
+  expect(toCatalogProduct(model).images).toEqual([
+    { src: '/catalog/first.webp', main: false },
+    { src: '/catalog/main.webp', main: true },
+  ]);
+  expect(model.images).toEqual(images);
+});

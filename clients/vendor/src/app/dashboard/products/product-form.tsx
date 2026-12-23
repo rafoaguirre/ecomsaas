@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect } from 'react';
+import { useActionState, useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
@@ -16,12 +16,63 @@ import {
   ShadcnTagInput,
   ShadcnTextarea,
 } from '@ecomsaas/ui/shadcn';
+import { ImageField } from './image-field';
 import { InventoryFields } from './inventory-fields';
 import { createProduct, updateProduct, type ProductState } from './actions';
-import { PRODUCT_AVAILABILITY, CURRENCIES, type ProductData } from '@/lib/product-utils';
+import {
+  PRODUCT_AVAILABILITY,
+  CURRENCIES,
+  MAX_PRICE,
+  parsePrice,
+  type ProductData,
+} from '@/lib/product-utils';
 
 interface ProductFormProps {
   product?: ProductData;
+  uploadsEnabled: boolean;
+  currentImage?: ReactNode;
+}
+
+function PriceField({ saved }: { saved?: number }) {
+  const [error, setError] = useState('');
+  function validate(input: HTMLInputElement, show: boolean) {
+    const result = parsePrice(input.value, saved);
+    const message = 'error' in result ? result.error : '';
+    input.setCustomValidity(message);
+    if (show || error) setError(message);
+  }
+
+  return (
+    <div className="space-y-2">
+      <ShadcnLabel htmlFor="price">Price *</ShadcnLabel>
+      <ShadcnInput
+        id="price"
+        name="price"
+        type="number"
+        inputMode="decimal"
+        step="0.01"
+        min={saved === 0 ? '0' : '0.01'}
+        max={Math.max(MAX_PRICE, (saved ?? 0) / 100)}
+        required
+        defaultValue={saved === undefined ? '' : (saved / 100).toFixed(2)}
+        placeholder="0.00"
+        aria-invalid={!!error}
+        aria-describedby={error ? 'price-error' : 'price-hint'}
+        onChange={(event) => validate(event.currentTarget, false)}
+        onBlur={(event) => validate(event.currentTarget, true)}
+        onInvalid={(event) => validate(event.currentTarget, true)}
+      />
+      {error ? (
+        <p id="price-error" role="alert" className="text-sm text-red-700">
+          {error}
+        </p>
+      ) : (
+        <p id="price-hint" className="text-sm text-muted">
+          0.01 to {MAX_PRICE}, up to two decimal places.
+        </p>
+      )}
+    </div>
+  );
 }
 
 // React resets the native form even when a server action returns a validation
@@ -34,7 +85,7 @@ function preserveDraft(form: HTMLFormElement | null) {
   return () => form.removeEventListener('reset', preventReset);
 }
 
-export function ProductForm({ product }: ProductFormProps) {
+export function ProductForm({ product, uploadsEnabled, currentImage }: ProductFormProps) {
   const isEdit = !!product;
   const router = useRouter();
   const [state, action, pending] = useActionState<ProductState, FormData>(
@@ -143,6 +194,8 @@ export function ProductForm({ product }: ProductFormProps) {
         </ShadcnCardContent>
       </ShadcnCard>
 
+      <ImageField enabled={uploadsEnabled} current={currentImage} />
+
       {/* Pricing */}
       <ShadcnCard>
         <ShadcnCardHeader>
@@ -151,19 +204,7 @@ export function ProductForm({ product }: ProductFormProps) {
         </ShadcnCardHeader>
         <ShadcnCardContent className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <ShadcnLabel htmlFor="price">Price *</ShadcnLabel>
-              <ShadcnInput
-                id="price"
-                name="price"
-                type="number"
-                step="0.01"
-                min="0.01"
-                required
-                defaultValue={product ? (product.price_amount / 100).toFixed(2) : ''}
-                placeholder="0.00"
-              />
-            </div>
+            <PriceField saved={product?.price_amount} />
             <div className="space-y-2">
               <ShadcnLabel htmlFor="currency">Currency</ShadcnLabel>
               <ShadcnSelect

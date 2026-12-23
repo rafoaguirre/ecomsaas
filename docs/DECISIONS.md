@@ -81,9 +81,10 @@ Use BullMQ 6 with the supported Bull Board 8 adapter. The [queue upgrade guide](
 
 ### File Storage
 
-- **Implemented:** `ProductsModule` selects `S3Storage` when configured and an in-memory adapter otherwise. The S3 adapter supports presigned URLs and configurable endpoints.
+- [Product writes](../backends/api/src/products/products.controller.ts) accept one file through the authenticated API. The API checks ownership, decodes a bounded still image and stores a newly encoded WebP using `S3Storage`. This keeps write credentials, filenames and photo metadata out of the catalog. Only the configured public read base and generated key form the saved URL.
+- The product presign endpoint and direct JSON gallery writes have been retired. Direct uploads could bypass content checks. The general storage adapter retains signing support for other uses. Without [configured storage](PORTAINER_DEPLOYMENT.md#product-image-storage), product saves without a file still work.
 - **Planned local integration:** MinIO is compatible with that S3 interface but is not included in the root `docker-compose.yml`.
-- Supabase Storage and Google Cloud Storage are not implemented storage adapters. Vendor product image upload UI and its end-to-end deployed flow remain backlog.
+- Supabase Storage and Google Cloud Storage are not implemented storage adapters. Deployed verification with the selected provider remains pending.
 
 ### Real-Time Features: **Supabase Realtime**
 

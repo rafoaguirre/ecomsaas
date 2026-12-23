@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { imageOrigins } from '@ecomsaas/api-client';
-import { catalogImage } from './catalog-image';
+import { catalogImage, imageOrigins, productImage } from '@ecomsaas/api-client';
 
 const cdn = 'https://images.example.test';
 const other = 'https://assets.example.test:8443';
@@ -85,4 +84,35 @@ it('checks persisted cart images against the current page settings in the browse
   vi.stubGlobal('document', { getElementById: () => ({ textContent: page }) });
   expect(catalogImage(cdn + '/previous.jpg')).toBeUndefined();
   expect(catalogImage(other + '/current.jpg')?.unoptimized).toBe(true);
+});
+
+it('selects the primary uploaded image and exposes only safe presentation fields', () => {
+  vi.stubEnv('STOREFRONT_IMAGE_ORIGINS', cdn);
+  const src = cdn + '/products/store/photo.webp';
+  const images = [
+    { src: bundled, main: false },
+    { src, main: true, alt: 'Red kettle', metadata: { private: true }, directory: 'private' },
+  ];
+  expect(productImage(images)).toEqual({
+    src,
+    alt: 'Red kettle',
+    unoptimized: true,
+    referrerPolicy: 'no-referrer',
+  });
+  expect(productImage([{ src: bundled, alt: 123 }])).toEqual({ src: bundled, alt: undefined });
+  vi.stubEnv('STOREFRONT_IMAGE_ORIGINS', undefined);
+  expect(productImage(images)).toBeUndefined();
+});
+
+it('leaves malformed, missing or untrusted product images to the placeholder', () => {
+  vi.stubEnv('STOREFRONT_IMAGE_ORIGINS', cdn);
+  for (const images of [
+    null,
+    [],
+    [null],
+    { src: bundled },
+    [{ url: bundled }],
+    [{ src: other + '/pic.webp' }],
+  ])
+    expect(productImage(images)).toBeUndefined();
 });

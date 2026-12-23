@@ -1,4 +1,5 @@
 import {
+  MAX_CHECKOUT_AMOUNT,
   NotFoundError,
   ValidationError,
   MoneyVO,
@@ -185,7 +186,7 @@ export class PlaceOrder {
       input.checkoutId &&
       (!supportsCheckoutCurrency(subtotal.currency) ||
         subtotal.amount <= 0n ||
-        subtotal.amount > 99999999n)
+        subtotal.amount > BigInt(MAX_CHECKOUT_AMOUNT))
     )
       return err(new ValidationError('Unsupported checkout currency or amount'));
     // 4. Prepare the aggregate before the transactional placement operation.

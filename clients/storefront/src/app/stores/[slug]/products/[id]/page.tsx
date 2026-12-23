@@ -1,12 +1,12 @@
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
-import Image from 'next/image';
+import { ProductImage } from '@/components/product-image';
 import Link from 'next/link';
 import { ShadcnBadge } from '@ecomsaas/ui/shadcn';
 import { fetchListing } from '@/lib/api';
 import { AVAILABILITY } from '@/lib/constants';
 import { formatPrice } from '@/lib/formatting';
-import { catalogImage } from '@/lib/catalog-image';
+import { productImage } from '@ecomsaas/api-client';
 import { AddToCartButton } from '@/components/add-to-cart-button';
 import { CatalogUnavailable } from '@/components/catalog-unavailable';
 
@@ -46,8 +46,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
     variant: 'secondary' as const,
     canBuy: false,
   };
-  const mainImage = product.images.find((img) => img.main) ?? product.images[0];
-  const image = catalogImage(mainImage?.src);
+  const image = productImage(product.images);
   const hasComparePrice =
     product.compareAtPrice && Number(product.compareAtPrice.amount) > Number(product.price.amount);
 
@@ -74,32 +73,13 @@ export default async function ProductDetailPage({ params }: PageProps) {
       <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-2">
           {/* Image */}
-          <div className="relative aspect-square overflow-hidden rounded-2xl border border-border bg-neutral-50">
-            {image ? (
-              <Image
-                {...image}
-                alt={mainImage?.alt ?? product.name}
-                fill
-                sizes="(max-width: 1024px) 100vw, 50vw"
-                className="object-contain"
-              />
-            ) : (
-              <div className="flex h-80 w-full items-center justify-center">
-                <svg
-                  className="h-24 w-24 text-neutral-200"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={0.5}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.41a2.25 2.25 0 013.182 0l2.909 2.91m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5z"
-                  />
-                </svg>
-              </div>
-            )}
+          <div className="relative flex aspect-square items-center justify-center overflow-hidden rounded-2xl border border-border bg-neutral-50">
+            <ProductImage
+              image={image}
+              alt={image?.alt ?? product.name}
+              sizes="(max-width: 1024px) 100vw, 50vw"
+              className="object-contain"
+            />
           </div>
 
           {/* Info */}

@@ -12,7 +12,7 @@ describe('ProductsController', () => {
     create: vi.fn(),
     update: vi.fn(),
     remove: vi.fn(),
-    getPresignedUploadUrl: vi.fn(),
+    imageConfig: vi.fn(),
   } as unknown as ProductsService;
 
   const controller = new ProductsController(productsService);
@@ -62,7 +62,7 @@ describe('ProductsController', () => {
     const result = await controller.create(body as any, vendorUser);
 
     expect(result.name).toBe('New Widget');
-    expect(productsService.create).toHaveBeenCalledWith(body, vendorUser);
+    expect(productsService.create).toHaveBeenCalledWith(body, vendorUser, undefined);
   });
 
   it('delegates update to service', async () => {
@@ -71,7 +71,12 @@ describe('ProductsController', () => {
     const result = await controller.update('prod-1', { name: 'Updated' } as any, vendorUser);
 
     expect(result.name).toBe('Updated');
-    expect(productsService.update).toHaveBeenCalledWith('prod-1', { name: 'Updated' }, vendorUser);
+    expect(productsService.update).toHaveBeenCalledWith(
+      'prod-1',
+      { name: 'Updated' },
+      vendorUser,
+      undefined
+    );
   });
 
   it('delegates remove to service', async () => {
@@ -79,20 +84,5 @@ describe('ProductsController', () => {
 
     await expect(controller.remove('prod-1', vendorUser)).resolves.toBeUndefined();
     expect(productsService.remove).toHaveBeenCalledWith('prod-1', vendorUser);
-  });
-
-  it('delegates getPresignedUploadUrl to service', async () => {
-    vi.mocked(productsService.getPresignedUploadUrl).mockResolvedValue({
-      key: 'products/abc.png',
-      uploadUrl: 'https://example.com/signed',
-    });
-
-    const result = await controller.getPresignedUploadUrl({
-      contentType: 'image/png',
-      filename: 'photo.png',
-    });
-
-    expect(result.uploadUrl).toBe('https://example.com/signed');
-    expect(productsService.getPresignedUploadUrl).toHaveBeenCalledWith('image/png', 'photo.png');
   });
 });

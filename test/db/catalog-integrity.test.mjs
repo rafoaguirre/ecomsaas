@@ -202,6 +202,20 @@ test('catalog visibility, initial setup and concurrent edits', async (t) => {
       }
     );
     await t.test(
+      'stale image changes cannot overwrite a gallery or partially apply a product edit',
+      async () => {
+        const gallery = [{ src: 'https://images.example.test/products/one.webp', main: true }];
+        await patch({ images: [] }, { images: gallery });
+        await assert.rejects(patch({ images: [], name: 'Updated' }, { images: [], name: 'Lost' }), {
+          code: '40001',
+        });
+        const intact = await patch({ description: 'New' }, { description: 'Edited' });
+        assert.equal(intact.name, 'Updated');
+        assert.deepEqual(intact.images, gallery);
+        assert.deepEqual((await patch({ images: gallery }, { images: [] })).images, []);
+      }
+    );
+    await t.test(
       'reservation and release cannot be overwritten by a stale inventory edit or unrelated save',
       async () => {
         const stock = (quantity) => ({ trackQuantity: true, quantity });

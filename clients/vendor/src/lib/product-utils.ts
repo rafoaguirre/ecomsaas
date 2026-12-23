@@ -1,3 +1,4 @@
+import { MAX_CHECKOUT_AMOUNT, supportsCheckoutCurrency } from '@ecomsaas/domain';
 import type { Inventory } from './inventory';
 import type { UpdateProductRequest } from '@ecomsaas/contracts';
 
@@ -18,14 +19,46 @@ export function parseTags(raw: string | null): string[] {
     .filter(Boolean);
 }
 
-export function parsePriceToCents(value: string): number {
-  if (!/^\d+(?:\.\d{1,2})?$/.test(value)) return NaN;
+export const MAX_PRICE = MAX_CHECKOUT_AMOUNT / 100;
+const PRICE_RANGE_ERROR = `Enter a price between 0.01 and ${MAX_PRICE}.`;
+
+export function parsePrice(
+  value: FormDataEntryValue | null,
+  saved?: number
+): { amount: string } | { error: string } {
+  if (typeof value === 'string' && value.startsWith('-')) return { error: PRICE_RANGE_ERROR };
+  if (typeof value !== 'string' || !/^(?:\d+|\d*\.\d{1,2})$/.test(value)) {
+    return { error: 'Enter a price with up to two decimal places, such as 3.50.' };
+  }
   const [units, fraction = ''] = value.split('.');
   const cents = Number(units + fraction.padEnd(2, '0'));
-  return Number.isSafeInteger(cents) ? cents : NaN;
+  // Unrelated edits must leave older prices outside today's limits untouched.
+  if (
+    !Number.isSafeInteger(cents) ||
+    (cents !== saved && (cents < 1 || cents > MAX_CHECKOUT_AMOUNT))
+  )
+    return { error: PRICE_RANGE_ERROR };
+  return { amount: String(cents) };
+}
+
+export function readPrice(form: FormData, product?: ProductData) {
+  const currency = form.get('currency');
+  if (
+    form.getAll('price').length !== 1 ||
+    form.getAll('currency').length !== 1 ||
+    typeof currency !== 'string'
+  )
+    return { error: 'Enter a price and choose a currency.' };
+  const saved = currency === product?.price_currency ? product.price_amount : undefined;
+  const price = parsePrice(form.get('price'), saved);
+  if ('error' in price) return price;
+  if (!supportsCheckoutCurrency(currency) && price.amount !== String(saved))
+    return { error: 'Choose a supported currency when changing the price.' };
+  return { amount: price.amount, currency };
 }
 
 export interface ProductData {
+  imageVersion?: string;
   id: string;
   name: string;
   slug: string;

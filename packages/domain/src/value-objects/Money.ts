@@ -18,6 +18,9 @@ export interface Money {
   currency: CurrencyCode;
 }
 
+/** Upper bound in minor units for product prices and the complete checkout. */
+export const MAX_CHECKOUT_AMOUNT = 99_999_999;
+
 /** Storefront currencies supported by the current two-decimal checkout. */
 export const CHECKOUT_CURRENCIES: readonly CurrencyCode[] = ['CAD', 'USD', 'EUR', 'GBP'];
 export function supportsCheckoutCurrency(currency: string): boolean {

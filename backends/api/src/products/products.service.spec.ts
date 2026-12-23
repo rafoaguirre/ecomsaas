@@ -1,6 +1,6 @@
 import type { ProductRepository } from '@ecomsaas/application/ports';
 import type { CreateProduct, GetProduct, UpdateProduct } from '@ecomsaas/application/use-cases';
-import type { UploadSigner as Storage } from '@ecomsaas/application/ports';
+import type { ProductImageStorage as Storage } from './product-images';
 import { createIdGenerator } from '@ecomsaas/infrastructure/id-generator';
 import { ForbiddenException } from '@nestjs/common';
 import { NotFoundError, ProductAvailability, ProductModel, ok, err } from '@ecomsaas/domain';
@@ -55,12 +55,12 @@ describe('ProductsService', () => {
       assertOrderAccess: vi.fn().mockResolvedValue(undefined),
     } as unknown as OwnershipVerifier;
     storage = {
-      put: vi.fn(),
-      get: vi.fn(),
-      delete: vi.fn(),
-      list: vi.fn(),
-      getPresignedUploadUrl: vi.fn(),
-    } as unknown as Storage;
+      publicBase: 'https://images.example.test/catalog',
+      objects: {
+        put: vi.fn().mockResolvedValue(undefined),
+        delete: vi.fn().mockResolvedValue(undefined),
+      },
+    };
 
     service = new ProductsService(
       getProductUC,
@@ -246,20 +246,6 @@ describe('ProductsService', () => {
 
       expect(result.products).toHaveLength(2);
       expect(result.totalCount).toBe(2);
-    });
-  });
-
-  // ── getPresignedUploadUrl ──────────────────────────────────────────────────
-
-  describe('getPresignedUploadUrl', () => {
-    it('generates key and returns signed URL', async () => {
-      vi.mocked(storage.getPresignedUploadUrl).mockResolvedValue('https://s3.example.com/signed');
-
-      const result = await service.getPresignedUploadUrl('image/png', 'photo.png');
-
-      expect(storage.getPresignedUploadUrl).toHaveBeenCalledWith(result.key, 'image/png', 3600);
-      expect(result.key).toMatch(/^products\/.+\.png$/);
-      expect(result.uploadUrl).toBe('https://s3.example.com/signed');
     });
   });
 

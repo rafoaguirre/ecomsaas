@@ -141,7 +141,8 @@ instrumentation only when it answers an operational question.
 - [ ] Before onboarding real sellers, approve the public business address policy. The public store API and invoice include the full address. If only locality should be public, revise the public contract, mapper and database read policies, then verify invoices separately.
 - [ ] Obtain approved Privacy Policy and Terms of Service content or destinations. Restore the footer links and verify both while signed out.
 
-- [ ] Finish one product-image upload/display journey using the existing storage adapter and verify it in the selected environment.
+- [x] Add [vendor image uploads](PORTFOLIO_DEMO.md#manage-a-product-image), main image replacement and removal, private storefront display and inline price validation. Local browser, API and database fixtures cover retry, disclosure boundaries and stale edits.
+- [ ] Verify the private [product image journey](PORTFOLIO_DEMO.md#manage-a-product-image) with the selected S3-compatible bucket and approved read origin after a separate release.
 - [ ] Add date filters and trends to the store-scoped, currency-aware paid totals.
 - [ ] Demonstrate customer order progress, vendor fulfillment, and useful loading/error/empty states on supported screen sizes.
 - [ ] Ship a vendor-scoped, read-only assistant for a small set of store/catalog/order questions, using existing application/API boundaries and auditable tool execution.
@@ -336,7 +337,7 @@ for a particular release candidate.
 
 - Redis cache and BullMQ queues are implemented in `packages/infrastructure/src/cache/` and `queue/`.
 - Supabase repositories use `createSupabaseClient`; the generic SQL `Database` interface remains a stub/reference implementation. Migrations are SQL files applied with the Supabase CLI.
-- S3-compatible object storage is implemented; frontend image-upload integration remains M4 work.
+- S3-compatible object storage is implemented; the [vendor editor](../clients/vendor/src/app/dashboard/products/image-field.tsx) uses it through the API when enabled.
 - API/worker secrets preload and local environment loading are implemented.
 - The tracing package exports console/noop implementations; provider-backed tracing and request/job correlation remain M3 work.
 
@@ -507,7 +508,7 @@ and implemented by infrastructure adapter(s), preserving clean boundaries and SR
 
 **Goal:** Complete product catalog operations
 
-**Status:** Complete — full product CRUD with S3 storage adapter, presigned URLs, inventory management.
+**Status:** Complete — product CRUD, API-mediated S3 image uploads and inventory management.
 
 **Deliverables:**
 
@@ -607,7 +608,7 @@ Vendor actions use `clients/vendor/src/lib/server-api-client.ts` on the server. 
 
 ## Phase 4: Vendor App Development ✅
 
-**Status:** Complete — vendor onboarding, dashboard, product CRUD, and store settings. Deferred items: Stripe Connect, image upload, charts with real data.
+**Status:** Complete — vendor onboarding, dashboard, product CRUD, and store settings. Stripe Connect and charts with real data remain deferred.
 
 ### 4.1 Vendor Registration Flow
 
@@ -650,7 +651,7 @@ Vendor actions use `clients/vendor/src/lib/server-api-client.ts` on the server. 
 - [x] Add product form (unified ProductForm component)
 - [x] Edit product page (shared ProductForm with pre-populated data)
 - [x] Delete product confirmation
-- [ ] Image upload interface _(deferred — needs S3 wiring end-to-end)_
+- [x] Upload, preview, replace and remove the primary photo in the shared product editor.
 - [x] Track quantity, restock, edit the low-stock threshold and report stale inventory changes in the [shared product form](../clients/vendor/src/app/dashboard/products/inventory-fields.tsx).
 - [ ] Product variants _(future)_
 

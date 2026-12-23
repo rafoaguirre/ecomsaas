@@ -20,6 +20,8 @@ A shopper can discover independent stores, search their products and return to a
 
 ![Sample paid order in transit with line items, delivery fee, packing note, tracking and the next delivery action](docs/media/fulfillment.jpg)
 
+**Show a product.** Vendors can [preview, replace or remove a main photo](docs/PORTFOLIO_DEMO.md#manage-a-product-image) while editing a listing. The private storefront shows it on product cards, detail pages and new cart lines. The editor flags invalid prices before saving and keeps the draft after an error.
+
 **Track stock.** In [Products](docs/PORTFOLIO_DEMO.md#manage-inventory), vendors can set the sellable quantity and low-stock threshold. Reserving the last unit switches the listing to **Out of Stock**. Cancelling an unpaid reservation restores the units. The editor asks for a reload if stock moved while a vendor was changing it.
 
 A returning vendor goes straight to the dashboard. The editor saves only the fields that changed and asks the vendor to reload if another editor changed the same field. Hiding a store removes its products from shopper results while preserving the listings in the dashboard. A saved link to a hidden listing offers a way back to the marketplace. A temporary catalog failure offers a retry.
@@ -196,7 +198,7 @@ For host processes that use this Redis, put the same `REDIS_PASSWORD`, `REDIS_HO
 
 **Portainer test deployment** packages both web apps, API, worker, Redis and an automatic Stripe test listener in one stack. Set application origins and credentials at runtime. An [optional Cloudflare Tunnel](docs/PORTAINER_DEPLOYMENT.md#optional-cloudflare-tunnel) connects the two web applications. Follow the [first release and rollback guide](docs/PORTAINER_DEPLOYMENT.md). Run `./scripts/ops/release-portainer.sh plan` for an offline preview.
 
-Bundled catalog images work by default. For external products, configure [approved public image origins](docs/PORTAINER_DEPLOYMENT.md#storefront-image-origins) in `STOREFRONT_IMAGE_ORIGINS` at runtime.
+Bundled catalog images work by default. For external products, configure [approved public image origins](docs/PORTAINER_DEPLOYMENT.md#storefront-image-origins) in `STOREFRONT_IMAGE_ORIGINS` at runtime. [Vendor uploads](docs/PORTAINER_DEPLOYMENT.md#product-image-storage) also require S3-compatible storage. The public guest catalog keeps its bundled artwork.
 
 ### Backend-only Portainer deployment
 

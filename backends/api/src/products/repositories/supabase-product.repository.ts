@@ -6,6 +6,7 @@ import type {
 } from '@ecomsaas/application/ports';
 import {
   ConcurrencyError,
+  ValidationError,
   NotFoundError,
   ProductModel,
   err,
@@ -39,6 +40,14 @@ type ProductRow = {
   created_at: string;
   updated_at: string;
 };
+
+// Typed rejections are safe to compensate. A transport failure can leave
+// the outcome unknown, so keep it distinct from a rejected write.
+function catalogWriteError(code?: string) {
+  if (code === '23505') return new ValidationError('Product already exists.');
+  if (code === '22P02') return new ValidationError('Invalid product details.');
+  return new Error('Product save failed');
+}
 
 @Injectable()
 export class SupabaseProductRepository implements ProductRepository {
@@ -286,7 +295,7 @@ export class SupabaseProductRepository implements ProductRepository {
       })
       .single<ProductRow>();
     if (error?.code === '40001') return err(new ConcurrencyError('Product changed during editing'));
-    if (error || !data) return err(new Error('Product update failed', { cause: error }));
+    if (error || !data) return err(catalogWriteError(error?.code));
     return ok(this.toProductModel(data));
   }
   async save(product: ProductModel): Promise<Result<ProductModel, Error>> {
@@ -297,9 +306,7 @@ export class SupabaseProductRepository implements ProductRepository {
       .limit(1)
       .single<ProductRow>();
 
-    if (error) {
-      return err(new Error(`Failed to save product: ${error.message}`));
-    }
+    if (error || !data) return err(catalogWriteError(error?.code));
 
     return ok(this.toProductModel(data));
   }

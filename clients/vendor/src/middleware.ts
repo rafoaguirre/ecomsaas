@@ -1,11 +1,15 @@
 import { webAudience } from '@ecomsaas/api-client/access';
 import { type NextRequest } from 'next/server';
+import { vendorImagePolicy } from '@/lib/catalog-image';
 import { updateSession } from '@/lib/supabase/middleware';
 
 export async function middleware(request: NextRequest) {
   if ((await webAudience(request.headers, 'vendor')) !== 'private')
     return new Response(null, { status: 403 });
-  return await updateSession(request);
+  const response = await updateSession(request);
+  // Constrain redirects from trusted image hosts, including in the editor.
+  response.headers.set('Content-Security-Policy', vendorImagePolicy());
+  return response;
 }
 
 export const config = {

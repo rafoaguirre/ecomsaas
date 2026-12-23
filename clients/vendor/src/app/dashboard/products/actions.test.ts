@@ -31,6 +31,66 @@ const form = (name: string, price: string) => {
   return f;
 };
 afterEach(() => vi.resetAllMocks());
+
+it.each([
+  ['1000000', /999999\.99/],
+  ['0.00', /0\.01/],
+  ['-1', /0\.01/],
+  ['1.234', /decimal places/],
+  ['1e2', /decimal places/],
+  ['', /price/],
+])('rejects price %j before any create or edit request', async (value, message) => {
+  const data = form('Tea', value);
+  expect((await createProduct(null, data))?.error).toMatch(message);
+  expect((await updateProduct(original, null, data))?.error).toMatch(message);
+  expect(serverApi.post).not.toHaveBeenCalled();
+  expect(serverApi.put).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['0.01', '1'],
+  ['.50', '50'],
+  ['999999.99', '99999999'],
+])('converts %s to exact cents on create and edit', async (value, amount) => {
+  const data = form('Tea', value);
+  await createProduct(null, data);
+  await updateProduct(original, null, data);
+  for (const request of [serverApi.post, serverApi.put]) {
+    expect(vi.mocked(request).mock.lastCall?.[1]).toMatchObject({
+      price: { amount, currency: 'CAD' },
+    });
+  }
+});
+
+it.each([0, 100_000_000])(
+  'leaves a saved price of %i cents alone only when unchanged',
+  async (amount) => {
+    const product = { ...original, price_amount: amount };
+    const data = form('Mint tea', (amount / 100).toFixed(2));
+    await updateProduct(product, null, data);
+    expect(vi.mocked(serverApi.put).mock.lastCall?.[1]).toEqual({
+      expected: expect.objectContaining({ price: { amount: String(amount), currency: 'CAD' } }),
+      name: 'Mint tea',
+    });
+    data.set('currency', 'USD');
+    expect((await updateProduct(product, null, data))?.error).toMatch(/price/);
+    expect(serverApi.put).toHaveBeenCalledTimes(1);
+  }
+);
+
+it('rejects duplicate controls and requires a supported currency for price changes', async () => {
+  const data = form('Tea', '4.00');
+  data.append('price', '3.50');
+  expect((await createProduct(null, data))?.error).toMatch(/price/);
+  data.set('price', '4.00');
+  data.set('currency', 'BTC');
+  expect((await updateProduct({ ...original, price_currency: 'BTC' }, null, data))?.error).toMatch(
+    /currency/
+  );
+  expect(serverApi.post).not.toHaveBeenCalled();
+  expect(serverApi.put).not.toHaveBeenCalled();
+});
+
 it('keeps independent changes separate and sends the values from the original form', async () => {
   await updateProduct(original, null, form('Green tea', '3.50'));
   const expected = {
@@ -199,4 +259,33 @@ it('does not rewrite a count restored above the entry limit when changing a pric
     inventory: { lowStockThreshold: 4 },
   });
   expect((await updateProduct(product, null, stockForm('1000000001')))?.error).toMatch(/quantity/i);
+});
+
+it('rejects an explicitly submitted zero-byte image instead of silently saving the other fields', async () => {
+  const data = form('Tea', '3.50');
+  data.set('image', new File([], 'empty.webp', { type: 'image/webp' }));
+  expect((await createProduct(null, data))?.error).toMatch(/JPEG/);
+  expect(
+    (await updateProduct({ ...original, imageVersion: 'a'.repeat(64) }, null, data))?.error
+  ).toMatch(/JPEG/);
+  expect(serverApi.post).not.toHaveBeenCalled();
+  expect(serverApi.put).not.toHaveBeenCalled();
+});
+
+it('does not turn malformed or conflicting file controls into a removal', async () => {
+  const photo = new File(['image'], 'tea.webp', { type: 'image/webp' });
+  for (const entries of [['off'], [''], ['on', 'off'], [photo]]) {
+    const data = form('Tea', '3.50');
+    for (const entry of entries) data.append('removeImage', entry);
+    expect(
+      (await updateProduct({ ...original, imageVersion: 'a'.repeat(64) }, null, data))?.error
+    ).toBeTruthy();
+  }
+  const data = form('Tea', '3.50');
+  data.set('image', photo);
+  data.set('removeImage', 'on');
+  expect(
+    (await updateProduct({ ...original, imageVersion: 'a'.repeat(64) }, null, data))?.error
+  ).toBeTruthy();
+  expect(serverApi.put).not.toHaveBeenCalled();
 });

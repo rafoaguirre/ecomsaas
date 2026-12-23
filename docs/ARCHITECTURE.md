@@ -120,7 +120,7 @@ MCP, mobile clients, realtime product experiences, and blockchain integrations r
 - **Authentication:** Supabase Auth
 - **Caching:** Redis adapter with in-memory fallback when Redis is absent
 - **Message Queue:** BullMQ for Redis-backed environments; demo scheduled work executes directly
-- **File Storage:** Configurable S3-compatible adapter and in-memory fallback. MinIO is compatible with the adapter but is not included in the current root Compose stack. Product upload UI completion remains roadmap work.
+- **File Storage:** The API uses the [S3-compatible adapter](PORTAINER_DEPLOYMENT.md#product-image-storage) for approved public product artwork. Without it uploads are disabled. The guest demo uses bundled assets.
 
 #### **Payments & Blockchain**
 
@@ -429,7 +429,8 @@ is implemented.
 /api/v1/vendors                      # Vendor profiles
 /api/v1/onboarding/store             # Vendor store onboarding
 /api/v1/stores                       # Store CRUD and discovery
-/api/v1/products                     # Product CRUD, catalog, upload URL generation
+/api/v1/products                     # Product CRUD and optional multipart image saves
+/api/v1/products/images/config       # Vendor/admin read origin or null
 /api/v1/orders                       # Customer order reads
 /api/v1/stores/:storeId/orders        # Store order placement/management
 /api/v1/stores/:storeId/checkout      # Per-store checkout
@@ -439,6 +440,10 @@ is implemented.
 ```
 
 Subscription, generic payment, and blockchain API modules remain planned. Business routes are versioned under `/api/v1`; health, auth identity, and internal automation have explicit separate paths. A formal public API deprecation policy remains future work.
+
+### Product image requests
+
+The vendor editor continues to send JSON when the photo is unchanged. For a new photo it sends multipart form data with one JSON `product` field and one `image` file on the same create or update request. Replacing or removing the main photo requires `imageVersion`, the lowercase SHA-256 digest of the UTF-8 JSON serialization of the original gallery from the owner read. Removal uses JSON with `removeImage: true`. The API compares that version before writing an object and the database compares the gallery under lock before changing the row. An outdated photo edit returns 409. The old product signing route and direct client-supplied galleries are retired. See [storage configuration](PORTAINER_DEPLOYMENT.md#product-image-storage).
 
 ### Authentication
 
