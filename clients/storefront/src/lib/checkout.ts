@@ -53,7 +53,7 @@ export async function prepareCheckout(
     for (const group of groups) {
       const previous = readAttempt(attemptKey(user, group.storeId));
       if (previous) {
-        const changed = previous.basket !== JSON.stringify(lines(group));
+        const changed = !sameBasket(group, previous);
         const order = await readOrder(user, group.storeId, previous);
         check();
         const outcome = order && (await reconcile(access, previous, order));
@@ -82,6 +82,13 @@ export async function prepareCheckout(
           if (changed)
             throw new Error(
               'Review the earlier checkout for this store before paying for an edited cart.'
+            );
+          if (
+            order &&
+            order.metadata?.fingerprint !== (await fingerprint(purchase(lines(group), shipping)))
+          )
+            throw new PaymentOutcomeError(
+              'Shipping differs from an existing reservation. Review or correct that order in My Orders before paying.'
             );
           if (order && (order.status !== 'PLACED' || order.payment.status !== 'PENDING'))
             throw new PaymentOutcomeError(
@@ -141,11 +148,15 @@ export async function prepareCheckout(
         if (
           error instanceof TypeError ||
           error instanceof SyntaxError ||
-          (error instanceof ApiError && error.status >= 500)
-        )
+          (error instanceof ApiError && (error.status === 408 || error.status >= 500))
+        ) {
+          // The current store may already have a reservation. Preserve its
+          // attempt, stop the batch and keep earlier verified stores usable.
+          if (sessions.length || paid.length) return { sessions, paid, deferred: true };
           throw new PaymentOutcomeError(
             'We lost the order response. Check My Orders to resume any pending orders before trying again.'
           );
+        }
         throw error;
       }
       check();

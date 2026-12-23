@@ -18,7 +18,7 @@ if (process.argv[2] === 'server') {
   const database = createServer((request, response) => {
     const url = new URL(request.url, 'http://fixture');
     response.setHeader('Content-Type', 'application/json');
-    if (url.pathname === '/rest/v1/rpc/backend_ready_20261224') {
+    if (url.pathname === '/rest/v1/rpc/backend_ready_20261225') {
       response.end('true');
       return;
     }

@@ -74,7 +74,7 @@ flowchart LR
 - **Multi-Tenant Stores**: Vendors manage stores accessible through `/stores/[slug]`; custom subdomain routing remains planned
 - **Marketplace**: Central discovery platform for all vendor stores
 - **Account access** — Customers shop and vendors manage stores with separate accounts. Both apps offer a way to switch accounts before entering shipping or store details.
-- **Order recovery** — Sign back into the original account and open **My Orders → Review payment** to resume an eligible reservation, even on a different device. Review the original items, total and shipping address before paying. Without a matching browser receipt, the current cart stays unchanged. [Recovery instructions](docs/STRIPE_SETUP.md#interrupted-payments-and-upgrades) cover lost responses, earlier purchases and uncertain outcomes.
+- **Order recovery** — Sign back into the original account and open **My Orders → Review payment** to resume an eligible reservation, even on a different device. Review the items, total and shipping address before paying. You can [correct shipping](docs/STRIPE_SETUP.md#correct-shipping-on-an-unpaid-order) on an eligible unpaid order. Without a matching browser receipt, the current cart stays unchanged. [Recovery instructions](docs/STRIPE_SETUP.md#interrupted-payments-and-upgrades) cover lost responses, earlier purchases and uncertain outcomes.
 - **Multi-Vendor Cart**: Customers shop across stores, with a separate order and payment per store. Each buyer has a separate browser cart and can review guest items before moving them into an empty cart
 - **Stripe Payments**: Payment processing with provider-neutral gateway abstraction
 - **Clean Architecture**: Shared domain and application layers with ports & adapters
@@ -111,7 +111,7 @@ The December 2026 rebaseline prioritizes completing and proving the commerce jou
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | **M1 — Release proof**                                   | [Test release verified](docs/M1_RELEASE_PROOF.md) with browser checkout, fulfillment and isolated recovery. Order email testing is deferred. |
 | **M1.5 — Portfolio demo**                                | Complete. [Guest checkout](docs/PUBLIC_PORTFOLIO.md) verified. Buyer accounts, vendor tools and Stripe tests stay private.                   |
-| **M2 — Resumable checkout**                              | My Orders supports recovery and unpaid cancellation. Shipping edits and deployed failure tests remain.                                       |
+| **M2 — Resumable checkout**                              | My Orders supports recovery, shipping corrections and unpaid cancellation. Deployed failure tests remain.                                    |
 | **M3 — Operational visibility and measured performance** | Correlate requests and jobs, expose actionable failures, strengthen critical security coverage, and measure checkout/order-list performance  |
 | **M4 — Commerce demo and bounded copilot**               | Polish customer/vendor flows and currency-correct metrics, then ship a tenant-scoped read-only copilot with repeatable evaluations           |
 
@@ -120,7 +120,7 @@ Retain Supabase authentication, the modular API and worker, and the existing dep
 ## 🚧 Current Limitations / Next Steps
 
 - Actual API/worker image startup and database recovery paths have local regression coverage using synthetic external-service credentials. Live GCP IAM, DNS/TLS activation, deployed health, and capacity remain environment verification work.
-- Checkout requires a secure origin and browser support for Web Locks. Recovery uses the original shipping address. Buyers can [cancel eligible unpaid reservations](docs/STRIPE_SETUP.md#buyer-cancellation-and-support) from My Orders. Shipping edits and deployed interruption tests remain open.
+- Checkout requires a secure origin and browser support for Web Locks. Buyers can [cancel eligible unpaid reservations](docs/STRIPE_SETUP.md#buyer-cancellation-and-support) from My Orders. Deployed interruption tests remain open.
 - Vendor revenue shows all-time paid totals by currency backed by matching ledger entries. Cancelled and refunded orders, including partial refunds, are excluded. Trends and date filters remain open.
 - The AI vendor copilot, storefront publishing, realtime expansion, and application-level observability remain roadmap items. Tracing abstractions alone do not provide end-to-end operational visibility.
 - Before upgrading a Redis-backed stack, check for legacy repeatable jobs and follow the [queue upgrade and rollback steps](docs/PORTAINER_DEPLOYMENT.md#queue-upgrade-and-rollback).
@@ -244,8 +244,8 @@ Configure [session verification and email redirects](docs/SUPABASE_AUTH.md) for 
 npx supabase db push
 ```
 
-Apply all pending migrations through `20261224000001_catalog_integrity.sql` before
-the matching backend images. The API and worker check `backend_ready_20261224()` on startup. Payments with
+Apply all pending migrations through `20261225000001_checkout_shipping.sql` before
+the matching backend images. The API and worker check `backend_ready_20261225()` on startup. Payments with
 a mismatched capture stay in review, and stale cleanup requires a record of the
 stock actually deducted. For a new cloud demo, follow the
 [first deployment guide](./infra/terraform/README.md#first-demo-deployment).

@@ -3,6 +3,8 @@ import type {
   PaymentRepository,
   CheckoutSnapshot,
   CheckoutCancellationStore,
+  CheckoutShippingStore,
+  ShippingDetails,
 } from '@ecomsaas/application/ports';
 import { err, ok, type Result } from '@ecomsaas/domain';
 import type { Payment, PaymentStatus, CurrencyCode, PaymentMethod } from '@ecomsaas/domain';
@@ -42,8 +44,27 @@ function checkoutParams(snapshot: CheckoutSnapshot) {
 }
 
 @Injectable()
-export class SupabasePaymentRepository implements PaymentRepository, CheckoutCancellationStore {
+export class SupabasePaymentRepository
+  implements PaymentRepository, CheckoutCancellationStore, CheckoutShippingStore
+{
   constructor(@Inject(SUPABASE_CLIENT) private readonly supabase: SupabaseClient) {}
+
+  async correctShipping(
+    snapshot: CheckoutSnapshot,
+    original: ShippingDetails,
+    replacement: ShippingDetails,
+    fingerprint: string
+  ): Promise<'updated' | 'busy' | 'review'> {
+    const { data, error } = await this.supabase.rpc('correct_checkout_shipping', {
+      ...checkoutParams(snapshot),
+      p_original: original,
+      p_replacement: replacement,
+      p_next_fingerprint: fingerprint,
+    });
+    if (error || (data !== 'updated' && data !== 'busy' && data !== 'review'))
+      throw new Error('Could not verify shipping update');
+    return data;
+  }
 
   async cancellationStep(snapshot: CheckoutSnapshot, step: 'inspect' | 'claim' | 'finish') {
     const { data, error } = await this.supabase.rpc('buyer_checkout_cancellation', {

@@ -40,6 +40,7 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
 
   const fulfillment = (order.fulfillment ?? {}) as {
     type?: string;
+    recipientName?: string;
     trackingNumber?: string;
     carrier?: string;
     address?: {
@@ -250,7 +251,10 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
                   {fulfillment.address && (
                     <div>
                       <dt className="text-muted">Shipping Address</dt>
-                      <dd className="text-foreground">{formatAddress(fulfillment.address)}</dd>
+                      <dd className="text-foreground">
+                        {fulfillment.recipientName && <div>{fulfillment.recipientName}</div>}
+                        {formatAddress(fulfillment.address)}
+                      </dd>
                     </div>
                   )}
                 </dl>

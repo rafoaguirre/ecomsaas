@@ -7,7 +7,12 @@ export type {
   CheckoutCancellationStore,
   CheckoutCancellationGateway,
 } from './CheckoutCancellation';
-export type { PaymentRepository, CheckoutSnapshot } from './PaymentRepository';
+export type {
+  PaymentRepository,
+  CheckoutSnapshot,
+  ShippingDetails,
+  CheckoutShippingStore,
+} from './PaymentRepository';
 export type { CustomerNameReader } from './CustomerNameReader';
 export type { UserRepository } from './UserRepository';
 export type { VendorProfileRepository } from './VendorProfileRepository';

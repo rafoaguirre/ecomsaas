@@ -13,6 +13,8 @@ import type {
   PaymentGateway,
   CheckoutCancellationGateway,
   CheckoutCancellationStore,
+  CheckoutShippingStore,
+  ShippingDetails,
   PaymentRepository,
   WebhookEventLog,
 } from '@ecomsaas/application/ports';
@@ -24,12 +26,33 @@ import type {
   CheckoutSessionResponse,
   CreateCheckoutSessionRequest,
 } from '@ecomsaas/contracts';
-import { PaymentMethod } from '@ecomsaas/domain';
+import { FulfillmentType, PaymentMethod } from '@ecomsaas/domain';
 import { createHash } from 'node:crypto';
 
 import type { AuthUser } from '../auth/types/auth-user';
 import { ORDER_REPOSITORY } from '../orders/order.tokens';
 import { PAYMENT_GATEWAY, WEBHOOK_EVENT_LOG, PAYMENT_REPOSITORY } from './checkout.tokens';
+
+function purchaseFingerprint(purchase: unknown) {
+  return createHash('sha256').update(JSON.stringify(purchase)).digest('hex');
+}
+
+// JSONB does not preserve key order. Match the checkout schema's wire ordering.
+function shippingFingerprint(
+  items: { productId: string; quantity: number }[],
+  { recipientName, address }: ShippingDetails
+) {
+  const { street, city, province, country, postalCode } = address;
+  return purchaseFingerprint({
+    items,
+    payment: { method: PaymentMethod.Stripe },
+    fulfillment: {
+      type: FulfillmentType.Shipping,
+      recipientName,
+      address: { street, city, province, country, postalCode },
+    },
+  });
+}
 
 // Derive the same placement ID even when an earlier request lost its response.
 function orderIdForAttempt(buyerId: string, storeId: string, attemptId: string) {
@@ -56,7 +79,9 @@ export class CheckoutService {
     private readonly paymentGateway: PaymentGateway & CheckoutCancellationGateway,
     @Inject(WEBHOOK_EVENT_LOG) private readonly webhookEventLog: WebhookEventLog,
     @Inject(PAYMENT_REPOSITORY)
-    private readonly paymentRepository: PaymentRepository & CheckoutCancellationStore,
+    private readonly paymentRepository: PaymentRepository &
+      CheckoutCancellationStore &
+      CheckoutShippingStore,
     @Inject('CHECKOUT_IDS') private readonly idGen: IdGenerator
   ) {}
 
@@ -84,7 +109,8 @@ export class CheckoutService {
       this.orderRepository,
       this.paymentGateway,
       this.paymentRepository,
-      this.idGen
+      this.idGen,
+      shippingFingerprint
     ).execute({
       ...body,
       userId: user.id,
@@ -122,7 +148,7 @@ export class CheckoutService {
     const { attemptId, ...purchase } = body;
     storeId = storeId.toLowerCase();
     const checkoutId = orderIdForAttempt(user.id, storeId, attemptId);
-    const fingerprint = createHash('sha256').update(JSON.stringify(purchase)).digest('hex');
+    const fingerprint = purchaseFingerprint(purchase);
     const session = await new StartCheckout(
       this.placeOrder,
       this.orderRepository,

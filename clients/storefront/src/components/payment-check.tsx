@@ -36,8 +36,12 @@ export function OrderSummary({
       {remaining ? (
         <>
           <p>
-            Other items remain in your cart. {deferred && 'Wait a minute before continuing.'}{' '}
-            Existing reservations keep their original shipping address.
+            Other items remain in your cart. {deferred && 'Wait a minute before continuing.'} Review
+            shipping for existing reservations in{' '}
+            <Link className="underline" href="/orders">
+              My Orders
+            </Link>
+            .
           </p>
           {onRemaining ? (
             <ShadcnButton variant="primary" onClick={onRemaining}>

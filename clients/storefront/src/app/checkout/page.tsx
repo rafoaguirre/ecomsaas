@@ -12,7 +12,7 @@ import { GuestItems } from '@/components/guest-items';
 import { PaymentCheck, OrderSummary as Confirmation } from '@/components/payment-check';
 import { formatPrice } from '@/lib/formatting';
 
-import { ShippingForm, emptyShipping } from '@/components/shipping-form';
+import { ShippingAddress, ShippingForm, emptyShipping } from '@/components/shipping-form';
 import { StripeProvider } from '@/components/stripe-provider';
 import { PaymentForm } from '@/components/payment-form';
 
@@ -269,15 +269,7 @@ function Checkout() {
           <OrderSummary subtotals={subtotals} compact />
           <section className="space-y-3 rounded-lg border border-border bg-white p-5">
             <h2 className="font-display text-lg font-semibold">Confirm shipping address</h2>
-            <address className="break-words not-italic">
-              {shipping.fullName}
-              <br />
-              {shipping.street}
-              <br />
-              {shipping.city}, {shipping.state} {shipping.postalCode}
-              <br />
-              {shipping.country}
-            </address>
+            <ShippingAddress value={shipping} />
             <button
               disabled={isCreatingOrder}
               className="text-brand-600 underline"
@@ -286,12 +278,11 @@ function Checkout() {
               Edit address
             </button>
             <p className="text-sm">
-              This address applies to new orders. Existing reservations keep the original address.
-              Check{' '}
+              This address applies to new orders. Correct an unpaid reservation in{' '}
               <Link className="underline" href="/orders">
                 My Orders
               </Link>{' '}
-              before resuming an earlier checkout.
+              before resuming it.
             </p>
           </section>
           {problem && (
@@ -318,8 +309,12 @@ function Checkout() {
         <div className="space-y-6">
           {deferred && (
             <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-              Some stores need more time. You can pay for the stores shown here now and return to
-              the remaining items in a minute.
+              Some stores could not be verified. You can pay for the orders shown here. Wait a
+              minute and check{' '}
+              <Link href="/orders" className="underline">
+                My Orders
+              </Link>{' '}
+              before retrying the remaining items.
             </p>
           )}
           {checkoutSessions.length > 1 && (
@@ -341,6 +336,12 @@ function Checkout() {
                 })}
               </span>
             </div>
+            <Link
+              className="mb-4 inline-block text-sm underline"
+              href={'/orders/' + encodeURIComponent(currentSession.orderId)}
+            >
+              Review or correct shipping for this order
+            </Link>
             <StripeProvider key={currentSessionIndex} clientSecret={currentSession.clientSecret}>
               <PaymentForm
                 payment={currentSession}

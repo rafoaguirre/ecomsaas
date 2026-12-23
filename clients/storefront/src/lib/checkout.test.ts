@@ -1,7 +1,12 @@
 import { confirmPurchase, paymentIsCurrent } from './payment-approval';
 import { createHash } from 'node:crypto';
 import { cancelCheckout } from './cancel-checkout';
-import { inspectRecovery, resumeCheckout, finishLegacyCheckout } from './order-recovery';
+import {
+  correctShipping,
+  inspectRecovery,
+  resumeCheckout,
+  finishLegacyCheckout,
+} from './order-recovery';
 import { guestSnapshot, transferGuest } from './guest-transfer';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { prepareCheckout, verifyPurchase } from './checkout';
@@ -61,6 +66,24 @@ const order = (status = 'PENDING', state = status === 'PAID' ? 'CONFIRMED' : 'PL
   payment: { method: 'STRIPE', provider: 'stripe', providerPaymentId: 'one', status },
   items: [{ productId: 'a', quantity: 2 }],
 });
+function pendingOrder(items = order().items) {
+  const address = {
+    street: shipping.street,
+    city: shipping.city,
+    province: shipping.state,
+    country: shipping.country,
+    postalCode: shipping.postalCode,
+  };
+  const fulfillment = { type: 'SHIPPING', recipientName: shipping.fullName, address };
+  const normalized = { items: items, payment: { method: 'STRIPE' }, fulfillment };
+  const fingerprint = createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
+  return {
+    ...order(),
+    fulfillment,
+    metadata: { paymentSetup: 'started', fingerprint },
+    total: { amount: '200', currency: 'CAD' },
+  };
+}
 const second = { ...session, orderId: 'second', paymentIntentId: 'two' };
 describe('checkout recovery', () => {
   beforeEach(async () => {
@@ -92,7 +115,7 @@ describe('checkout recovery', () => {
       },
     });
     post.mockResolvedValue(session);
-    get.mockResolvedValue(order());
+    get.mockResolvedValue(pendingOrder());
     const data = new Map<string, string>();
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => data.get(key) ?? null,
@@ -146,13 +169,38 @@ describe('checkout recovery', () => {
       .mockResolvedValue(session);
     const groups = [group('a'), group('b')];
     await expect(prepareCheckout(cart, groups, shipping)).rejects.toThrow('offline');
-    get.mockResolvedValueOnce(order()).mockRejectedValueOnce(new ApiError(404, 'missing'));
+    get.mockResolvedValueOnce(pendingOrder()).mockRejectedValueOnce(new ApiError(404, 'missing'));
     post.mockResolvedValueOnce(session).mockResolvedValueOnce(second);
     const result = await prepareCheckout(cart, groups, shipping);
     expect(result.sessions[0]?.clientSecret).toBe('example');
     expect(post.mock.calls[2]?.[1]).toEqual(post.mock.calls[0]?.[1]);
     expect(post.mock.calls[3]?.[1]).toEqual(post.mock.calls[1]?.[1]);
     expect(post.mock.calls[0]?.[1].fulfillment.recipientName).toBe('New Recipient');
+  });
+  it.each([new TypeError('offline'), new ApiError(408, 'timeout'), new ApiError(504, 'timeout')])(
+    'defers a later lost response and never retries the paid store',
+    async (failure) => {
+      post.mockResolvedValueOnce(session).mockRejectedValueOnce(failure);
+      const result = await prepareCheckout(cart, live, shipping);
+      expect(result.deferred).toBe(true);
+      expect(result.sessions.map((s) => s.orderId)).toEqual(['first']);
+      const attempt = post.mock.calls[1]![1].attemptId;
+      get.mockResolvedValueOnce(order('PAID'));
+      expect((await verifyPurchase(cart, 'one')).kind).toBe('paid');
+      get.mockRejectedValueOnce(new ApiError(404, 'missing'));
+      post.mockResolvedValueOnce(second);
+      await prepareCheckout(cart, cart.getState().groupedByStore(), shipping);
+      expect(post).toHaveBeenCalledTimes(3);
+      expect(post.mock.calls[2]![1].attemptId).toBe(attempt);
+      expect(post.mock.calls[2]![0]).toBe('/api/v1/stores/b/checkout');
+    }
+  );
+  it('stops at an address mismatch before placing anything else', async () => {
+    await prepareCheckout(cart, [group('a')], shipping);
+    await expect(
+      prepareCheckout(cart, [group('b'), group('a')], { ...shipping, city: 'Elsewhere' })
+    ).rejects.toThrow('Shipping differs');
+    expect(post).toHaveBeenCalledTimes(1);
   });
   it('keeps ready sessions payable if a later store is throttled', async () => {
     post.mockResolvedValueOnce(session).mockRejectedValueOnce(new ApiError(429, 'Wait'));
@@ -502,26 +550,85 @@ describe('checkout recovery', () => {
       await prepareCheckout(cart, [group('a')], shipping);
       const original = post.mock.calls[0]![1];
       post.mockClear();
-      const address = {
-        street: shipping.street,
-        city: shipping.city,
-        province: shipping.state,
-        country: shipping.country,
-        postalCode: shipping.postalCode,
-      };
-      const fulfillment = { type: 'SHIPPING', recipientName: shipping.fullName, address };
-      const normalized = { items: original.items, payment: { method: 'STRIPE' }, fulfillment };
-      const fingerprint = createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
-      const stored = {
-        ...order(),
-        fulfillment,
-        metadata: { paymentSetup: 'started', fingerprint },
-        total: { amount: '200', currency: 'CAD' },
-      };
+      const stored = pendingOrder(original.items);
       get.mockResolvedValue(stored);
       post.mockResolvedValue({ ...session, ...stored.total });
       return { stored, original };
     }
+    const revised = { ...shipping, city: 'New City' };
+    it.each([false, true])(
+      'corrects only the reviewed reservation with storage loss %s',
+      async (lost) => {
+        const { stored, original } = await linked();
+        if (lost) {
+          localStorage.removeItem('ecom.checkout.buyer.a');
+          localStorage.removeItem('ecom.pending.buyer.one');
+        }
+        const items = cart.getState().items;
+        const review = await inspectRecovery(cart, target);
+        if (review.kind !== 'resume') throw Error('missing review');
+        const fulfillment = {
+          ...stored.fulfillment,
+          address: { ...stored.fulfillment.address, city: revised.city },
+        };
+        const hash = createHash('sha256')
+          .update(JSON.stringify({ items: original.items, payment: original.payment, fulfillment }))
+          .digest('hex');
+        post.mockResolvedValueOnce({ kind: 'updated', fingerprint: hash });
+        const corrected = await correctShipping(cart, review, revised);
+        expect(corrected).toMatchObject({
+          kind: 'resume',
+          shipping: revised,
+          fingerprint: hash,
+          intent: 'one',
+        });
+        expect(post).toHaveBeenCalledExactlyOnceWith(
+          '/api/v1/stores/a/checkout/first/recover',
+          {
+            mode: 'shipping',
+            amount: '200',
+            currency: 'CAD',
+            paymentIntentId: 'one',
+            fingerprint: review.fingerprint,
+            recipientName: shipping.fullName,
+            address: fulfillment.address,
+          },
+          { signal: undefined }
+        );
+        expect(cart.getState().items).toEqual(items);
+        expect(localStorage.getItem('ecom.checkout.buyer.a') ?? '').not.toContain(revised.city);
+        get.mockResolvedValue({
+          ...stored,
+          fulfillment,
+          metadata: { ...stored.metadata, fingerprint: hash },
+        });
+        await expect(resumeCheckout(cart, review)).rejects.toThrow();
+        await expect(correctShipping(cart, review, revised)).rejects.toThrow();
+        expect(post).toHaveBeenCalledTimes(1);
+        if (corrected.kind !== 'resume') throw Error('missing correction');
+        const payment = { ...session, ...stored.total };
+        post.mockResolvedValueOnce(lost ? { kind: 'ready', session: payment } : payment);
+        expect(await resumeCheckout(cart, corrected)).toMatchObject({
+          kind: 'payment',
+          fingerprint: hash,
+          orderId: 'first',
+          paymentIntentId: 'one',
+        });
+      }
+    );
+    it('preserves the reservation after an interrupted address save and blocks an account switch', async () => {
+      await linked();
+      const review = await inspectRecovery(cart, target);
+      if (review.kind !== 'resume') throw Error('missing review');
+      const before = localStorage.getItem('ecom.checkout.buyer.a');
+      post.mockRejectedValueOnce(new TypeError('interrupted'));
+      await expect(correctShipping(cart, review, revised)).rejects.toThrow();
+      expect(localStorage.getItem('ecom.checkout.buyer.a')).toBe(before);
+      getUser.mockResolvedValue({ data: { user: { id: 'another' } } });
+      await expect(correctShipping(cart, review, revised)).rejects.toThrow();
+      expect(post).toHaveBeenCalledTimes(1);
+    });
+
     async function cancellation() {
       const { stored } = await linked();
       const snapshot = {
@@ -874,6 +981,9 @@ describe('checkout recovery', () => {
       const marker = JSON.parse(localStorage.getItem(key)!);
       localStorage.setItem(key, JSON.stringify({ ...marker, confirmingAt: Date.now() - 121000 }));
       const ready = await review();
+      post.mockResolvedValueOnce({ kind: 'busy' });
+      expect((await correctShipping(cart, ready, revised)).kind).toBe('busy');
+      expect(JSON.parse(localStorage.getItem(key)!).confirming).toBe(true);
       post.mockResolvedValueOnce({ kind: 'busy' });
       expect((await resumeCheckout(cart, ready)).kind).toBe('busy');
       expect(JSON.parse(localStorage.getItem(key)!).confirming).toBe(true);

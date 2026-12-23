@@ -497,9 +497,11 @@ already delivered work. BullMQ defers busy jobs until the lease expires without
 consuming ordinary failure attempts. Scheduler retries extend beyond the
 low-stock notification lease. External mail delivery remains at-least-once.
 
+[RecoverCheckout](../packages/application/src/use-cases/orders/RecoverCheckout.ts) checks an unpaid shipping correction against the buyer, stored purchase and attached Stripe intent. The [shipping migration](../supabase/migrations/20261225000001_checkout_shipping.sql) serializes new shipping checkouts for a buyer and store, comparing product quantities independently of the address. Corrections reuse the payment gate under the order lock. A changed fingerprint invalidates stale reviews and approvals. Existing rows need no backfill.
+
 [CancelCheckout](../packages/application/src/use-cases/orders/CancelCheckout.ts) coordinates a private buyer request with Stripe and the [service-only database operation](../supabase/migrations/20261223000001_buyer_cancellation.sql). A short order lock serializes each step. A durable cancellation claim excludes new payment approvals while Stripe is contacted. Buyer and worker finalization share one transaction that checks the order again, releases the recorded stock and saves the cancellation once. Reconciliation holds an unresolved payment for review if the provider order reference is absent or inconsistent. The [support procedure](STRIPE_SETUP.md#buyer-cancellation-and-support) covers lost responses.
 
-Apply all pending migrations through `20261224000001` before the updated backend images.
+Apply all pending migrations through `20261225000001` before the updated backend images.
 The hosted API and production workers using Supabase check the database contract at
 startup. A mismatched Stripe capture leaves the order in `REVIEW_REQUIRED` payment
 status and blocks fulfillment. Cleanup restores each product's recorded deduction
