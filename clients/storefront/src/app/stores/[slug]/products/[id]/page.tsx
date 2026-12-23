@@ -8,6 +8,7 @@ import { AVAILABILITY } from '@/lib/constants';
 import { formatPrice } from '@/lib/formatting';
 import { catalogImage } from '@/lib/catalog-image';
 import { AddToCartButton } from '@/components/add-to-cart-button';
+import { CatalogUnavailable } from '@/components/catalog-unavailable';
 
 interface PageProps {
   params: Promise<{ slug: string; id: string }>;
@@ -35,18 +36,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
   try {
     listing = await fetchListing(slug, id);
   } catch {
-    return (
-      <section className="mx-auto max-w-2xl space-y-4 px-4 py-12" role="alert">
-        <h1 className="text-2xl font-bold">We couldn’t verify this listing</h1>
-        <p>Try again to check the seller and current availability.</p>
-        <a
-          className="inline-block underline"
-          href={`/stores/${encodeURIComponent(slug)}/products/${encodeURIComponent(id)}`}
-        >
-          Try again
-        </a>
-      </section>
-    );
+    return <CatalogUnavailable slug={slug} id={id} />;
   }
   if (!listing) notFound();
   const { store, product } = listing;

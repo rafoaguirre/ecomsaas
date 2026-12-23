@@ -1,5 +1,10 @@
 export { StoreModel } from './StoreModel';
-export { ProductModel, stockLevel } from './ProductModel';
+export {
+  ProductModel,
+  stockLevel,
+  DEFAULT_LOW_STOCK_THRESHOLD,
+  MAX_INVENTORY_INPUT,
+} from './ProductModel';
 export { OrderModel, vendorTransitions } from './OrderModel';
 export { SubscriptionModel } from './SubscriptionModel';
 export { UserAccountModel } from './UserAccountModel';

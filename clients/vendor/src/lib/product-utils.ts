@@ -1,3 +1,6 @@
+import type { Inventory } from './inventory';
+import type { UpdateProductRequest } from '@ecomsaas/contracts';
+
 export const PRODUCT_AVAILABILITY = [
   { value: 'AVAILABLE', label: 'Available' },
   { value: 'OUT_OF_STOCK', label: 'Out of Stock' },
@@ -31,6 +34,7 @@ export interface ProductData {
   price_currency: string;
   availability: string;
   is_active: boolean;
+  inventory?: Inventory;
   tags: string[];
 }
 
@@ -44,6 +48,7 @@ export function productPatch(
     availability: string;
     tags: string[];
     isActive: boolean;
+    inventory?: UpdateProductRequest['inventory'];
   }
 ) {
   const expected = {
@@ -53,12 +58,14 @@ export function productPatch(
     availability: product.availability,
     tags: product.tags,
     isActive: product.is_active,
+    ...(fields.inventory && { inventory: product.inventory ?? null }),
   };
   // Match how the form renders empty descriptions and comma-separated tags.
   // Preserve the stored values in the baseline even if the controls normalize them.
   const renderedTags = parseTags(product.tags.join(', '));
   return {
     expected,
+    ...(fields.inventory && { inventory: fields.inventory }),
     ...(fields.name !== expected.name && { name: fields.name }),
     ...(fields.description !== (expected.description ?? '') && { description: fields.description }),
     ...((fields.price.amount !== expected.price.amount ||

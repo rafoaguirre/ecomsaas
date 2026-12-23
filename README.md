@@ -20,7 +20,9 @@ A shopper can discover independent stores, search their products and return to a
 
 ![Sample paid order in transit with line items, delivery fee, packing note, tracking and the next delivery action](docs/media/fulfillment.jpg)
 
-A returning vendor goes straight to the dashboard. The editor saves only the fields that changed and asks the vendor to reload if another editor changed the same field. Hiding a store removes its products from shopper results while preserving the listings in the dashboard.
+**Track stock.** In [Products](docs/PORTFOLIO_DEMO.md#manage-inventory), vendors can set the sellable quantity and low-stock threshold. Reserving the last unit switches the listing to **Out of Stock**. Cancelling an unpaid reservation restores the units. The editor asks for a reload if stock moved while a vendor was changing it.
+
+A returning vendor goes straight to the dashboard. The editor saves only the fields that changed and asks the vendor to reload if another editor changed the same field. Hiding a store removes its products from shopper results while preserving the listings in the dashboard. A saved link to a hidden listing offers a way back to the marketplace. A temporary catalog failure offers a retry.
 
 The vendor dashboard stays private. The screenshots and [walkthrough](docs/media/commerce-demo.mp4) use synthetic data and a simulated order API. In the [separate sandbox checkout](docs/M1_RELEASE_PROOF.md), the NestJS API verifies Stripe webhooks, records payment and updates inventory in PostgreSQL. The two Next.js clients read the same order as it moves through fulfillment.
 
@@ -311,8 +313,11 @@ pnpm format
 # Check formatting
 pnpm format:check
 
-# Run tests
+# Run workspace tests
 pnpm test
+
+# Run the vendor browser tests after pnpm build (requires Google Chrome)
+node --test test/browser/*.test.mjs
 ```
 
 ### Working with Workspaces

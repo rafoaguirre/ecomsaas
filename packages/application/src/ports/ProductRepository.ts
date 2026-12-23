@@ -1,11 +1,11 @@
 import type { ProductModel, Result, NotFoundError } from '@ecomsaas/domain';
 
 // The optional baseline is the original editor form. Other fields are compared
-// with the aggregate read by the use case, including the entire inventory value.
+// with the aggregate read by the use case.
 export type ProductEditBaseline = Pick<
   ProductModel,
   'name' | 'price' | 'tags' | 'availability' | 'isActive'
-> & { description: string | null };
+> & { description: string | null; inventory?: ProductModel['inventory'] | null };
 export type ProductEdits = Partial<
   Pick<
     ProductModel,

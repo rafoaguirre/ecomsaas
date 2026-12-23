@@ -14,9 +14,20 @@ Use a disposable private project for this journey, with a separate test vendor f
 2. Check slug generation, address validation and the public-address notice. Try a slug reserved by a different fixture vendor. Correct the conflict and ensure the second step retains the entered address.
 3. Open setup in two tabs. Submit the first, verify the hidden store and empty dashboard, then retry the other with a different slug. Verify a single store, including after a lost response. Sign out, sign back in and open `/onboarding` directly. Confirm it returns to the same dashboard.
 4. Create a listing and verify that a second vendor cannot edit it. Verify that shoppers only see it when both the store and product are active. In two tabs, change the name and price separately and confirm both survive. Repeat with two names and expect a reload prompt on the stale save.
-5. Reserve the last unit in a private test checkout. Refresh the listing and verify it shows **Out of Stock**. Cancel the unpaid checkout and refresh again. Verify that purchasing is available once inventory returns.
+5. Use **Track quantity** to set one unit. Keep an edit tab open. Reserve the unit in a private test checkout and refresh the shopper page. Confirm **Out of Stock** and a disabled purchase button. Try to save a different count in the stale tab. Reload when prompted and verify the count is still zero. Cancel the unpaid checkout and confirm purchasing is available again.
+6. Hide the product and then the store. Open and reload each saved private link. Check for **Page not found**, a working cart and a link back to the marketplace. In a local fixture, simulate a catalog outage and verify **Try again**. Only a successful empty response should show an empty shop.
 
-A local browser check with simulated Auth and API responses covered registration, confirmation, the duplicate slug correction, dashboard arrival and sign-out. The setup page now has a [separate sign-out form](../clients/vendor/src/app/onboarding/page.test.ts). The [routing tests](../clients/vendor/src/lib/auth.test.ts) cover returning vendors. Live verification through the first listing remains on the [delivery plan](IMPLEMENTATION_PLAN.md#active-delivery-milestones).
+The private onboarding check covered email confirmation, sign-out, a duplicate slug, a second setup tab, the first product and a cancellation. It used the API to set stock and place and cancel the unpaid order. Local production builds with synthetic services subsequently covered the dashboard controls and direct links. Repeat those browser checks on the next test release. See the [delivery plan](IMPLEMENTATION_PLAN.md#active-delivery-milestones).
+
+## Manage inventory
+
+In **Products**, choose **Add product** or **Edit**. Select **Track quantity** under **Inventory** and enter the units available to sell after current reservations. New products start with tracking off. Enter whole numbers from 0 to 999,999,999 for new counts and thresholds.
+
+- An available listing with zero tracked units is sold out. Restocking preserves manual availability settings such as **Coming Soon**. Hiding a product or shop still removes it from shopper results.
+- A custom low-stock threshold applies to both the dashboard and scheduled alerts. The threshold includes the number you enter. Zero limits alerts to depleted stock. Clear the field to restore the existing defaults of five for the dashboard and ten for the scheduled check. Alert delivery depends on notification settings.
+- Disabling tracking removes the stock limit. The saved count and threshold are retained. Cancellations return only the units actually reserved. Review the count before enabling tracking again.
+- If a save fails, the editor keeps the draft, including visibility and stock tracking. Correct the rejected value and retry. If the editor reports a conflict, reload the saved product and review the latest count before reapplying your changes.
+- A change to stock, tracking or the threshold checks the full inventory that was loaded in the editor. If checkout or another editor has changed it, reload and review the current values. A price or description edit alone leaves concurrent stock changes intact.
 
 ## Import three shops and 18 products
 

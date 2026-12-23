@@ -16,11 +16,22 @@ import {
   ShadcnTagInput,
   ShadcnTextarea,
 } from '@ecomsaas/ui/shadcn';
+import { InventoryFields } from './inventory-fields';
 import { createProduct, updateProduct, type ProductState } from './actions';
 import { PRODUCT_AVAILABILITY, CURRENCIES, type ProductData } from '@/lib/product-utils';
 
 interface ProductFormProps {
   product?: ProductData;
+}
+
+// React resets the native form even when a server action returns a validation
+// error. Listen directly during commit so the select and its stock inputs stay
+// in sync. Successful saves already navigate away or remount the saved product.
+function preserveDraft(form: HTMLFormElement | null) {
+  if (!form) return;
+  const preventReset = (event: Event) => event.preventDefault();
+  form.addEventListener('reset', preventReset);
+  return () => form.removeEventListener('reset', preventReset);
 }
 
 export function ProductForm({ product }: ProductFormProps) {
@@ -40,7 +51,7 @@ export function ProductForm({ product }: ProductFormProps) {
   }, [state, isEdit, router]);
 
   return (
-    <form action={action} className="space-y-6">
+    <form ref={preserveDraft} action={action} className="space-y-6">
       {state?.conflict && (
         <p role="alert" className="rounded-md border p-3">
           This product changed during editing.{' '}
@@ -175,6 +186,13 @@ export function ProductForm({ product }: ProductFormProps) {
           </div>
         </ShadcnCardContent>
       </ShadcnCard>
+
+      <InventoryFields inventory={product?.inventory} />
+      {state?.error && !state.conflict && (
+        <p role="alert" className="text-red-700">
+          {state.error}
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center justify-end gap-3">
         <ShadcnButton

@@ -17,6 +17,7 @@ Use `docs/AGENT_GUIDE.md` as the primary instruction source for this repository.
 
 - Use the [existing storefront](../docs/PUBLIC_PORTFOLIO.md) for the opt-in guest demo. Keep both original hosts behind Access and [alternate origins](../docs/PORTAINER_DEPLOYMENT.md#alternate-private-origins) confined to the private profile. Preserve the restricted service query, guest-only cart and simulated completion. Run the portfolio router tests after building both clients. They check the rendered catalog against the release verifier. Publication requires separate staging and approval.
 - Keep shopper reads on [the filtered catalog](../supabase/migrations/20261224000001_catalog_integrity.sql). Check the store and product before pagination or rendering. Preserve owner access to hidden records, compare only the edited fields under lock and keep first-store setup separate from deliberate store creation.
+- For [inventory changes](../docs/PORTFOLIO_DEMO.md#manage-inventory), compare the entire original count, tracking flag and threshold under lock. Omit unchanged inventory from catalog edits. Keep missing-page navigation usable before the browser settings script mounts.
 - Keep the [portfolio demo](../docs/PORTFOLIO_DEMO.md) opt-in. The catalog is operator-run and insert-only. The test listener provisions signing automatically. Keep the tunnel optional and runtime credentials out of builds.
 - Keep the API and worker aligned on BullMQ 6 with the compatible Bull Board adapter. Review [queue migration and rollback](../docs/PORTAINER_DEPLOYMENT.md#queue-upgrade-and-rollback) and run the API and worker image tests on isolated networks for queue changes.
 - Keep [storefront image origins](../docs/PORTAINER_DEPLOYMENT.md#storefront-image-origins) runtime-configurable. Only bundled catalog artwork goes through the server optimizer. Keep development Redis authenticated and published Compose ports on loopback.
@@ -39,6 +40,7 @@ Use `docs/AGENT_GUIDE.md` as the primary instruction source for this repository.
   - `pnpm test`
   - `pnpm lint`
 - Run `node --test scripts/ops/tests/architecture.test.mjs` to check workspace direction, public exports and cycles.
+- After `pnpm build`, run `node --test test/browser/*.test.mjs` for vendor form changes. The tests use Chrome with a temporary profile and simulated local services.
 - Keep docs in sync when implementation status changes.
 - Deployment changes also require the offline Terraform/delivery regression checks and PostgreSQL recovery tests under `infra/tests`, `scripts/ops/tests`, and `test/db`. Apply migrations through `20261224000001` before the matching backend images. Preserve the schema startup check and opt-in demo deployment. Keep production credential files excluded from Git and Docker contexts.
 - Container regression checks start the default image command. Preserve both notification RPC contracts across upgrades. Follow the documented consumer-drain and rollback procedure when changing schema or queue ownership.

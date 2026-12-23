@@ -270,6 +270,7 @@ export class SupabaseProductRepository implements ProductRepository {
         tags: baseline.tags,
         availability: baseline.availability,
         is_active: baseline.isActive,
+        ...(baseline.inventory !== undefined && { inventory: baseline.inventory }),
       }),
     };
     const keys = (Object.keys(patch) as (keyof typeof patch)[]).filter(

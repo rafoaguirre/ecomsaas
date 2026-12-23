@@ -11,7 +11,7 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
   const { data: product, error } = await supabase
     .from('products')
     .select(
-      'id,name,slug,description,price_amount,price_currency,availability,is_active,tags,updated_at'
+      'id,name,slug,description,price_amount,price_currency,availability,is_active,tags,inventory,updated_at'
     )
     .eq('id', id)
     .eq('store_id', storeId)

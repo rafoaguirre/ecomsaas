@@ -24,6 +24,8 @@ Set `STOREFRONT_URL` and `VENDOR_URL` in the stack to distinct, lowercase HTTPS 
 
 Prepare a separate Supabase test project. Apply migrations through at least `20261224000001` and confirm `select public.backend_ready_20261224();` returns true as the service role. Follow the [upgrade and rollback procedure](../infra/terraform/README.md#backend-upgrade-and-rollback) for existing data. Follow the [Supabase Auth runbook](SUPABASE_AUTH.md) to select a signing mode, allow both clients' email return URLs and update the installed Compose template before digest-only releases. The worker runs both queues and cron. Disable competing schedulers for the same database.
 
+The [vendor inventory editor](PORTFOLIO_DEMO.md#manage-inventory) uses the existing catalog migration. Upgrade the API and vendor dashboard together. An older API rejects the new inventory comparison fields. Reload open editors and verify a stale save, a last-unit reservation and a hidden storefront link after the upgrade.
+
 For upgrades, pause checkout and schedulers, drain the API and worker and back up the database before migrating. Check readiness, then roll out all four images from the same commit together. Checkout requires an `attemptId` and old clients must reload. Keep the schema on rollback and use a tested compatible release. Earlier reconciliation workers do not check the provider order reference. Keep automated reconciliation paused on those versions until an identity-aware worker is restored, and preserve any payment review holds. Exercise the new order email outbox only with test accounts and a test sender during rehearsal.
 
 ## Alternate private origins

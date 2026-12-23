@@ -1088,6 +1088,40 @@ describe('commerce and checkout recovery', () => {
     assert.equal((await db.query('select name from public.products')).rows[0].name, 'Renamed');
   });
 
+  test('editing tracking after a reservation keeps the count for cancellation and rejects stale saves', async () => {
+    const before = { trackQuantity: true, quantity: 2, lowStockThreshold: 0 };
+    await db.query('update public.products set inventory=$1 where id=$2', [
+      JSON.stringify(before),
+      ids.product,
+    ]);
+    const { id } = await pendingCheckout();
+    const stock = async () =>
+      (await db.query('select inventory from public.products where id=$1', [ids.product])).rows[0]
+        .inventory;
+    const change = (expected, inventory) =>
+      asRole('service_role', () =>
+        db.query('select id from public.edit_catalog_product($1,$2,$3,$4)', [
+          ids.product,
+          ids.store,
+          JSON.stringify({ inventory: expected }),
+          JSON.stringify({ inventory }),
+        ])
+      );
+    const reserved = { ...before, quantity: 0 };
+    const disabled = { ...reserved, trackQuantity: false };
+    assert.deepEqual(await stock(), reserved);
+    await assert.rejects(change(before, { ...before, quantity: 6 }), { code: '40001' });
+    await change(reserved, disabled);
+    assert.equal(await cancelBuyer(id, 'claim'), 'ready');
+    assert.equal(await cancelBuyer(id, 'finish'), 'cancelled');
+    assert.equal(await cancelBuyer(id, 'finish'), 'cancelled');
+    await assert.rejects(change(disabled, reserved), { code: '40001' });
+    const returned = { ...disabled, quantity: 2 };
+    assert.deepEqual(await stock(), returned);
+    await change(returned, before);
+    assert.deepEqual(await stock(), before);
+  });
+
   test('only a trusted caller with the exact buyer, store and purchase can request cancellation', async () => {
     const { id, check } = await pendingCheckout();
     for (const role of ['anon', 'authenticated']) {

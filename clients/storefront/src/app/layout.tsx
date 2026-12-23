@@ -1,6 +1,6 @@
 import { publicVisitor } from '@/lib/portfolio/audience';
 import { portfolioSettings } from '@/lib/portfolio/gateway';
-import { publicSettings } from '@ecomsaas/api-client';
+import { publicSettings, runtimeValue } from '@ecomsaas/api-client';
 import type { Metadata } from 'next';
 import { Toaster } from 'sonner';
 import { QueryProvider } from '@/lib/providers';
@@ -26,6 +26,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     error,
   } = demo ? { data: { user: null }, error: null } : await (await createClient()).auth.getUser();
   const siteKey = demo ? portfolioSettings().siteKey : undefined;
+  // A 404 can remount the header before the browser settings script exists.
+  const vendorUrl = demo
+    ? undefined
+    : (runtimeValue('VENDOR_URL') ??
+      (runtimeValue('SITE_URL')?.startsWith('http://localhost:')
+        ? 'http://localhost:3002'
+        : undefined));
   const scope = shopper(user, error);
   return (
     <html lang="en">
@@ -49,10 +56,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 Portfolio demo · Explore the shops and try checkout. No orders or payments are made.
               </div>
             )}
-            <Header user={user ? { email: user.email } : null} />
+            <Header user={user ? { email: user.email } : null} vendorUrl={vendorUrl} />
             <main className="min-w-0 flex-1 [overflow-wrap:anywhere]">{children}</main>
           </CartProvider>
-          <Footer demo={demo} />
+          <Footer vendorUrl={vendorUrl} />
         </QueryProvider>
         <Toaster position="top-right" richColors closeButton />
       </body>

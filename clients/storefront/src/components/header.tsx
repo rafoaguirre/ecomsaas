@@ -1,6 +1,5 @@
 'use client';
 
-import { runtimeValue } from '@ecomsaas/api-client';
 import { ShadcnButton, buttonVariants } from '@ecomsaas/ui/shadcn';
 import { MobileMenu } from '@ecomsaas/ui/mobile-menu';
 import Link from 'next/link';
@@ -33,15 +32,15 @@ function StoreLinks({ signedIn }: { signedIn: boolean }) {
   );
 }
 
-export function Header({ user }: { user: { email?: string } | null }) {
+export function Header({
+  user,
+  vendorUrl,
+}: {
+  user: { email?: string } | null;
+  vendorUrl?: string;
+}) {
   const { scope } = useCartApi();
   const demo = useDemoSiteKey();
-  const vendor = demo
-    ? undefined
-    : (runtimeValue('VENDOR_URL') ??
-      (runtimeValue('SITE_URL')?.startsWith('http://localhost:')
-        ? 'http://localhost:3002'
-        : undefined));
   return (
     <>
       <header className="sticky top-0 z-40 border-b border-border bg-white/95 backdrop-blur print:hidden">
@@ -93,8 +92,8 @@ export function Header({ user }: { user: { email?: string } | null }) {
           <Link href="/login?next=/checkout" className="font-medium underline">
             Switch account
           </Link>
-          {vendor && (
-            <a href={vendor} className="underline">
+          {vendorUrl && (
+            <a href={vendorUrl} className="underline">
               Go to the vendor dashboard
             </a>
           )}

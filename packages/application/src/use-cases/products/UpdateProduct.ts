@@ -19,7 +19,7 @@ export interface UpdateProductInput {
   inventory?: {
     trackQuantity?: boolean;
     quantity?: number;
-    lowStockThreshold?: number;
+    lowStockThreshold?: number | null;
   };
   tags?: string[];
   metadata?: Record<string, unknown>;
@@ -37,18 +37,18 @@ export class UpdateProduct {
   async execute(input: UpdateProductInput): Promise<Result<ProductModel, Error>> {
     const { product: current, expected, inventory, metadata, ...fields } = input;
 
-    const updatedInventory =
-      inventory !== undefined
-        ? {
-            trackQuantity: inventory.trackQuantity ?? current.inventory?.trackQuantity ?? false,
-            quantity: inventory.quantity ?? current.inventory?.quantity ?? 0,
-            ...(inventory.lowStockThreshold !== undefined
-              ? { lowStockThreshold: inventory.lowStockThreshold }
-              : current.inventory?.lowStockThreshold !== undefined
-                ? { lowStockThreshold: current.inventory.lowStockThreshold }
-                : {}),
-          }
-        : current.inventory;
+    // Merge from exactly the snapshot that persistence will compare under lock.
+    // A null baseline represents the first time tracking is enabled.
+    const original = expected?.inventory === undefined ? current.inventory : expected.inventory;
+    const threshold =
+      inventory?.lowStockThreshold === undefined
+        ? original?.lowStockThreshold
+        : inventory.lowStockThreshold;
+    const updatedInventory = inventory && {
+      trackQuantity: inventory.trackQuantity ?? original?.trackQuantity ?? false,
+      quantity: inventory.quantity ?? original?.quantity ?? 0,
+      ...(threshold != null && { lowStockThreshold: threshold }),
+    };
 
     try {
       const updated = current.editCatalog({ ...fields, inventory: updatedInventory, metadata });
