@@ -3,7 +3,8 @@ import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ShadcnBadge } from '@ecomsaas/ui/shadcn';
-import { fetchStoreBySlug, fetchStoreProducts } from '@/lib/api';
+import { fetchStoreBySlug, fetchStoreProducts, ListingNotFound } from '@/lib/api';
+import { CatalogUnavailable } from '@/components/catalog-unavailable';
 import { STORE_TYPE_LABELS } from '@/lib/constants';
 import { ProductCard } from '@/components/product-card';
 import { catalogImage } from '@/lib/catalog-image';
@@ -20,8 +21,13 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       title: `${store.name} — EcomSaaS Marketplace`,
       description: store.description ?? `Shop ${store.name} on EcomSaaS.`,
     };
-  } catch {
-    return { title: 'Store Not Found — EcomSaaS' };
+  } catch (error) {
+    return {
+      title:
+        error instanceof ListingNotFound
+          ? 'Store Not Found — EcomSaaS'
+          : 'Store Unavailable — EcomSaaS',
+    };
   }
 }
 
@@ -29,17 +35,13 @@ export default async function StorePage({ params }: PageProps) {
   const { slug } = await params;
 
   let store;
-  try {
-    store = await fetchStoreBySlug(slug);
-  } catch {
-    notFound();
-  }
-
   let products;
   try {
+    store = await fetchStoreBySlug(slug);
     products = await fetchStoreProducts(store.id);
-  } catch {
-    products = { products: [], totalCount: 0 };
+  } catch (error) {
+    if (error instanceof ListingNotFound) notFound();
+    return <CatalogUnavailable slug={slug} />;
   }
 
   const address = store.address;

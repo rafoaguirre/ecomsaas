@@ -1,8 +1,7 @@
-import { runtimeValue } from '@ecomsaas/api-client';
 import Link from 'next/link';
 import { Logo } from '@/components/logo';
 
-export function Footer({ demo = false }: { demo?: boolean }) {
+export function Footer({ vendorUrl }: { vendorUrl?: string }) {
   return (
     <footer className="print:hidden border-t border-border bg-neutral-50">
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
@@ -32,21 +31,18 @@ export function Footer({ demo = false }: { demo?: boolean }) {
             </ul>
           </div>
 
-          {!demo && (
+          {vendorUrl && (
             <div>
               <h3 className="text-sm font-semibold text-foreground">For Vendors</h3>
               <ul className="mt-3 space-y-2">
                 <li>
-                  <a
-                    href={runtimeValue('VENDOR_URL') ?? 'http://localhost:3002'}
-                    className="text-sm text-muted hover:text-foreground"
-                  >
+                  <a href={vendorUrl} className="text-sm text-muted hover:text-foreground">
                     Vendor Dashboard
                   </a>
                 </li>
                 <li>
                   <a
-                    href={`${runtimeValue('VENDOR_URL') ?? 'http://localhost:3002'}/register`}
+                    href={`${vendorUrl}/register`}
                     className="text-sm text-muted hover:text-foreground"
                   >
                     Become a Vendor

@@ -2,6 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductDetailPage, { generateMetadata } from '@/app/stores/[slug]/products/[id]/page';
+import StorePage, { generateMetadata as storeMetadata } from '@/app/stores/[slug]/page';
 import { publicVisitor } from './portfolio/audience';
 import { internal } from './portfolio/gateway';
 import { fetchListing } from './api';
@@ -32,6 +33,7 @@ const product = {
 };
 const props = { params: Promise.resolve({ slug: store.slug, id: product.id }) };
 const render = async () => renderToStaticMarkup(await ProductDetailPage(props));
+const renderStore = async () => renderToStaticMarkup(await StorePage(props));
 const get = vi.fn();
 function backend(shop: unknown, item = product, status = 200) {
   get.mockImplementation(async (url: string) =>
@@ -106,5 +108,47 @@ it('validates guest pairs against the restricted projection without falling back
 });
 it('does not fetch path-like identifiers', async () => {
   expect(await fetchListing('..', 'item')).toBeNull();
+  await expect(StorePage({ params: Promise.resolve({ slug: '..' }) })).rejects.toThrow('not found');
   expect(get).not.toHaveBeenCalled();
+});
+
+it.each([400, 404])('renders a missing page for absent stores or products (%i)', async (status) => {
+  backend({}, product, status);
+  await expect(renderStore()).rejects.toThrow('not found');
+  expect(await storeMetadata(props)).toHaveProperty('title', 'Store Not Found — EcomSaaS');
+  get.mockImplementation(async (url: string) =>
+    url.includes('/stores/slug/') ? Response.json(store) : Response.json({}, { status })
+  );
+  await expect(render()).rejects.toThrow('not found');
+  expect(JSON.stringify(await generateMetadata(props))).not.toContain(product.name);
+});
+
+it('hides inactive stores in the store page and metadata', async () => {
+  backend({ ...store, isActive: false });
+  await expect(renderStore()).rejects.toThrow('not found');
+  expect(JSON.stringify(await storeMetadata(props))).not.toContain(store.name);
+});
+
+it('offers a retry instead of claiming an unavailable store is missing or empty', async () => {
+  backend({}, product, 503);
+  expect(await storeMetadata(props)).toHaveProperty('title', 'Store Unavailable — EcomSaaS');
+  const html = await renderStore();
+  expect(html).toContain('href="/stores/coffee"');
+  expect(html).toContain('Try again');
+  expect(html).not.toMatch(/No products yet|Verified Shop|503/);
+  get.mockImplementation(async (url: string) => {
+    if (url.includes('/stores/slug/')) return Response.json(store);
+    throw new Error('internal details');
+  });
+  expect(await renderStore()).toContain('Try again');
+  expect(await renderStore()).not.toMatch(/No products yet|internal details/);
+  expect(await render()).toContain('href="/stores/coffee/products/item"');
+  expect(await render()).not.toMatch(/<button|internal details/);
+});
+
+it('shows the empty state only after a successful empty product lookup', async () => {
+  get.mockImplementation(async (url: string) =>
+    Response.json(url.includes('/stores/slug/') ? store : { products: [], totalCount: 0 })
+  );
+  expect(await renderStore()).toContain('No products yet');
 });

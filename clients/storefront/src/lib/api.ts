@@ -9,7 +9,8 @@ import { internal } from './portfolio/gateway';
 import { serverApiOrigin } from '@ecomsaas/api-client';
 
 const API_URL = serverApiOrigin();
-class ListingNotFound extends Error {}
+const catalogSegment = /^[a-z0-9]+(?:-[a-z0-9]+)*$/i;
+export class ListingNotFound extends Error {}
 
 // ── Response types ──────────────────────────────────────────────
 
@@ -101,7 +102,8 @@ export async function fetchStores(params: StoreQueryParams = {}): Promise<Listin
   return fetchApi<StoreListResponse>(`/api/v1/stores${query ? `?${query}` : ''}`);
 }
 
-export async function fetchStoreBySlug(slug: string): Promise<CatalogStore> {
+export const fetchStoreBySlug = cache(async (slug: string): Promise<CatalogStore> => {
+  if (!catalogSegment.test(slug)) throw new ListingNotFound();
   if (await publicVisitor()) {
     const store = (await catalog()).stores.find((item) => item.slug === slug);
     if (!store) throw new ListingNotFound();
@@ -110,9 +112,9 @@ export async function fetchStoreBySlug(slug: string): Promise<CatalogStore> {
   const store = await fetchApi<PublicStoreResponse>(
     `/api/v1/stores/slug/${encodeURIComponent(slug)}`
   );
-  if (!store.isActive || store.slug !== slug) throw new ListingNotFound();
+  if (!store.id || !store.isActive || store.slug !== slug) throw new ListingNotFound();
   return store;
-}
+});
 
 // ── Product queries ─────────────────────────────────────────────
 
@@ -151,7 +153,7 @@ async function fetchProduct(id: string, slug: string): Promise<CatalogProduct> {
 
 // Metadata and page content must use the same verified pair within a request.
 export const fetchListing = cache(async (slug: string, id: string) => {
-  if (![slug, id].every((value) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(value))) return null;
+  if (!catalogSegment.test(slug) || !catalogSegment.test(id)) return null;
   try {
     const [store, product] = await Promise.all([fetchStoreBySlug(slug), fetchProduct(id, slug)]);
     if (store.slug !== slug || !store.id || product.id !== id || store.id !== product.storeId)
