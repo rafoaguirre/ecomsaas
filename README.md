@@ -313,8 +313,11 @@ pnpm format
 # Check formatting
 pnpm format:check
 
-# Run tests
+# Run workspace tests
 pnpm test
+
+# Run the vendor browser tests after pnpm build (requires Google Chrome)
+node --test test/browser/*.test.mjs
 ```
 
 ### Working with Workspaces

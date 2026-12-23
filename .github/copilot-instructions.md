@@ -40,6 +40,7 @@ Use `docs/AGENT_GUIDE.md` as the primary instruction source for this repository.
   - `pnpm test`
   - `pnpm lint`
 - Run `node --test scripts/ops/tests/architecture.test.mjs` to check workspace direction, public exports and cycles.
+- After `pnpm build`, run `node --test test/browser/*.test.mjs` for vendor form changes. The tests use Chrome with a temporary profile and simulated local services.
 - Keep docs in sync when implementation status changes.
 - Deployment changes also require the offline Terraform/delivery regression checks and PostgreSQL recovery tests under `infra/tests`, `scripts/ops/tests`, and `test/db`. Apply migrations through `20261224000001` before the matching backend images. Preserve the schema startup check and opt-in demo deployment. Keep production credential files excluded from Git and Docker contexts.
 - Container regression checks start the default image command. Preserve both notification RPC contracts across upgrades. Follow the documented consumer-drain and rollback procedure when changing schema or queue ownership.

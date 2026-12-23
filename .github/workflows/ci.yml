@@ -205,6 +205,10 @@ jobs:
         if: steps.changed-files.outputs.code == 'true'
         run: pnpm test
 
+      - name: Vendor browser regression tests
+        if: steps.changed-files.outputs.code == 'true'
+        run: node --test test/browser/*.test.mjs
+
       - name: Deployment regression checks
         if: steps.changed-files.outputs.code == 'true'
         run: node --test scripts/ops/tests/*.test.mjs infra/tests/*.test.mjs

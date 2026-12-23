@@ -86,10 +86,41 @@ it('creates tracked products with zero stock and threshold, leaving untracked pr
     storeId: 'shop',
     inventory: { trackQuantity: true, quantity: 0, lowStockThreshold: 0 },
   });
-  const untracked = stockForm();
+  const untracked = form('Tea', '3.50');
   untracked.set('tracking', 'off');
   await createProduct(null, untracked);
   expect(vi.mocked(serverApi.post).mock.calls[1]?.[1]).not.toHaveProperty('inventory');
+  await createProduct(null, form('Tea', '3.50'));
+  expect(vi.mocked(serverApi.post).mock.calls[2]?.[1]).not.toHaveProperty('inventory');
+});
+
+async function expectRejectedStock(data: FormData) {
+  expect((await createProduct(null, data))?.error).toMatch(/stock tracking/i);
+  expect((await updateProduct(stocked, null, data))?.error).toMatch(/stock tracking/i);
+  expect(serverApi.post).not.toHaveBeenCalled();
+  expect(serverApi.put).not.toHaveBeenCalled();
+}
+
+it.each(['off', null])('rejects stock fields with tracking set to %j', async (mode) => {
+  const data = stockForm('0', '');
+  if (mode === null) data.delete('tracking');
+  else data.set('tracking', mode);
+  await expectRejectedStock(data);
+  data.delete('lowStockThreshold');
+  await expectRejectedStock(data);
+  data.delete('quantity');
+  data.set('lowStockThreshold', '');
+  await expectRejectedStock(data);
+});
+
+it.each([
+  ['tracking', 'off'],
+  ['quantity', '0'],
+  ['lowStockThreshold', ''],
+])('rejects duplicate %s controls', async (field, value) => {
+  const data = stockForm();
+  data.append(field, value);
+  await expectRejectedStock(data);
 });
 
 it.each(['', '-1', '1.5', '1e2', ' 3', '+2', 'Infinity', '1000000000'])(
@@ -123,10 +154,13 @@ it('sends the original stock or null only on an intentional inventory change', a
 });
 
 it('distinguishes changing the count, resetting the threshold, and stopping tracking', async () => {
-  const off = stockForm('0', '0');
+  const off = form('Tea', '3.50');
   off.set('tracking', 'off');
+  const quantityOnly = stockForm('8');
+  quantityOnly.delete('lowStockThreshold');
   for (const [data, inventory] of [
     [stockForm('0'), { quantity: 0 }],
+    [quantityOnly, { quantity: 8 }],
     [stockForm('4', '0'), { lowStockThreshold: 0 }],
     [stockForm('4', ''), { lowStockThreshold: null }],
     [off, { trackQuantity: false }],

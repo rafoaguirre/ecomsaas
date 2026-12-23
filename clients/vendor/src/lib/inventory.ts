@@ -18,9 +18,16 @@ function count(value: FormDataEntryValue | null, original?: number) {
   return number <= MAX_INVENTORY_INPUT || number === original ? number : null;
 }
 
-// Tracking is explicit. An absent control must never disable an existing count.
 export function readInventory(form: FormData, original?: Inventory): StockChange {
   const mode = form.get('tracking');
+  // A form reset can leave stock inputs visible while the selector says "off".
+  const hasCounts = form.has('quantity') || form.has('lowStockThreshold');
+  const hasDuplicates = ['tracking', 'quantity', 'lowStockThreshold'].some(
+    (key) => form.getAll(key).length > 1
+  );
+  if (hasDuplicates || (mode !== 'on' && hasCounts))
+    return { error: 'Check stock tracking, quantity, and low stock threshold, then try again.' };
+
   if (mode === null) return {};
   if (mode === 'off') return original?.trackQuantity ? { inventory: { trackQuantity: false } } : {};
   if (mode !== 'on') return { error: 'Choose a stock tracking option.' };

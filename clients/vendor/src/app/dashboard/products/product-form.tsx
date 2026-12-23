@@ -24,6 +24,16 @@ interface ProductFormProps {
   product?: ProductData;
 }
 
+// React resets the native form even when a server action returns a validation
+// error. Listen directly during commit so the select and its stock inputs stay
+// in sync. Successful saves already navigate away or remount the saved product.
+function preserveDraft(form: HTMLFormElement | null) {
+  if (!form) return;
+  const preventReset = (event: Event) => event.preventDefault();
+  form.addEventListener('reset', preventReset);
+  return () => form.removeEventListener('reset', preventReset);
+}
+
 export function ProductForm({ product }: ProductFormProps) {
   const isEdit = !!product;
   const router = useRouter();
@@ -41,7 +51,7 @@ export function ProductForm({ product }: ProductFormProps) {
   }, [state, isEdit, router]);
 
   return (
-    <form action={action} className="space-y-6">
+    <form ref={preserveDraft} action={action} className="space-y-6">
       {state?.conflict && (
         <p role="alert" className="rounded-md border p-3">
           This product changed during editing.{' '}

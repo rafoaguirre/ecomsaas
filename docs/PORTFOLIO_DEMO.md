@@ -26,6 +26,7 @@ In **Products**, choose **Add product** or **Edit**. Select **Track quantity** u
 - An available listing with zero tracked units is sold out. Restocking preserves manual availability settings such as **Coming Soon**. Hiding a product or shop still removes it from shopper results.
 - A custom low-stock threshold applies to both the dashboard and scheduled alerts. The threshold includes the number you enter. Zero limits alerts to depleted stock. Clear the field to restore the existing defaults of five for the dashboard and ten for the scheduled check. Alert delivery depends on notification settings.
 - Disabling tracking removes the stock limit. The saved count and threshold are retained. Cancellations return only the units actually reserved. Review the count before enabling tracking again.
+- If a save fails, the editor keeps the draft, including visibility and stock tracking. Correct the rejected value and retry. If the editor reports a conflict, reload the saved product and review the latest count before reapplying your changes.
 - A change to stock, tracking or the threshold checks the full inventory that was loaded in the editor. If checkout or another editor has changed it, reload and review the current values. A price or description edit alone leaves concurrent stock changes intact.
 
 ## Import three shops and 18 products

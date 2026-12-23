@@ -136,6 +136,7 @@ instrumentation only when it answers an operational question.
 - [x] Preserve independent product edits, report stale fields and reuse the original store when setup is retried. [Database regressions](../test/db/catalog-integrity.test.mjs) cover owner access and setup recovery.
 - [x] Verify test vendor signup through the first listing, including a fresh confirmation email, sign-out, duplicate slug correction, a second setup tab and returning-vendor routing. Replay checks covered lost responses.
 - [x] Add [inventory controls](PORTFOLIO_DEMO.md#manage-inventory) and protect stock edits against reservations and releases. Cover direct links to hidden catalog entries and retryable failures with local browser checks.
+- [x] Preserve vendor drafts on failed saves. [Browser tests](../test/browser/inventory-retry.test.mjs) cover rejected creates and edits, zero stock on retry and the reload requirement after a conflict.
 - [ ] Repeat the [inventory and hidden-link checks](PORTFOLIO_DEMO.md#check-vendor-onboarding) in the next private test release.
 - [ ] Before onboarding real sellers, approve the public business address policy. The public store API and invoice include the full address. If only locality should be public, revise the public contract, mapper and database read policies, then verify invoices separately.
 - [ ] Obtain approved Privacy Policy and Terms of Service content or destinations. Restore the footer links and verify both while signed out.
