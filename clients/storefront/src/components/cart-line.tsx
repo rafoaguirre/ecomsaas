@@ -1,10 +1,10 @@
 'use client';
-import Image from 'next/image';
+import { ProductImage } from '@/components/product-image';
 import Link from 'next/link';
 import { useCartStore } from '@/lib/cart-provider';
 import type { CartItem } from '@/lib/cart-store';
 import { formatPrice } from '@/lib/formatting';
-import { catalogImage } from '@/lib/catalog-image';
+import { catalogImage } from '@ecomsaas/api-client';
 
 export function CartLine({ item, onClose }: { item: CartItem; onClose?: () => void }) {
   const updateQuantity = useCartStore((s) => s.updateQuantity);
@@ -14,29 +14,12 @@ export function CartLine({ item, onClose }: { item: CartItem; onClose?: () => vo
     <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-3 [overflow-wrap:anywhere] sm:grid-cols-[auto_minmax(0,1fr)_auto]">
       {/* Thumbnail */}
       <div className="relative flex h-14 w-14 sm:h-20 sm:w-20 shrink-0 items-center justify-center rounded-md border border-border bg-white">
-        {image ? (
-          <Image
-            {...image}
-            alt={item.productName}
-            fill
-            sizes="80px"
-            className="rounded-md object-cover"
-          />
-        ) : (
-          <svg
-            className="h-8 w-8 text-neutral-300"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={1}
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.41a2.25 2.25 0 013.182 0l2.909 2.91m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5z"
-            />
-          </svg>
-        )}
+        <ProductImage
+          image={image}
+          alt={item.productName}
+          sizes="80px"
+          className="rounded-md object-cover"
+        />
       </div>
 
       {/* Details */}

@@ -1,42 +1,12 @@
-import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { createInterface } from 'node:readline';
-import { json } from 'node:stream/consumers';
-import { chromium } from 'playwright-core';
+import { buffer, json } from 'node:stream/consumers';
+import { openWeb } from './web-fixture.mjs';
 
-// Run the built dashboard and real server actions. Only Auth, catalog reads and
-// API responses are simulated. Both listeners get fresh loopback ports per test.
-function startVendor(api) {
-  return spawn(
-    process.execPath,
-    ['node_modules/next/dist/bin/next', 'start', '-H', '127.0.0.1', '-p', '0'],
-    {
-      cwd: new URL('../../clients/vendor/', import.meta.url),
-      stdio: ['ignore', 'pipe', 'inherit'],
-      env: {
-        PATH: process.env.PATH,
-        NODE_ENV: 'production',
-        NEXT_TELEMETRY_DISABLED: '1',
-        WEB_SUPABASE_URL: api,
-        WEB_SUPABASE_ANON_KEY: 'sb_publishable_fixture',
-        INTERNAL_API_URL: api,
-        STOREFRONT_MODE: 'private',
-      },
-    }
-  );
-}
-
-async function vendorOrigin(child) {
-  for await (const line of createInterface({ input: child.stdout })) {
-    const address = line.match(/http:\/\/127\.0\.0\.1:\d+/);
-    if (address) return address[0];
-  }
-  throw new Error('Vendor server did not start. Run pnpm build first.');
-}
-
-export async function openEditor(t, { inventory, create = false, conflict = false } = {}) {
+export async function openEditor(
+  t,
+  { inventory, create = false, conflict = false, uploads = false, photo } = {}
+) {
   const user = { id: randomUUID(), email: 'vendor@example.test', app_metadata: { role: 'Vendor' } };
   const store = { id: randomUUID(), name: 'Sample shop', slug: 'sample-shop' };
   const product = {
@@ -51,15 +21,20 @@ export async function openEditor(t, { inventory, create = false, conflict = fals
     price_amount: 250,
     price_currency: 'CAD',
     inventory: inventory ?? null,
+    images: [],
     updated_at: 'initial',
   };
   const attempts = [];
+  const files = [];
+  const cdn = 'https://images.example.test';
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://127.0.0.1').pathname;
     function reply(status, body) {
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(body));
     }
+    if (path === '/api/v1/products/images/config')
+      return reply(200, { origin: uploads ? cdn : null });
     if (path === '/auth/v1/user') return reply(200, user);
     if (path === '/rest/v1/vendor_profiles') return reply(200, [{ id: user.id }]);
     if (path === '/rest/v1/stores') return reply(200, [store]);
@@ -68,7 +43,14 @@ export async function openEditor(t, { inventory, create = false, conflict = fals
       (create && req.method === 'POST' && path === '/api/v1/products') ||
       (!create && req.method === 'PUT' && path === '/api/v1/products/' + product.id)
     ) {
-      const body = await json(req);
+      let body;
+      if (req.headers['content-type']?.startsWith('multipart/form-data')) {
+        const form = await new Response(await buffer(req), { headers: req.headers }).formData();
+        body = JSON.parse(form.get('product'));
+        files.push(form.get('image'));
+      } else {
+        body = await json(req);
+      }
       attempts.push(body);
       if (conflict) {
         product.inventory = { ...inventory, quantity: 3 };
@@ -77,34 +59,28 @@ export async function openEditor(t, { inventory, create = false, conflict = fals
       }
       if (attempts.length === 1) return reply(400, {});
       Object.assign(product, {
-        name: body.name,
+        name: body.name ?? product.name,
+        images: body.removeImage
+          ? []
+          : files.length
+            ? [{ src: cdn + '/products/photo.webp', main: true }]
+            : product.images,
         price_amount: Number(body.price?.amount ?? product.price_amount),
         price_currency: body.price?.currency ?? product.price_currency,
-        inventory: { ...product.inventory, ...body.inventory },
-        updated_at: 'saved',
+        inventory: body.inventory ? { ...product.inventory, ...body.inventory } : product.inventory,
+        updated_at: 'saved-' + attempts.length,
       });
       return reply(create ? 201 : 200, product);
     }
     reply(404, {});
   });
-  // Stop the browser and drain Next before retiring the API used by prefetches.
-  let child;
-  let browser;
-  t.after(async () => {
-    try {
-      await browser?.close();
-    } finally {
-      if (child?.kill()) await once(child, 'exit');
-      server.close();
-    }
+  const { origin, page } = await openWeb(t, 'vendor', server, {
+    STOREFRONT_IMAGE_ORIGINS: cdn,
   });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  child = startVendor('http://127.0.0.1:' + server.address().port);
-  const origin = await vendorOrigin(child);
-  browser = await chromium.launch({ channel: 'chrome' });
-  const page = await browser.newPage();
-  page.setDefaultTimeout(10000);
+  if (photo)
+    await page.route(cdn + '/**', (route) =>
+      route.fulfill({ body: photo, contentType: 'image/webp' })
+    );
   const session = {
     user,
     access_token: 'fixture',
@@ -123,5 +99,5 @@ export async function openEditor(t, { inventory, create = false, conflict = fals
   await page.getByRole('link', { name: create ? 'Add product' : 'Edit', exact: true }).click();
   const save = page.getByRole('button', { name: create ? 'Create product' : 'Save changes' });
   await save.waitFor();
-  return { page, save, attempts };
+  return { page, save, attempts, files };
 }

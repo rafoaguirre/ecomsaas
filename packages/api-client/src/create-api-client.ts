@@ -17,13 +17,19 @@ export interface ApiClient {
 }
 
 export function createApiClient({ baseUrl, getAuthHeaders }: ApiClientOptions): ApiClient {
+  function encode(body: unknown) {
+    if (body instanceof FormData) return body;
+    return body ? JSON.stringify(body) : undefined;
+  }
+
   async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
     const authHeaders = await getAuthHeaders();
 
     const res = await fetch(`${baseUrl}${path}`, {
       ...options,
       headers: {
-        'Content-Type': 'application/json',
+        // Fetch supplies a fresh multipart boundary for FormData.
+        ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
         ...authHeaders,
         ...options.headers,
       },
@@ -46,9 +52,9 @@ export function createApiClient({ baseUrl, getAuthHeaders }: ApiClientOptions): 
   return {
     get: <T>(path: string, opts?: RequestOptions) => request<T>(path, { ...opts, method: 'GET' }),
     post: <T>(path: string, body?: unknown, opts?: RequestOptions) =>
-      request<T>(path, { ...opts, method: 'POST', body: body ? JSON.stringify(body) : undefined }),
+      request<T>(path, { ...opts, method: 'POST', body: encode(body) }),
     put: <T>(path: string, body?: unknown, opts?: RequestOptions) =>
-      request<T>(path, { ...opts, method: 'PUT', body: body ? JSON.stringify(body) : undefined }),
+      request<T>(path, { ...opts, method: 'PUT', body: encode(body) }),
     delete: <T>(path: string, opts?: RequestOptions) =>
       request<T>(path, { ...opts, method: 'DELETE' }),
   };

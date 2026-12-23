@@ -4,10 +4,20 @@ import { revalidatePath } from 'next/cache';
 import { getStoreIdForAction } from '@/lib/auth';
 import { serverApi } from '@/lib/server-api-client';
 import { readInventory } from '@/lib/inventory';
+import { imageHint, productBody } from '@/lib/product-image';
 import { ApiError } from '@ecomsaas/api-client';
-import { parsePriceToCents, parseTags, productPatch, type ProductData } from '@/lib/product-utils';
+import { readPrice, parseTags, productPatch, type ProductData } from '@/lib/product-utils';
 
 export type ProductState = { error?: string; success?: string; conflict?: boolean } | null;
+
+function imageFailure(error: unknown, body: unknown) {
+  if (!(body instanceof FormData) || !(error instanceof ApiError)) return;
+  if (error.status === 503)
+    return { error: 'Image storage is unavailable. Try again or clear the selection.' };
+  if (error.status === 400 || error.status === 413)
+    return { error: 'Check the product details and image. ' + imageHint };
+  return undefined;
+}
 
 export async function createProduct(
   _prev: ProductState,
@@ -18,31 +28,33 @@ export async function createProduct(
 
   const name = formData.get('name') as string;
   const description = formData.get('description') as string;
-  const priceStr = formData.get('price') as string;
-  const currency = (formData.get('currency') as string) || 'USD';
   const availability = (formData.get('availability') as string) || 'AVAILABLE';
   const tagsRaw = formData.get('tags') as string;
 
-  const priceAmount = parsePriceToCents(priceStr);
-  if (isNaN(priceAmount) || priceAmount <= 0) {
-    return { error: 'Price must be greater than 0.' };
-  }
+  const price = readPrice(formData);
+  if ('error' in price) return price;
 
   const stock = readInventory(formData);
   if ('error' in stock) return stock;
 
+  const request = productBody(formData, {
+    storeId: result.storeId,
+    name,
+    description: description || undefined,
+    price,
+    availability,
+    tags: parseTags(tagsRaw),
+    ...stock,
+  });
+  if ('error' in request) return request;
   try {
-    await serverApi.post('/api/v1/products', {
-      storeId: result.storeId,
-      name,
-      description: description || undefined,
-      price: { amount: String(priceAmount), currency },
-      availability,
-      tags: parseTags(tagsRaw),
-      ...stock,
-    });
-  } catch {
-    return { error: 'Could not create this product. Review the details and try again.' };
+    await serverApi.post('/api/v1/products', request.body);
+  } catch (error) {
+    return (
+      imageFailure(error, request.body) ?? {
+        error: 'Could not create this product. Review the details and try again.',
+      }
+    );
   }
 
   revalidatePath('/dashboard/products');
@@ -61,37 +73,40 @@ export async function updateProduct(
     return { error: 'Invalid product.' };
   const name = formData.get('name') as string;
   const description = formData.get('description') as string;
-  const priceStr = formData.get('price') as string;
-  const currency = (formData.get('currency') as string) || 'USD';
   const availability = (formData.get('availability') as string) || 'AVAILABLE';
   const isActive = formData.get('isActive') === 'on';
   const tagsRaw = formData.get('tags') as string;
 
-  const priceAmount = parsePriceToCents(priceStr);
-  if (isNaN(priceAmount) || priceAmount <= 0) {
-    return { error: 'Price must be greater than 0.' };
-  }
+  const price = readPrice(formData, original);
+  if ('error' in price) return price;
 
   const stock = readInventory(formData, original.inventory);
   if ('error' in stock) return stock;
 
+  const request = productBody(
+    formData,
+    productPatch(original, {
+      name,
+      description,
+      price,
+      availability,
+      tags: parseTags(tagsRaw),
+      isActive,
+      ...stock,
+    }),
+    original
+  );
+  if ('error' in request) return request;
   try {
-    await serverApi.put(
-      `/api/v1/products/${original.id}`,
-      productPatch(original, {
-        name,
-        description,
-        price: { amount: String(priceAmount), currency },
-        availability,
-        tags: parseTags(tagsRaw),
-        isActive,
-        ...stock,
-      })
-    );
+    await serverApi.put(`/api/v1/products/${original.id}`, request.body);
   } catch (error) {
     if (error instanceof ApiError && error.status === 409)
       return { conflict: true, error: 'This product changed. Reload and review your edits.' };
-    return { error: 'Could not save this product. Review the details and try again.' };
+    return (
+      imageFailure(error, request.body) ?? {
+        error: 'Could not save this product. Review the details and try again.',
+      }
+    );
   }
 
   revalidatePath(`/dashboard/products/${original.id}`);

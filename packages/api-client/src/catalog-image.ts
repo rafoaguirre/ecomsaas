@@ -1,4 +1,4 @@
-import { imageOrigins } from '@ecomsaas/api-client';
+import { imageOrigins } from './runtime';
 
 // Apply the same policy to API responses and old, persisted cart items.
 export function catalogImage(src: unknown) {
@@ -13,4 +13,14 @@ export function catalogImage(src: unknown) {
   } catch {
     return;
   }
+}
+
+// Stored rows and persisted cart data can predate the current catalog format.
+// Return only the display fields, never the original image object.
+export function productImage(images: unknown) {
+  if (!Array.isArray(images)) return;
+  const main = images.find((image) => image?.main) ?? images[0];
+  const source = catalogImage(main?.src);
+  if (!source) return;
+  return { ...source, alt: typeof main.alt === 'string' ? main.alt : undefined };
 }

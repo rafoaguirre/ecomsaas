@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { imageUploadsEnabled } from '@/lib/image-uploads';
+import { CatalogThumbnail } from '../catalog-thumbnail';
 import { notFound } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { requireStoreId } from '@/lib/auth';
@@ -11,7 +14,7 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
   const { data: product, error } = await supabase
     .from('products')
     .select(
-      'id,name,slug,description,price_amount,price_currency,availability,is_active,tags,inventory,updated_at'
+      'id,name,slug,description,price_amount,price_currency,availability,is_active,tags,inventory,images,updated_at'
     )
     .eq('id', id)
     .eq('store_id', storeId)
@@ -20,13 +23,26 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
 
   if (!product) notFound();
 
+  const { images, ...details } = product;
+  const gallery = Array.isArray(images) ? images : [];
+  const imageVersion = createHash('sha256').update(JSON.stringify(gallery)).digest('hex');
+
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-gray-900">Edit product</h1>
         <p className="text-sm text-gray-500">Update product details</p>
       </div>
-      <ProductForm key={product.updated_at} product={product} />
+      <ProductForm
+        key={product.updated_at}
+        product={{ ...details, imageVersion }}
+        uploadsEnabled={await imageUploadsEnabled()}
+        currentImage={
+          gallery.length ? (
+            <CatalogThumbnail images={gallery} size={112} alt="Current product image" />
+          ) : undefined
+        }
+      />
     </div>
   );
 }
