@@ -12,6 +12,7 @@ import {
 } from '@ecomsaas/ui/shadcn';
 import { createClient } from '@/lib/supabase/server';
 import { requireStoreId } from '@/lib/auth';
+import { stockSummary, type Inventory } from '@/lib/inventory';
 import { DeleteButton } from './delete-button';
 
 function CatalogThumbnail({ images }: { images: unknown }) {
@@ -28,6 +29,27 @@ function CatalogThumbnail({ images }: { images: unknown }) {
       unoptimized
       className="shrink-0 rounded-lg"
     />
+  );
+}
+
+function StockStatus({ availability, inventory }: { availability: string; inventory: Inventory }) {
+  const stock = stockSummary(availability, inventory);
+  return (
+    <>
+      <ShadcnBadge
+        className="whitespace-nowrap"
+        variant={
+          stock.availability === 'AVAILABLE'
+            ? 'success'
+            : stock.availability === 'COMING_SOON'
+              ? 'warning'
+              : 'danger'
+        }
+      >
+        {stock.availability.replace(/_/g, ' ')}
+      </ShadcnBadge>
+      <p className="mt-1 text-xs text-gray-600">{stock.label}</p>
+    </>
   );
 }
 
@@ -148,23 +170,10 @@ export default async function ProductsPage() {
                         </ShadcnBadge>
                       </ListCell>
                       <ListCell label="Availability">
-                        <ShadcnBadge
-                          className="whitespace-nowrap"
-                          variant={
-                            product.availability === 'AVAILABLE'
-                              ? 'success'
-                              : product.availability === 'COMING_SOON'
-                                ? 'warning'
-                                : 'danger'
-                          }
-                        >
-                          {product.availability.replace(/_/g, ' ')}
-                        </ShadcnBadge>
-                        {product.inventory?.trackQuantity && (
-                          <p className="mt-1 whitespace-nowrap text-xs text-gray-500">
-                            {product.inventory.quantity} in stock
-                          </p>
-                        )}
+                        <StockStatus
+                          availability={product.availability}
+                          inventory={product.inventory}
+                        />
                       </ListCell>
                       <ListCell className="text-right">
                         <div className="flex items-center justify-end gap-2">

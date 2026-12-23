@@ -30,7 +30,9 @@ export interface CreateProductInput {
   metadata?: Record<string, unknown>;
 }
 
-const DEFAULT_LOW_STOCK_THRESHOLD = 5;
+// Leave headroom for previously reserved units returned to an integer stock count.
+export const MAX_INVENTORY_INPUT = 999_999_999;
+export const DEFAULT_LOW_STOCK_THRESHOLD = 5;
 export function stockLevel(quantity: number, threshold: number): 'empty' | 'low' | 'normal' {
   return quantity === 0 ? 'empty' : quantity <= threshold ? 'low' : 'normal';
 }

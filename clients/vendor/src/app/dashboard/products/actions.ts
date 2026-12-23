@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { getStoreIdForAction } from '@/lib/auth';
 import { serverApi } from '@/lib/server-api-client';
+import { readInventory } from '@/lib/inventory';
 import { ApiError } from '@ecomsaas/api-client';
 import { parsePriceToCents, parseTags, productPatch, type ProductData } from '@/lib/product-utils';
 
@@ -27,6 +28,9 @@ export async function createProduct(
     return { error: 'Price must be greater than 0.' };
   }
 
+  const stock = readInventory(formData);
+  if ('error' in stock) return stock;
+
   try {
     await serverApi.post('/api/v1/products', {
       storeId: result.storeId,
@@ -35,9 +39,10 @@ export async function createProduct(
       price: { amount: String(priceAmount), currency },
       availability,
       tags: parseTags(tagsRaw),
+      ...stock,
     });
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : 'Failed to create product.' };
+  } catch {
+    return { error: 'Could not create this product. Review the details and try again.' };
   }
 
   revalidatePath('/dashboard/products');
@@ -67,6 +72,9 @@ export async function updateProduct(
     return { error: 'Price must be greater than 0.' };
   }
 
+  const stock = readInventory(formData, original.inventory);
+  if ('error' in stock) return stock;
+
   try {
     await serverApi.put(
       `/api/v1/products/${original.id}`,
@@ -77,6 +85,7 @@ export async function updateProduct(
         availability,
         tags: parseTags(tagsRaw),
         isActive,
+        ...stock,
       })
     );
   } catch (error) {
@@ -96,8 +105,8 @@ export async function deleteProduct(productId: string): Promise<ProductState> {
 
   try {
     await serverApi.delete(`/api/v1/products/${productId}`);
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : 'Failed to delete product.' };
+  } catch {
+    return { error: 'Could not delete this product. Try again.' };
   }
 
   revalidatePath('/dashboard/products');

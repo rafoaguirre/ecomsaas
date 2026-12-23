@@ -1,4 +1,5 @@
 import {
+  MAX_INVENTORY_INPUT,
   supportsCheckoutCurrency,
   FulfillmentType,
   OrderStatus,
@@ -53,6 +54,15 @@ const catalogPrice = MoneyInputSchema.refine(
   'Choose a supported catalog currency and at most 99999999 minor units'
 );
 
+const inventoryInput = z.number().int().min(0).max(MAX_INVENTORY_INPUT);
+const inventorySnapshot = z
+  .object({
+    trackQuantity: z.boolean(),
+    quantity: z.number().int().nonnegative(),
+    lowStockThreshold: z.number().int().nonnegative().optional(),
+  })
+  .strict();
+
 export const CreateProductRequestSchema = z.object({
   storeId: z.string().uuid(),
   name: z.string().min(1),
@@ -66,8 +76,8 @@ export const CreateProductRequestSchema = z.object({
   inventory: z
     .object({
       trackQuantity: z.boolean(),
-      quantity: z.number().int().nonnegative().optional(),
-      lowStockThreshold: z.number().int().nonnegative().optional(),
+      quantity: inventoryInput.optional(),
+      lowStockThreshold: inventoryInput.optional(),
     })
     .optional(),
   variants: z
@@ -84,37 +94,46 @@ export const CreateProductRequestSchema = z.object({
   metadata: MetadataSchema.optional(),
 });
 
-export const UpdateProductRequestSchema = z.object({
-  expected: z
-    .object({
-      name: z.string(),
-      description: z.string().nullable(),
-      price: MoneyInputSchema,
-      tags: z.array(z.string()),
-      availability: z.nativeEnum(ProductAvailability),
-      isActive: z.boolean(),
-    })
-    .strict()
-    .optional(),
-  isActive: z.boolean().optional(),
-  name: z.string().min(1).optional(),
-  description: z.string().optional(),
-  price: catalogPrice.optional(),
-  compareAtPrice: catalogPrice.optional(),
-  images: z.array(ImageUploadSchema).optional(),
-  categoryId: z.string().min(1).optional(),
-  supplierId: z.string().min(1).optional(),
-  availability: catalogAvailability.optional(),
-  inventory: z
-    .object({
-      trackQuantity: z.boolean().optional(),
-      quantity: z.number().int().nonnegative().optional(),
-      lowStockThreshold: z.number().int().nonnegative().optional(),
-    })
-    .optional(),
-  tags: z.array(z.string()).optional(),
-  metadata: MetadataSchema.optional(),
-});
+export const UpdateProductRequestSchema = z
+  .object({
+    expected: z
+      .object({
+        name: z.string(),
+        description: z.string().nullable(),
+        price: MoneyInputSchema,
+        tags: z.array(z.string()),
+        availability: z.nativeEnum(ProductAvailability),
+        isActive: z.boolean(),
+        inventory: inventorySnapshot.nullable().optional(),
+      })
+      .strict()
+      .optional(),
+    isActive: z.boolean().optional(),
+    name: z.string().min(1).optional(),
+    description: z.string().optional(),
+    price: catalogPrice.optional(),
+    compareAtPrice: catalogPrice.optional(),
+    images: z.array(ImageUploadSchema).optional(),
+    categoryId: z.string().min(1).optional(),
+    supplierId: z.string().min(1).optional(),
+    availability: catalogAvailability.optional(),
+    inventory: z
+      .object({
+        trackQuantity: z.boolean().optional(),
+        quantity: inventoryInput.optional(),
+        lowStockThreshold: inventoryInput.nullable().optional(),
+      })
+      .optional(),
+    tags: z.array(z.string()).optional(),
+    metadata: MetadataSchema.optional(),
+  })
+  .refine(
+    ({ expected, inventory }) => !expected || !inventory || expected.inventory !== undefined,
+    {
+      path: ['expected', 'inventory'],
+      message: 'Include the original inventory when editing stock',
+    }
+  );
 
 export const CreateOrderRequestSchema = z.object({
   items: z

@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiError } from '@ecomsaas/api-client';
 import { serverApi } from '@/lib/server-api-client';
-import { updateProduct } from './actions';
+import { createProduct, updateProduct } from './actions';
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ getStoreIdForAction: async () => ({ storeId: 'shop' }) }));
-vi.mock('@/lib/server-api-client', () => ({ serverApi: { put: vi.fn() } }));
+vi.mock('@/lib/server-api-client', () => ({ serverApi: { put: vi.fn(), post: vi.fn() } }));
 const original = {
   id: '00000000-0000-4000-a000-000000000001',
   slug: 'tea',
@@ -68,4 +68,101 @@ it('clears a description explicitly and shows a safe conflict message', async ()
   expect(state?.conflict).toBe(true);
   expect(state?.error).toMatch(/reload/i);
   expect(state?.error).not.toContain('internal details');
+});
+
+const tracked = { trackQuantity: true, quantity: 4, lowStockThreshold: 2 };
+const stocked = { ...original, inventory: tracked };
+function stockForm(quantity = '4', threshold = '2') {
+  const data = form('Tea', '3.50');
+  data.set('tracking', 'on');
+  data.set('quantity', quantity);
+  data.set('lowStockThreshold', threshold);
+  return data;
+}
+
+it('creates tracked products with zero stock and threshold, leaving untracked products alone', async () => {
+  await createProduct(null, stockForm('0', '0'));
+  expect(vi.mocked(serverApi.post).mock.calls[0]?.[1]).toMatchObject({
+    storeId: 'shop',
+    inventory: { trackQuantity: true, quantity: 0, lowStockThreshold: 0 },
+  });
+  const untracked = stockForm();
+  untracked.set('tracking', 'off');
+  await createProduct(null, untracked);
+  expect(vi.mocked(serverApi.post).mock.calls[1]?.[1]).not.toHaveProperty('inventory');
+});
+
+it.each(['', '-1', '1.5', '1e2', ' 3', '+2', 'Infinity', '1000000000'])(
+  'rejects invalid count %j before any write',
+  async (value) => {
+    expect((await createProduct(null, stockForm(value)))?.error).toMatch(/quantity/i);
+    if (value)
+      expect((await updateProduct(stocked, null, stockForm('4', value)))?.error).toMatch(
+        /threshold/i
+      );
+    expect(serverApi.post).not.toHaveBeenCalled();
+    expect(serverApi.put).not.toHaveBeenCalled();
+  }
+);
+
+it('sends the original stock or null only on an intentional inventory change', async () => {
+  await updateProduct(original, null, stockForm('3', ''));
+  expect(vi.mocked(serverApi.put).mock.calls[0]?.[1]).toEqual({
+    expected: expect.objectContaining({ inventory: null }),
+    inventory: { trackQuantity: true, quantity: 3 },
+  });
+  const rename = stockForm();
+  rename.set('name', 'Matcha');
+  await updateProduct(stocked, null, rename);
+  const patch = vi.mocked(serverApi.put).mock.calls[1]?.[1];
+  expect(patch).toMatchObject({ name: 'Matcha' });
+  expect(patch).not.toHaveProperty('inventory');
+  expect(patch).not.toHaveProperty('expected.inventory');
+  await updateProduct(stocked, null, form('Tea', '4.00'));
+  expect(vi.mocked(serverApi.put).mock.calls[2]?.[1]).not.toHaveProperty('inventory');
+});
+
+it('distinguishes changing the count, resetting the threshold, and stopping tracking', async () => {
+  const off = stockForm('0', '0');
+  off.set('tracking', 'off');
+  for (const [data, inventory] of [
+    [stockForm('0'), { quantity: 0 }],
+    [stockForm('4', '0'), { lowStockThreshold: 0 }],
+    [stockForm('4', ''), { lowStockThreshold: null }],
+    [off, { trackQuantity: false }],
+  ] as const) {
+    await updateProduct(stocked, null, data);
+    expect(vi.mocked(serverApi.put).mock.lastCall?.[1]).toEqual({
+      expected: expect.objectContaining({ inventory: tracked }),
+      inventory,
+    });
+  }
+});
+
+it('never reflects service details and requires a reload on stock conflict', async () => {
+  const error = new ApiError(409, 'internal details');
+  vi.mocked(serverApi.post).mockRejectedValue(error);
+  vi.mocked(serverApi.put).mockRejectedValue(error);
+  expect((await createProduct(null, stockForm()))?.error).not.toContain('internal details');
+  expect(await updateProduct(stocked, null, stockForm('8'))).toMatchObject({
+    conflict: true,
+    error: expect.stringMatching(/reload/i),
+  });
+});
+
+it('does not rewrite a count restored above the entry limit when changing a price or threshold', async () => {
+  const inventory = { ...tracked, quantity: 1_000_000_000, lowStockThreshold: 1_000_000_001 };
+  const product = { ...original, inventory };
+  const price = stockForm(String(inventory.quantity), String(inventory.lowStockThreshold));
+  price.set('price', '4.50');
+  await updateProduct(product, null, price);
+  const patch = vi.mocked(serverApi.put).mock.lastCall?.[1];
+  expect(patch).toMatchObject({ price: { amount: '450' } });
+  expect(patch).not.toHaveProperty('inventory');
+  await updateProduct(product, null, stockForm(String(inventory.quantity), '4'));
+  expect(vi.mocked(serverApi.put).mock.lastCall?.[1]).toEqual({
+    expected: expect.objectContaining({ inventory }),
+    inventory: { lowStockThreshold: 4 },
+  });
+  expect((await updateProduct(product, null, stockForm('1000000001')))?.error).toMatch(/quantity/i);
 });

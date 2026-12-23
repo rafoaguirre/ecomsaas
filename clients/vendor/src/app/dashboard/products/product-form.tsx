@@ -16,6 +16,7 @@ import {
   ShadcnTagInput,
   ShadcnTextarea,
 } from '@ecomsaas/ui/shadcn';
+import { InventoryFields } from './inventory-fields';
 import { createProduct, updateProduct, type ProductState } from './actions';
 import { PRODUCT_AVAILABILITY, CURRENCIES, type ProductData } from '@/lib/product-utils';
 
@@ -175,6 +176,13 @@ export function ProductForm({ product }: ProductFormProps) {
           </div>
         </ShadcnCardContent>
       </ShadcnCard>
+
+      <InventoryFields inventory={product?.inventory} />
+      {state?.error && !state.conflict && (
+        <p role="alert" className="text-red-700">
+          {state.error}
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center justify-end gap-3">
         <ShadcnButton

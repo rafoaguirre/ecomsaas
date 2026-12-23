@@ -70,6 +70,33 @@ describe('Products (e2e)', () => {
 
   let testApp: TestApp;
 
+  function mockOtherOwner(store: ReturnType<typeof buildStore>) {
+    testApp.supabaseClient.__queryBuilder.maybeSingle
+      // Vendor profile lookup returns a profile whose id differs from the store owner
+      .mockImplementationOnce(() =>
+        Promise.resolve({
+          data: {
+            id: VENDOR_ID,
+            user_id: VENDOR_ID,
+            business_name: 'Test',
+            phone: null,
+            phone_country_code: null,
+            addresses: [],
+            verification_status: 'Pending',
+            stripe_connect_id: null,
+            agreement_accepted: false,
+            onboarding_completed: false,
+            metadata: {},
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          error: null,
+        })
+      )
+      // Store ownership lookup returns a store not owned by our vendor
+      .mockImplementationOnce(() => Promise.resolve({ data: toStoreRow(store), error: null }));
+  }
+
   beforeAll(async () => {
     testApp = await createTestApp({
       auth: { authUser: { id: VENDOR_ID, role: 'Vendor' } },
@@ -206,31 +233,7 @@ describe('Products (e2e)', () => {
         vendorProfileId: 'some-other-vendor',
       });
 
-      // OwnershipVerifier resolves vendor profile first, then loads store
-      testApp.supabaseClient.__queryBuilder.maybeSingle
-        // Vendor profile lookup returns a profile whose id differs from the store owner
-        .mockImplementationOnce(() =>
-          Promise.resolve({
-            data: {
-              id: VENDOR_ID,
-              user_id: VENDOR_ID,
-              business_name: 'Test',
-              phone: null,
-              phone_country_code: null,
-              addresses: [],
-              verification_status: 'Pending',
-              stripe_connect_id: null,
-              agreement_accepted: false,
-              onboarding_completed: false,
-              metadata: {},
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            },
-            error: null,
-          })
-        )
-        // Store ownership lookup returns a store not owned by our vendor
-        .mockImplementationOnce(() => Promise.resolve({ data: toStoreRow(store), error: null }));
+      mockOtherOwner(store);
 
       await request(testApp.app.getHttpServer())
         .post('/api/v1/products')
@@ -269,6 +272,57 @@ describe('Products (e2e)', () => {
   // ── PUT /api/v1/products/:id ──────────────────────────────────────────────
 
   describe('PUT /api/v1/products/:id', () => {
+    it('compares the submitted count before updating a threshold and returns a safe conflict', async () => {
+      const inventory = { trackQuantity: true, quantity: 1, lowStockThreshold: 3 };
+      const product = buildProduct({ id: '00000000-0000-4000-a000-000000000026' });
+      const { __queryBuilder: db, rpc } = testApp.supabaseClient;
+      db.maybeSingle.mockResolvedValueOnce({
+        data: { ...toProductRow(product), inventory: { ...inventory, quantity: 0 } },
+        error: null,
+      });
+      db.single.mockResolvedValueOnce({
+        data: null,
+        error: { code: '40001', message: 'private detail' },
+      });
+      const res = await request(testApp.app.getHttpServer())
+        .put('/api/v1/products/' + product.id)
+        .set('Authorization', authHeader('admin', { role: 'Admin' }))
+        .send({
+          inventory: { lowStockThreshold: 0 },
+          expected: {
+            name: 'Tea',
+            description: null,
+            price: { amount: '250', currency: 'CAD' },
+            availability: 'AVAILABLE',
+            tags: [],
+            isActive: true,
+            inventory,
+          },
+        })
+        .expect(409);
+      expect(rpc).toHaveBeenCalledWith('edit_catalog_product', {
+        p_id: product.id,
+        p_store_id: product.storeId,
+        p_expected: { inventory },
+        p_changes: { inventory: { ...inventory, lowStockThreshold: 0 } },
+      });
+      expect(res.text).not.toContain('private detail');
+    });
+
+    it('rejects inventory edits from another vendor before invoking a write', async () => {
+      const { __queryBuilder: db, rpc } = testApp.supabaseClient;
+      const product = buildProduct({ id: '00000000-0000-4000-a000-000000000027' });
+      db.maybeSingle.mockResolvedValueOnce({ data: toProductRow(product), error: null });
+      mockOtherOwner(buildStore({ id: product.storeId, vendorProfileId: 'other-vendor' }));
+      const writes = rpc.mock.calls.length;
+      await request(testApp.app.getHttpServer())
+        .put('/api/v1/products/' + product.id)
+        .set('Authorization', authHeader(VENDOR_ID))
+        .send({ inventory: { quantity: 9 } })
+        .expect(403);
+      expect(rpc.mock.calls.slice(writes)).toHaveLength(0);
+    });
+
     it('returns 401 when no auth token is provided', async () => {
       await request(testApp.app.getHttpServer())
         .put('/api/v1/products/00000000-0000-0000-0000-000000000001')

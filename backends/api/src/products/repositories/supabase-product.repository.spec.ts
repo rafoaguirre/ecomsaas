@@ -137,3 +137,36 @@ it('uses the shopper projection for detail, counts and filtered searches, retain
   expect(query.eq).toHaveBeenCalledWith('availability', 'AVAILABLE');
   expect(query.select).toHaveBeenCalledWith('*', { count: 'exact' });
 });
+
+it('merges against exactly the stock the editor saw, including the first edit of a null inventory', async () => {
+  const { rpc, update } = setup();
+  const expected = {
+    name: product.name,
+    price: product.price,
+    tags: [],
+    description: null,
+    availability: product.availability,
+    isActive: true,
+  };
+  // The API read five units, but this tab saw six before checkout reserved one.
+  const before = { ...inventory, quantity: 6 };
+  for (const [snapshot, patch, after] of [
+    [before, { lowStockThreshold: 0 }, { ...before, lowStockThreshold: 0 }],
+    [before, { lowStockThreshold: null }, { trackQuantity: true, quantity: 6 }],
+    [before, { trackQuantity: false }, { ...before, trackQuantity: false }],
+    [null, { trackQuantity: true, quantity: 0 }, { trackQuantity: true, quantity: 0 }],
+  ] as const) {
+    const result = await update.execute({
+      product,
+      expected: { ...expected, inventory: snapshot },
+      inventory: patch,
+    });
+    expect(result.isErr() && result.error).toBeInstanceOf(ConcurrencyError);
+    expect(rpc).toHaveBeenLastCalledWith('edit_catalog_product', {
+      p_id: product.id,
+      p_store_id: product.storeId,
+      p_expected: { inventory: snapshot },
+      p_changes: { inventory: after },
+    });
+  }
+});

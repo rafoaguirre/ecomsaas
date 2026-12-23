@@ -221,3 +221,45 @@ describe('store address', () => {
     }
   });
 });
+
+describe('inventory edits', () => {
+  const expected = {
+    name: 'Tea',
+    description: null,
+    price: { amount: '200', currency: 'CAD' },
+    availability: 'AVAILABLE',
+    tags: [],
+    isActive: true,
+  };
+  const inventory = { trackQuantity: true, quantity: 0, lowStockThreshold: 0 };
+  it('requires an exact snapshot or null when a form changes inventory, allowing existing partial API requests', () => {
+    const valid = (body: unknown) => UpdateProductRequestSchema.safeParse(body).success;
+    expect(valid({ expected, inventory })).toBe(false);
+    expect(valid({ expected: { ...expected, inventory: null }, inventory })).toBe(true);
+    expect(
+      valid({ expected: { ...expected, inventory }, inventory: { lowStockThreshold: null } })
+    ).toBe(true);
+    expect(
+      valid({ expected: { ...expected, inventory: { trackQuantity: false } }, inventory })
+    ).toBe(false);
+    expect(valid({ inventory: { quantity: 2 } })).toBe(true);
+    expect(valid({ expected, name: 'Other' })).toBe(true);
+  });
+  it('bounds writes and rejects coercion, invalid counts and malformed snapshots', () => {
+    for (const value of [-1, 0.1, '3', 1_000_000_000, Number.MAX_SAFE_INTEGER]) {
+      for (const field of ['quantity', 'lowStockThreshold']) {
+        for (const schema of [CreateProductRequestSchema, UpdateProductRequestSchema]) {
+          expect(schema.shape.inventory.safeParse({ ...inventory, [field]: value }).success).toBe(
+            false
+          );
+        }
+      }
+    }
+    expect(
+      UpdateProductRequestSchema.safeParse({
+        expected: { ...expected, inventory: { ...inventory, extra: true } },
+        inventory,
+      }).success
+    ).toBe(false);
+  });
+});

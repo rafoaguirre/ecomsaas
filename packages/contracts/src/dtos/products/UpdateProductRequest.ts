@@ -1,3 +1,4 @@
+import type { Product } from '@ecomsaas/domain/entities';
 import type { MoneyDTO } from '../MoneyDTO';
 import type { ProductAvailability } from '@ecomsaas/domain/enums';
 import type { ImageUpload } from '@ecomsaas/domain/value-objects';
@@ -14,6 +15,8 @@ export interface UpdateProductRequest {
     tags: string[];
     availability: ProductAvailability;
     isActive: boolean;
+    /** null means the editor saw a product without inventory. */
+    inventory?: Product['inventory'] | null;
   };
   isActive?: boolean;
   name?: string;
@@ -27,7 +30,8 @@ export interface UpdateProductRequest {
   inventory?: {
     trackQuantity?: boolean;
     quantity?: number;
-    lowStockThreshold?: number;
+    /** null clears a custom threshold. */
+    lowStockThreshold?: number | null;
   };
   tags?: string[];
   metadata?: Record<string, unknown>;
