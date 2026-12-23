@@ -134,7 +134,9 @@ instrumentation only when it answers an operational question.
 - [x] Offer [sign-out during vendor setup](../clients/vendor/src/app/onboarding/page.tsx) independently of store form validation.
 - [x] Limit shopper listings to active stores and products, reflect reservations in availability and verify seller identity before rendering product details.
 - [x] Preserve independent product edits, report stale fields and reuse the original store when setup is retried. [Database regressions](../test/db/catalog-integrity.test.mjs) cover owner access and setup recovery.
-- [ ] Check vendor signup through a first listing in a disposable test project, including a fresh confirmation email, duplicate slug correction, retry after a lost response, sign-out and returning-vendor routing. Verify that reopening setup returns to the original dashboard.
+- [x] Verify test vendor signup through the first listing, including a fresh confirmation email, sign-out, duplicate slug correction, a second setup tab and returning-vendor routing. Replay checks covered lost responses.
+- [x] Add [inventory controls](PORTFOLIO_DEMO.md#manage-inventory) and protect stock edits against reservations and releases. Cover direct links to hidden catalog entries and retryable failures with local browser checks.
+- [ ] Repeat the [inventory and hidden-link checks](PORTFOLIO_DEMO.md#check-vendor-onboarding) in the next private test release.
 - [ ] Before onboarding real sellers, approve the public business address policy. The public store API and invoice include the full address. If only locality should be public, revise the public contract, mapper and database read policies, then verify invoices separately.
 - [ ] Obtain approved Privacy Policy and Terms of Service content or destinations. Restore the footer links and verify both while signed out.
 
@@ -648,7 +650,7 @@ Vendor actions use `clients/vendor/src/lib/server-api-client.ts` on the server. 
 - [x] Edit product page (shared ProductForm with pre-populated data)
 - [x] Delete product confirmation
 - [ ] Image upload interface _(deferred — needs S3 wiring end-to-end)_
-- [ ] Inventory management UI _(deferred)_
+- [x] Track quantity, restock, edit the low-stock threshold and report stale inventory changes in the [shared product form](../clients/vendor/src/app/dashboard/products/inventory-fields.tsx).
 - [ ] Product variants _(future)_
 
 ### 4.4 Store Settings
