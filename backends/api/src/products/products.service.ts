@@ -6,8 +6,13 @@ import {
   type UpdateProductInput,
 } from '@ecomsaas/application/use-cases';
 import type { ProductRepository } from '@ecomsaas/application/ports';
-import type { UploadSigner, IdGenerator } from '@ecomsaas/application/ports';
-import { NotImplementedException } from '@nestjs/common';
+import type { IdGenerator } from '@ecomsaas/application/ports';
+import {
+  checkImageEdit,
+  prepareProductImage,
+  type ProductImageStorage,
+  type ProductFile,
+} from './product-images';
 import type {
   CreateProductRequest,
   UpdateProductRequest,
@@ -49,7 +54,7 @@ export class ProductsService {
     @Inject(UpdateProduct) private readonly updateProductUC: UpdateProduct,
     @Inject(PRODUCT_REPOSITORY) private readonly productRepository: ProductRepository,
     private readonly ownership: OwnershipVerifier,
-    @Inject(PRODUCT_STORAGE) private readonly storage: UploadSigner | null,
+    @Inject(PRODUCT_STORAGE) private readonly storage: ProductImageStorage | null,
     @Inject('PRODUCT_IDS') private readonly idGenerator: IdGenerator
   ) {}
 
@@ -63,9 +68,14 @@ export class ProductsService {
     return toCatalogProduct(result.value);
   }
 
-  async create(request: CreateProductRequest, user: AuthUser): Promise<ProductResponse> {
+  async create(
+    request: CreateProductRequest,
+    user: AuthUser,
+    file?: ProductFile
+  ): Promise<ProductResponse> {
     await this.ownership.verifyStoreOwnership(request.storeId, user);
 
+    const upload = await prepareProductImage(this.storage, [], file);
     const result = await this.createProductUC.execute({
       id: this.idGenerator.generate('prod'),
       storeId: request.storeId,
@@ -74,7 +84,7 @@ export class ProductsService {
       description: request.description,
       price: toMoney(request.price),
       compareAtPrice: request.compareAtPrice ? toMoney(request.compareAtPrice) : undefined,
-      images: (request.images as ProductModel['images']) ?? [],
+      images: upload?.images ?? [],
       categoryId: request.categoryId,
       supplierId: request.supplierId,
       availability: request.availability,
@@ -98,6 +108,7 @@ export class ProductsService {
     });
 
     if (result.isErr()) {
+      await upload?.discardIfRejected?.(result.error);
       throw result.error;
     }
 
@@ -107,12 +118,16 @@ export class ProductsService {
   async update(
     id: string,
     request: UpdateProductRequest,
-    user: AuthUser
+    user: AuthUser,
+    file?: ProductFile
   ): Promise<ProductResponse> {
     const product = await this.getProduct.execute({ identifier: id });
     if (product.isErr()) throw product.error;
     await this.ownership.verifyStoreOwnership(product.value.storeId, user);
 
+    const current = product.value.images;
+    checkImageEdit(current, request.imageVersion, !!request.removeImage, !!file);
+    const upload = await prepareProductImage(this.storage, current, file, request.removeImage);
     const input: UpdateProductInput = {
       product: product.value,
       expected: request.expected && { ...request.expected, price: toMoney(request.expected.price) },
@@ -121,7 +136,7 @@ export class ProductsService {
       description: request.description,
       price: request.price ? toMoney(request.price) : undefined,
       compareAtPrice: request.compareAtPrice ? toMoney(request.compareAtPrice) : undefined,
-      images: request.images as ProductModel['images'] | undefined,
+      images: upload?.images,
       categoryId: request.categoryId,
       supplierId: request.supplierId,
       availability: request.availability,
@@ -133,6 +148,7 @@ export class ProductsService {
     const result = await this.updateProductUC.execute(input);
 
     if (result.isErr()) {
+      await upload?.discardIfRejected?.(result.error);
       throw result.error;
     }
 
@@ -178,14 +194,7 @@ export class ProductsService {
     return toProductSearchResponse(data, total, offset, limit);
   }
 
-  async getPresignedUploadUrl(
-    contentType: string,
-    filename: string
-  ): Promise<{ key: string; uploadUrl: string }> {
-    if (!this.storage) throw new NotImplementedException('Image uploads require object storage');
-    const ext = filename.split('.').pop() ?? 'bin';
-    const key = `products/${this.idGenerator.generate('img')}.${ext}`;
-    const uploadUrl = await this.storage.getPresignedUploadUrl(key, contentType, 3600);
-    return { key, uploadUrl };
+  imageConfig() {
+    return { origin: this.storage ? new URL(this.storage.publicBase).origin : null };
   }
 }

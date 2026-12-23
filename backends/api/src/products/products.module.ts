@@ -9,6 +9,7 @@ import { StoresModule } from '../stores';
 import { OwnershipModule } from '../common/authorization';
 import { STORE_REPOSITORY } from '../stores/store.tokens';
 import { ProductsController } from './products.controller';
+import { publicImageBase, type ProductImageStorage } from './product-images';
 import { ProductsService } from './products.service';
 import { PRODUCT_REPOSITORY, PRODUCT_STORAGE } from './product.tokens';
 import { SupabaseProductRepository } from './repositories/supabase-product.repository';
@@ -26,18 +27,25 @@ import { SupabaseProductRepository } from './repositories/supabase-product.repos
     },
     {
       provide: PRODUCT_STORAGE,
-      useFactory: (config: ConfigService) =>
-        config.get('STORAGE_PROVIDER') === 's3'
-          ? new S3Storage({
-              bucket: config.get('STORAGE_BUCKET', ''),
-              region: config.get('STORAGE_REGION', 'us-east-1'),
-              endpoint: config.get('STORAGE_ENDPOINT'),
-              accessKeyId: config.get('AWS_ACCESS_KEY_ID'),
-              secretAccessKey: config.get('AWS_SECRET_ACCESS_KEY'),
-              forcePathStyle: config.get('STORAGE_FORCE_PATH_STYLE') === 'true',
-              publicBaseUrl: config.get('STORAGE_PUBLIC_BASE_URL'),
-            })
-          : null,
+      useFactory: (config: ConfigService): ProductImageStorage | null => {
+        const bucket = config.get<string>('STORAGE_BUCKET');
+        const publicBase = publicImageBase(
+          config.get('STORAGE_PUBLIC_BASE_URL'),
+          config.get('STOREFRONT_IMAGE_ORIGINS')
+        );
+        if (config.get('STORAGE_PROVIDER') !== 's3' || !bucket || !publicBase) return null;
+        return {
+          publicBase,
+          objects: new S3Storage({
+            bucket,
+            region: config.get('STORAGE_REGION', 'us-east-1'),
+            endpoint: config.get('STORAGE_ENDPOINT'),
+            accessKeyId: config.get('AWS_ACCESS_KEY_ID'),
+            secretAccessKey: config.get('AWS_SECRET_ACCESS_KEY'),
+            forcePathStyle: config.get('STORAGE_FORCE_PATH_STYLE') === 'true',
+          }),
+        };
+      },
       inject: [ConfigService],
     },
     {
