@@ -261,6 +261,17 @@ it('does not rewrite a count restored above the entry limit when changing a pric
   expect((await updateProduct(product, null, stockForm('1000000001')))?.error).toMatch(/quantity/i);
 });
 
+it('rejects an explicitly submitted zero-byte image instead of silently saving the other fields', async () => {
+  const data = form('Tea', '3.50');
+  data.set('image', new File([], 'empty.webp', { type: 'image/webp' }));
+  expect((await createProduct(null, data))?.error).toMatch(/JPEG/);
+  expect(
+    (await updateProduct({ ...original, imageVersion: 'a'.repeat(64) }, null, data))?.error
+  ).toMatch(/JPEG/);
+  expect(serverApi.post).not.toHaveBeenCalled();
+  expect(serverApi.put).not.toHaveBeenCalled();
+});
+
 it('does not turn malformed or conflicting file controls into a removal', async () => {
   const photo = new File(['image'], 'tea.webp', { type: 'image/webp' });
   for (const entries of [['off'], [''], ['on', 'off'], [photo]]) {

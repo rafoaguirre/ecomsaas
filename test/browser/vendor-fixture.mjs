@@ -5,7 +5,7 @@ import { openWeb } from './web-fixture.mjs';
 
 export async function openEditor(
   t,
-  { inventory, create = false, conflict = false, uploads = false, photo } = {}
+  { inventory, create = false, conflict = false, uploads = false, photo, images = [] } = {}
 ) {
   const user = { id: randomUUID(), email: 'vendor@example.test', app_metadata: { role: 'Vendor' } };
   const store = { id: randomUUID(), name: 'Sample shop', slug: 'sample-shop' };
@@ -21,7 +21,7 @@ export async function openEditor(
     price_amount: 250,
     price_currency: 'CAD',
     inventory: inventory ?? null,
-    images: [],
+    images,
     updated_at: 'initial',
   };
   const attempts = [];
@@ -44,7 +44,8 @@ export async function openEditor(
       (!create && req.method === 'PUT' && path === '/api/v1/products/' + product.id)
     ) {
       let body;
-      if (req.headers['content-type']?.startsWith('multipart/form-data')) {
+      const multipart = req.headers['content-type']?.startsWith('multipart/form-data');
+      if (multipart) {
         const form = await new Response(await buffer(req), { headers: req.headers }).formData();
         body = JSON.parse(form.get('product'));
         files.push(form.get('image'));
@@ -62,7 +63,7 @@ export async function openEditor(
         name: body.name ?? product.name,
         images: body.removeImage
           ? []
-          : files.length
+          : multipart
             ? [{ src: cdn + '/products/photo.webp', main: true }]
             : product.images,
         price_amount: Number(body.price?.amount ?? product.price_amount),

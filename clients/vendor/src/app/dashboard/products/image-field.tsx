@@ -65,7 +65,8 @@ export function ImageField({ enabled, current }: { enabled: boolean; current?: R
             </ShadcnLabel>
             <input
               id="image"
-              name="image"
+              // Omit unused pickers. Multipart decoding can give a blank file a nonempty name.
+              name={preview ? 'image' : undefined}
               type="file"
               ref={input}
               className="block w-full text-sm file:mr-3 file:rounded-md file:border file:bg-white file:px-3 file:py-2"

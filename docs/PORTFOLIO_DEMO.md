@@ -37,7 +37,8 @@ Use a separate test listing, [configured storage](PORTAINER_DEPLOYMENT.md#produc
 2. Enter a price of 1000000. Confirm that the editor reports the 999999.99 maximum and retains the selection. Set a price between 0.01 and 999999.99 with up to two decimal places, then save.
 3. Verify the saved thumbnail in the dashboard. Check the store listing and product detail in the private storefront, then add the item to an empty cart and refresh. Existing cart lines keep their original snapshot. Guest demo artwork stays bundled.
 4. Open the listing in two tabs. Replace the photo in one. In the older tab try to remove it. Expect a conflict and reload before retrying. An independent description edit should keep the new photo. **Remove main image** unlinks only the primary photo when saved. Check that the next photo or a placeholder appears.
-5. Check an unsupported file and a failed save. Keep the draft available for retry. With storage disabled, save a text change and verify the gallery is unchanged.
+5. With uploads enabled, create a listing without choosing a photo. Edit an existing listing, select a replacement, then choose **Clear selection**. Save a price change and verify that the original photo remains. Repeat both saves with the picker untouched and after clearing it.
+6. Check an unsupported file and a failed save. Keep the draft available for retry. With storage disabled, save a text change and verify the gallery is unchanged.
 
 The [vendor](../test/browser/vendor-images.test.mjs) and [storefront](../test/browser/storefront-images.test.mjs) browser tests use local fixtures. The [API tests](../backends/api/test/e2e/product-images.e2e.spec.ts) exercise image processing and the S3 adapter against a local test service. Repeat these steps against the selected storage service before claiming a deployed upload.
 

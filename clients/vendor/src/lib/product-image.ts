@@ -20,14 +20,12 @@ export function productBody(form: FormData, product: object, original?: { imageV
     return { error: 'Choose one image change.' };
   const remove = removal.length === 1;
   if (typeof file === 'string' || form.getAll('image').length > 1) return { error: imageHint };
-  // Empty browser file controls use a zero-byte entry with an empty name.
-  const replace = file && (file.size > 0 || file.name !== '');
-  if (!remove && !replace) return { body: product };
+  if (!remove && !file) return { body: product };
   if (original && !original.imageVersion)
     return { error: 'Reload the product before changing its image.' };
   const imageVersion = original?.imageVersion;
   if (remove) {
-    if (!original || replace) return { error: 'Choose one image change.' };
+    if (!original || file) return { error: 'Choose one image change.' };
     return { body: { ...product, imageVersion, removeImage: true } };
   }
   if (!file || imageError(file)) return { error: imageHint };
