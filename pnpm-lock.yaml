@@ -10,7 +10,7 @@ overrides:
   file-type: '>=21.3.2'
   follow-redirects: 1.16.2
   postcss@<8.5.23: ^8.5.23
-  axios@>=1 <1.20.0: 1.20.0
+  axios@>=1 <1.21.0: 1.21.0
   fast-xml-builder@<1.1.7: 1.1.7
   ws@>=8 <8.23.0: 8.23.0
   uuid@>=9 <11.1.1: 11.1.1
@@ -3511,8 +3511,8 @@ packages:
     resolution: {integrity: sha512-byD6KPdvo72y/wj2T/4zGEvvlis+PsZsn/yPS3pEO+sFpcrqRpX/TJCxvVaEsNeMrfQbCr7w163YqoD9IYwHXw==}
     engines: {node: '>=4'}
 
-  axios@1.20.0:
-    resolution: {integrity: sha512-r8aOh8j9cGKpgQAqpzrUHnSIc6a59Y3Xf/cv8sy1DrHCkZHzQGEuoq1tARk6qSyDdtQGSDgpb9kFlruzPvrgwg==}
+  axios@1.21.0:
+    resolution: {integrity: sha512-YCzXMB53Q9PZBsh7yN7wtapit4WepwcHS2fP8QhGsBxSz5YtgYobV7GGlWlAJi+RxfU77GQTQi2DSLUma42EYA==}
 
   axobject-query@4.1.0:
     resolution: {integrity: sha512-qIj0G9wZbMGNLjLmg1PT6v2mE9AH2zlnADJD/2tC6E00hgmhUOfEB6greHPAfLRSufHqROIUTkw6E+M3lH0PTQ==}
@@ -7917,7 +7917,7 @@ snapshots:
       '@aws-sdk/credential-providers': 3.993.0
       '@smithy/protocol-http': 5.3.13
       '@smithy/signature-v4': 5.3.13
-      axios: 1.20.0
+      axios: 1.21.0
       typescript: 5.9.3
       zod: 4.6.7
     transitivePeerDependencies:
@@ -10062,7 +10062,7 @@ snapshots:
 
   axe-core@4.11.2: {}
 
-  axios@1.20.0:
+  axios@1.21.0:
     dependencies:
       follow-redirects: 1.16.2
       form-data: 4.0.6

@@ -26,5 +26,5 @@ export const AVAILABILITY: Record<
   OUT_OF_STOCK: { label: 'Out of Stock', variant: 'danger', canBuy: false },
   DISCONTINUED: { label: 'Discontinued', variant: 'secondary', canBuy: false },
   COMING_SOON: { label: 'Coming Soon', variant: 'warning', canBuy: false },
-  PRE_ORDER: { label: 'Pre-Order', variant: 'default', canBuy: true },
+  PRE_ORDER: { label: 'Pre-Order', variant: 'default', canBuy: false },
 };

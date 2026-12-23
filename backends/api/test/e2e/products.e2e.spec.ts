@@ -103,6 +103,9 @@ describe('Products (e2e)', () => {
       expect(res.body).toMatchObject({
         name: 'My Widget',
       });
+      for (const key of ['inventory', 'metadata', 'supplierId', 'variants'])
+        expect(res.body).not.toHaveProperty(key);
+      expect(testApp.supabaseClient.from).toHaveBeenCalledWith('catalog_products_v1');
     });
 
     it('returns 404 when product does not exist', async () => {
@@ -140,6 +143,38 @@ describe('Products (e2e)', () => {
         .get('/api/v1/stores/not-a-uuid/products')
         .expect(400);
     });
+  });
+
+  it('reports a stale edit as 409 using the submitted baseline and the authorized store', async () => {
+    const product = buildProduct({ id: '00000000-0000-4000-a000-000000000015', name: 'Changed' });
+    const { __queryBuilder: db, rpc } = testApp.supabaseClient;
+    db.maybeSingle.mockResolvedValueOnce({ data: toProductRow(product), error: null });
+    db.single.mockResolvedValueOnce({
+      data: null,
+      error: { code: '40001', message: 'database detail' },
+    });
+    const res = await request(testApp.app.getHttpServer())
+      .put('/api/v1/products/' + product.id)
+      .set('Authorization', authHeader('admin', { role: 'Admin' }))
+      .send({
+        name: 'New',
+        expected: {
+          name: 'Old',
+          description: null,
+          availability: 'AVAILABLE',
+          price: { amount: '250', currency: 'CAD' },
+          tags: [],
+          isActive: true,
+        },
+      })
+      .expect(409);
+    expect(rpc).toHaveBeenCalledWith('edit_catalog_product', {
+      p_id: product.id,
+      p_store_id: product.storeId,
+      p_expected: { name: 'Old' },
+      p_changes: { name: 'New' },
+    });
+    expect(res.text).not.toContain('database detail');
   });
 
   // ── POST /api/v1/products ─────────────────────────────────────────────────

@@ -117,6 +117,16 @@ test('portfolio import is atomic, additive and replay-safe', async () => {
       );
       await db.exec('reset role');
     }
+    const tidal = async () => (await project()).products.find((p) => p.id === 'tidal');
+    await db.exec(
+      `update public.products set inventory='{"trackQuantity":true,"quantity":0}' where slug='tidal'`
+    );
+    assert.equal((await tidal()).availability, 'OUT_OF_STOCK');
+    assert.equal('inventory' in (await tidal()), false);
+    await db.exec(
+      `update public.products set inventory='{"trackQuantity":true,"quantity":2}' where slug='tidal'`
+    );
+    assert.equal((await tidal()).availability, 'AVAILABLE');
     await db.exec("update public.stores set is_active=false where slug='northline-living'");
     assert.equal((await project()).products.length, 12);
     await db.exec("update public.stores set is_active=true where slug='northline-living'");

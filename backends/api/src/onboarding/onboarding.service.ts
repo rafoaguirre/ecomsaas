@@ -17,9 +17,7 @@ export class OnboardingService {
    * and mark onboarding as complete.
    */
   async onboardStore(input: CreateStoreRequest, user: AuthUser): Promise<StoreResponse> {
-    // 1. Ensure vendor profile exists (idempotent — safe if trigger already created it)
-    await this.vendorsService.ensureProfile(user.id, 'My Business');
-    const store = toStoreResponse(await this.complete.execute(user.id, input));
-    return store;
+    const profile = await this.vendorsService.ensureProfile(user.id, 'My Business');
+    return toStoreResponse(await this.complete.execute(user.id, profile.id, input));
   }
 }

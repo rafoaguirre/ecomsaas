@@ -22,6 +22,7 @@ export interface ProductVariant {
 export interface Product {
   id: string;
   storeId: string;
+  isActive?: boolean;
   name: string;
   slug: string;
   description?: string;

@@ -47,6 +47,22 @@ export interface ProductResponse {
   isLowStock?: boolean;
 }
 
+// Shopper responses omit stock counts, supplier details and arbitrary metadata.
+export type CatalogProduct = Pick<
+  ProductResponse,
+  | 'id'
+  | 'storeId'
+  | 'name'
+  | 'slug'
+  | 'description'
+  | 'price'
+  | 'availability'
+  | 'tags'
+  | 'compareAtPrice'
+> & {
+  images: { src: string; main?: boolean; alt?: string }[];
+};
+
 /**
  * Product summary for lists
  */
@@ -63,6 +79,6 @@ export interface ProductSummary {
  * Product list response
  */
 export interface ProductListResponse {
-  products: ProductResponse[];
+  products: CatalogProduct[];
   totalCount: number;
 }

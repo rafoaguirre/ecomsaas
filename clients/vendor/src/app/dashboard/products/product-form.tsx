@@ -17,19 +17,7 @@ import {
   ShadcnTextarea,
 } from '@ecomsaas/ui/shadcn';
 import { createProduct, updateProduct, type ProductState } from './actions';
-import { PRODUCT_AVAILABILITY, CURRENCIES } from '@/lib/product-utils';
-
-export interface ProductData {
-  id: string;
-  name: string;
-  slug: string;
-  description: string | null;
-  price_amount: number;
-  price_currency: string;
-  availability: string;
-  is_active: boolean;
-  tags: string[];
-}
+import { PRODUCT_AVAILABILITY, CURRENCIES, type ProductData } from '@/lib/product-utils';
 
 interface ProductFormProps {
   product?: ProductData;
@@ -39,7 +27,7 @@ export function ProductForm({ product }: ProductFormProps) {
   const isEdit = !!product;
   const router = useRouter();
   const [state, action, pending] = useActionState<ProductState, FormData>(
-    isEdit ? updateProduct : createProduct,
+    product ? updateProduct.bind(null, product) : createProduct,
     null
   );
 
@@ -53,7 +41,15 @@ export function ProductForm({ product }: ProductFormProps) {
 
   return (
     <form action={action} className="space-y-6">
-      {isEdit && <input type="hidden" name="productId" value={product.id} />}
+      {state?.conflict && (
+        <p role="alert" className="rounded-md border p-3">
+          This product changed during editing.{' '}
+          <a className="underline" href={`/dashboard/products/${product?.id}`}>
+            Reload the current details
+          </a>{' '}
+          before saving again.
+        </p>
+      )}
 
       {/* Basic Info */}
       <ShadcnCard>
@@ -164,6 +160,11 @@ export function ProductForm({ product }: ProductFormProps) {
                 name="currency"
                 defaultValue={product?.price_currency ?? 'CAD'}
               >
+                {product && !CURRENCIES.some((c) => c === product.price_currency) && (
+                  <option value={product.price_currency}>
+                    {product.price_currency} (existing)
+                  </option>
+                )}
                 {CURRENCIES.map((c) => (
                   <option key={c} value={c}>
                     {c}
@@ -183,7 +184,7 @@ export function ProductForm({ product }: ProductFormProps) {
         >
           Cancel
         </ShadcnButton>
-        <ShadcnButton type="submit" disabled={pending}>
+        <ShadcnButton type="submit" disabled={pending || state?.conflict}>
           {pending
             ? isEdit
               ? 'Saving…'

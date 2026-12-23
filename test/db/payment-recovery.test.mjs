@@ -1025,7 +1025,9 @@ describe('commerce and checkout recovery', () => {
     await db.exec(`alter table auth.users add column email text default 'customer@example.com';`);
     await db.exec(migration('20261213000001_commerce_integrity.sql'));
     await db.exec(migration('20261220000001_checkout_recovery.sql'));
+    await db.exec(migration('20261222000001_portfolio_catalog.sql'));
     await db.exec(migration('20261223000001_buyer_cancellation.sql'));
+    await db.exec(migration('20261224000001_catalog_integrity.sql'));
   });
 
   function cancelBuyer(id, step, overrides = {}, role = 'service_role') {
@@ -1055,6 +1057,36 @@ describe('commerce and checkout recovery', () => {
       return rows[0].result;
     });
   }
+
+  test('the last reservation hides purchase eligibility until buyer cancellation releases stock', async () => {
+    await db.exec(`update public.products set inventory='{"trackQuantity":true,"quantity":2}'`);
+    const availability = () =>
+      asRole(
+        'service_role',
+        async () =>
+          (
+            await db.query('select availability from public.catalog_products_v1 where id=$1', [
+              ids.product,
+            ])
+          ).rows[0].availability
+      );
+    assert.equal(await availability(), 'AVAILABLE');
+    const { id } = await pendingCheckout();
+    assert.equal(await availability(), 'OUT_OF_STOCK');
+    await asRole('service_role', () =>
+      db.query(
+        `select id from public.edit_catalog_product($1,$2,'{"name":"Widget"}','{"name":"Renamed"}')`,
+        [ids.product, ids.store]
+      )
+    );
+    assert.equal((await state()).quantity, 0);
+    assert.equal(await cancelBuyer(id, 'claim'), 'ready');
+    assert.equal(await availability(), 'OUT_OF_STOCK');
+    assert.equal(await cancelBuyer(id, 'finish'), 'cancelled');
+    assert.equal(await availability(), 'AVAILABLE');
+    assert.equal((await state()).quantity, 2);
+    assert.equal((await db.query('select name from public.products')).rows[0].name, 'Renamed');
+  });
 
   test('only a trusted caller with the exact buyer, store and purchase can request cancellation', async () => {
     const { id, check } = await pendingCheckout();

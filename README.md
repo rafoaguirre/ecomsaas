@@ -20,6 +20,8 @@ A shopper can discover independent stores, search their products and return to a
 
 ![Sample paid order in transit with line items, delivery fee, packing note, tracking and the next delivery action](docs/media/fulfillment.jpg)
 
+A returning vendor goes straight to the dashboard. The editor saves only the fields that changed and asks the vendor to reload if another editor changed the same field. Hiding a store removes its products from shopper results while preserving the listings in the dashboard.
+
 The vendor dashboard stays private. The screenshots and [walkthrough](docs/media/commerce-demo.mp4) use synthetic data and a simulated order API. In the [separate sandbox checkout](docs/M1_RELEASE_PROOF.md), the NestJS API verifies Stripe webhooks, records payment and updates inventory in PostgreSQL. The two Next.js clients read the same order as it moves through fulfillment.
 
 > **Portfolio Project**: This project demonstrates modern full-stack development practices, clean architecture, monorepo organization, and integration of production technologies including TypeScript, NestJS, Next.js, Supabase, and Stripe.
@@ -238,8 +240,8 @@ Configure [session verification and email redirects](docs/SUPABASE_AUTH.md) for 
 npx supabase db push
 ```
 
-Apply all pending migrations through `20261223000001_buyer_cancellation.sql` before
-the matching backend images. Hosted API startup checks the schema. Payments with
+Apply all pending migrations through `20261224000001_catalog_integrity.sql` before
+the matching backend images. The API and worker check `backend_ready_20261224()` on startup. Payments with
 a mismatched capture stay in review, and stale cleanup requires a record of the
 stock actually deducted. For a new cloud demo, follow the
 [first deployment guide](./infra/terraform/README.md#first-demo-deployment).

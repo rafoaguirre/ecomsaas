@@ -19,7 +19,7 @@ Actual API and worker images have been started and exercised, including HTTP
 startup, Redis-backed consumption, restart, and duplicate-delivery paths using
 synthetic external-service credentials. Terraform validation and PostgreSQL
 upgrade/rollback compatibility regressions also passed. Apply the pending
-migrations through `20261223000001` before the updated backend images, with producers paused
+migrations through `20261224000001` before the updated backend images, with producers paused
 and consumers drained as described in the [upgrade runbook](../infra/terraform/README.md#backend-upgrade-and-rollback).
 Live GCP IAM, domain ownership, certificate activation, provider integrations,
 and capacity remain environment validation work. Local image checks do not
@@ -132,7 +132,9 @@ instrumentation only when it answers an operational question.
 - [x] Preserve store setup and settings entries on validation errors and explain address visibility. Local browser tests covered a duplicate slug and a lost response after successful creation.
 - [x] Check mobile navigation, cart actions, checkout, order detail and vendor fulfillment in Chrome at 320, 375, 430, 768 and 1280 CSS pixels. Local fixtures included a CAD 12.50 Stripe test order and separate fulfillment checks at every width.
 - [x] Offer [sign-out during vendor setup](../clients/vendor/src/app/onboarding/page.tsx) independently of store form validation.
-- [ ] Check vendor signup through a first listing in a disposable test project, including a fresh confirmation email, duplicate slug correction, retry after a lost response, sign-out and returning-vendor routing. Keep the setup form from reopening accidentally after completion.
+- [x] Limit shopper listings to active stores and products, reflect reservations in availability and verify seller identity before rendering product details.
+- [x] Preserve independent product edits, report stale fields and reuse the original store when setup is retried. [Database regressions](../test/db/catalog-integrity.test.mjs) cover owner access and setup recovery.
+- [ ] Check vendor signup through a first listing in a disposable test project, including a fresh confirmation email, duplicate slug correction, retry after a lost response, sign-out and returning-vendor routing. Verify that reopening setup returns to the original dashboard.
 - [ ] Before onboarding real sellers, approve the public business address policy. The public store API and invoice include the full address. If only locality should be public, revise the public contract, mapper and database read policies, then verify invoices separately.
 - [ ] Obtain approved Privacy Policy and Terms of Service content or destinations. Restore the footer links and verify both while signed out.
 

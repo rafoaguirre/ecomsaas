@@ -48,6 +48,9 @@ export class ProductModel extends AggregateRoot<Product> implements Product {
   get storeId(): string {
     return this.props.storeId;
   }
+  get isActive(): boolean {
+    return this.props.isActive ?? true;
+  }
   get name(): string {
     return this.props.name;
   }
@@ -192,7 +195,7 @@ export class ProductModel extends AggregateRoot<Product> implements Product {
    * Whether the product is available for purchase (in stock + active).
    */
   isAvailable(): boolean {
-    return this.availability === ProductAvailability.Available && this.isInStock();
+    return this.isActive && this.availability === ProductAvailability.Available && this.isInStock();
   }
 
   // ---------------------------------------------------------------------------
@@ -210,6 +213,7 @@ export class ProductModel extends AggregateRoot<Product> implements Product {
         | 'images'
         | 'categoryId'
         | 'supplierId'
+        | 'isActive'
         | 'availability'
         | 'inventory'
         | 'tags'
@@ -225,6 +229,7 @@ export class ProductModel extends AggregateRoot<Product> implements Product {
       images: input.images ?? this.images,
       categoryId: input.categoryId ?? this.categoryId,
       supplierId: input.supplierId ?? this.supplierId,
+      isActive: input.isActive ?? this.isActive,
       availability: input.availability ?? this.availability,
       inventory: input.inventory ?? this.inventory,
       tags: input.tags ?? this.tags,

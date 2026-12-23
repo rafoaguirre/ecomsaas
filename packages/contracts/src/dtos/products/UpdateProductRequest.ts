@@ -6,6 +6,15 @@ import type { ImageUpload } from '@ecomsaas/domain/value-objects';
  * Update product request
  */
 export interface UpdateProductRequest {
+  /** Original vendor form values. Only changed fields are compared. */
+  expected?: {
+    name: string;
+    description: string | null;
+    price: MoneyDTO;
+    tags: string[];
+    availability: ProductAvailability;
+    isActive: boolean;
+  };
   isActive?: boolean;
   name?: string;
   description?: string;

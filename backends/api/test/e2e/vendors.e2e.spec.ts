@@ -49,6 +49,51 @@ describe('Vendors (e2e)', () => {
     resetFactories();
   });
 
+  it('returns the original hidden store on a changed-slug onboarding retry', async () => {
+    const { __queryBuilder: db, rpc } = testApp.supabaseClient;
+    const vendor = buildVendorProfile({ userId: USER_ID });
+    const address = {
+      street: '1 Example',
+      city: 'Example',
+      province: 'ON',
+      country: 'CA',
+      postalCode: 'A1A 1A1',
+    };
+    const createdAt = new Date().toISOString();
+    db.maybeSingle.mockResolvedValueOnce({ data: toVendorProfileRow(vendor), error: null });
+    db.single.mockResolvedValueOnce({
+      data: {
+        id: 'original',
+        vendor_profile_id: vendor.id,
+        slug: 'first-shop',
+        name: 'First',
+        store_type: 'GENERAL',
+        address,
+        is_active: false,
+        metadata: {},
+        created_at: createdAt,
+        updated_at: createdAt,
+      },
+      error: null,
+    });
+    const res = await request(testApp.app.getHttpServer())
+      .post('/api/v1/onboarding/store')
+      .set('Authorization', authHeader(USER_ID))
+      .send({
+        name: 'Second',
+        slug: 'second-shop',
+        address,
+        storeType: 'GENERAL',
+        vendorProfileId: 'ignored',
+      })
+      .expect(201);
+    expect(res.body).toMatchObject({ id: 'original', slug: 'first-shop', isActive: false });
+    expect(rpc).toHaveBeenCalledWith('complete_initial_store', {
+      p_user_id: USER_ID,
+      p_store: expect.objectContaining({ vendor_profile_id: vendor.id, slug: 'second-shop' }),
+    });
+  });
+
   it.each([
     ['/api/v1/onboarding/store', 'Customer'],
     ['/api/v1/onboarding/store', 'Buyer'],

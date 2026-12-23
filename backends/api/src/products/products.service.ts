@@ -11,6 +11,7 @@ import { NotImplementedException } from '@nestjs/common';
 import type {
   CreateProductRequest,
   UpdateProductRequest,
+  CatalogProduct,
   ProductResponse,
   ProductListResponse,
   ProductSearchQuery,
@@ -21,6 +22,7 @@ import type { AuthUser } from '../auth/types/auth-user';
 import { PRODUCT_REPOSITORY, PRODUCT_STORAGE } from './product.tokens';
 import { OwnershipVerifier } from '../common/authorization/ownership-verifier';
 import {
+  toCatalogProduct,
   toProductResponse,
   toProductListResponse,
   toProductSearchResponse,
@@ -51,14 +53,14 @@ export class ProductsService {
     @Inject('PRODUCT_IDS') private readonly idGenerator: IdGenerator
   ) {}
 
-  async getById(id: string): Promise<ProductResponse> {
+  async getById(id: string): Promise<CatalogProduct> {
     const result = await this.productRepository.findById(id, { activeOnly: true });
 
     if (result.isErr()) {
       throw result.error;
     }
 
-    return toProductResponse(result.value);
+    return toCatalogProduct(result.value);
   }
 
   async create(request: CreateProductRequest, user: AuthUser): Promise<ProductResponse> {
@@ -107,10 +109,13 @@ export class ProductsService {
     request: UpdateProductRequest,
     user: AuthUser
   ): Promise<ProductResponse> {
-    await this.ownership.verifyProductOwnership(id, user, this.productRepository);
+    const product = await this.getProduct.execute({ identifier: id });
+    if (product.isErr()) throw product.error;
+    await this.ownership.verifyStoreOwnership(product.value.storeId, user);
 
     const input: UpdateProductInput = {
-      id,
+      product: product.value,
+      expected: request.expected && { ...request.expected, price: toMoney(request.expected.price) },
       isActive: request.isActive,
       name: request.name,
       description: request.description,

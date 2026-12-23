@@ -119,7 +119,7 @@ Full list: [Stripe Testing Docs](https://docs.stripe.com/testing)
 
 ### Interrupted payments and upgrades
 
-Apply migrations through `20261223000001_buyer_cancellation.sql` before the API and worker. Check `public.backend_ready_20261223()` under the service role. Release the storefront after the API, then reload open checkout tabs. Roll back compatible images together and keep the additive migration.
+Apply migrations through `20261224000001_catalog_integrity.sql` before the API and worker. Check `public.backend_ready_20261224()` under the service role. Release the storefront after the API, then reload open checkout tabs. Roll back compatible images together and keep the additive migration.
 
 - **Original browser.** A saved attempt can restore a missing link through the authenticated lookup. The saved purchase needs the original cart lines and address. Conflicting or malformed evidence blocks approval.
 - **New device or cleared storage.** Open the original order. The authenticated order read provides the review details. Only **Continue to payment** requests the existing intent through `POST /api/v1/stores/:storeId/checkout/:orderId/recover` in `resume` mode. It cannot create an order, reserve stock or replace an intent. No cart quantities are inferred from the order.

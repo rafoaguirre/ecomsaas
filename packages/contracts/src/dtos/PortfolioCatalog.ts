@@ -1,21 +1,7 @@
 import type { PublicStoreResponse } from './stores/StoreResponse';
-import type { ProductResponse } from './products/ProductResponse';
+import type { CatalogProduct } from './products/ProductResponse';
 
-// The public route uses slugs for both ids. No database identifiers or raw rows cross this boundary.
-export type CatalogProduct = Pick<
-  ProductResponse,
-  | 'id'
-  | 'storeId'
-  | 'name'
-  | 'slug'
-  | 'description'
-  | 'price'
-  | 'availability'
-  | 'tags'
-  | 'compareAtPrice'
-> & {
-  images: { src: string; main?: boolean; alt?: string }[];
-};
+// The guest route uses slugs as both store and product IDs.
 export type CatalogStore = Pick<
   PublicStoreResponse,
   'id' | 'slug' | 'name' | 'description' | 'storeType' | 'coverImage' | 'createdAt'

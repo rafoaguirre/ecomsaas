@@ -43,6 +43,11 @@ export const UpdateStoreRequestSchema = z.object({
   metadata: MetadataSchema.optional(),
 });
 
+// The catalog database and checkout do not support pre-orders.
+const catalogAvailability = z
+  .nativeEnum(ProductAvailability)
+  .refine((value) => value !== ProductAvailability.PreOrder, 'Pre-orders are not supported');
+
 const catalogPrice = MoneyInputSchema.refine(
   ({ currency, amount }) => supportsCheckoutCurrency(currency) && Number(amount) <= 99999999,
   'Choose a supported catalog currency and at most 99999999 minor units'
@@ -57,7 +62,7 @@ export const CreateProductRequestSchema = z.object({
   images: z.array(ImageUploadSchema).optional(),
   categoryId: z.string().min(1).optional(),
   supplierId: z.string().min(1).optional(),
-  availability: z.nativeEnum(ProductAvailability).optional(),
+  availability: catalogAvailability.optional(),
   inventory: z
     .object({
       trackQuantity: z.boolean(),
@@ -80,6 +85,17 @@ export const CreateProductRequestSchema = z.object({
 });
 
 export const UpdateProductRequestSchema = z.object({
+  expected: z
+    .object({
+      name: z.string(),
+      description: z.string().nullable(),
+      price: MoneyInputSchema,
+      tags: z.array(z.string()),
+      availability: z.nativeEnum(ProductAvailability),
+      isActive: z.boolean(),
+    })
+    .strict()
+    .optional(),
   isActive: z.boolean().optional(),
   name: z.string().min(1).optional(),
   description: z.string().optional(),
@@ -88,7 +104,7 @@ export const UpdateProductRequestSchema = z.object({
   images: z.array(ImageUploadSchema).optional(),
   categoryId: z.string().min(1).optional(),
   supplierId: z.string().min(1).optional(),
-  availability: z.nativeEnum(ProductAvailability).optional(),
+  availability: catalogAvailability.optional(),
   inventory: z
     .object({
       trackQuantity: z.boolean().optional(),

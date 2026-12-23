@@ -1,11 +1,12 @@
 import type { ProductAvailability } from '@ecomsaas/domain/enums';
 import type { Money, Image } from '@ecomsaas/domain/value-objects';
-import type { ProductModel, Result, NotFoundError } from '@ecomsaas/domain';
+import type { ProductModel, Result } from '@ecomsaas/domain';
 import { err } from '@ecomsaas/domain';
-import type { ProductRepository } from '../../ports';
+import type { ProductRepository, ProductEditBaseline } from '../../ports';
 
 export interface UpdateProductInput {
-  id: string;
+  product: ProductModel;
+  expected?: ProductEditBaseline;
   isActive?: boolean;
   name?: string;
   description?: string;
@@ -27,31 +28,22 @@ export interface UpdateProductInput {
 /**
  * UpdateProduct use case.
  *
- * Loads the product, applies editable fields via the aggregate
+ * Uses the authorized product snapshot, applies edits via the aggregate
  * (preserving invariants via the constructor validation), then persists.
  */
 export class UpdateProduct {
-  constructor(
-    private readonly productRepository: Pick<ProductRepository, 'findById' | 'updateCatalog'>
-  ) {}
+  constructor(private readonly productRepository: Pick<ProductRepository, 'updateCatalog'>) {}
 
-  async execute(input: UpdateProductInput): Promise<Result<ProductModel, NotFoundError | Error>> {
-    const findResult = await this.productRepository.findById(input.id);
-
-    if (findResult.isErr()) {
-      return err(findResult.error);
-    }
-
-    const current = findResult.value;
+  async execute(input: UpdateProductInput): Promise<Result<ProductModel, Error>> {
+    const { product: current, expected, inventory, metadata, ...fields } = input;
 
     const updatedInventory =
-      input.inventory !== undefined
+      inventory !== undefined
         ? {
-            trackQuantity:
-              input.inventory.trackQuantity ?? current.inventory?.trackQuantity ?? false,
-            quantity: input.inventory.quantity ?? current.inventory?.quantity ?? 0,
-            ...(input.inventory.lowStockThreshold !== undefined
-              ? { lowStockThreshold: input.inventory.lowStockThreshold }
+            trackQuantity: inventory.trackQuantity ?? current.inventory?.trackQuantity ?? false,
+            quantity: inventory.quantity ?? current.inventory?.quantity ?? 0,
+            ...(inventory.lowStockThreshold !== undefined
+              ? { lowStockThreshold: inventory.lowStockThreshold }
               : current.inventory?.lowStockThreshold !== undefined
                 ? { lowStockThreshold: current.inventory.lowStockThreshold }
                 : {}),
@@ -59,12 +51,16 @@ export class UpdateProduct {
         : current.inventory;
 
     try {
-      const updated = current.editCatalog({ ...input, inventory: updatedInventory });
-      return this.productRepository.updateCatalog(updated, {
-        isActive: input.isActive,
-        inventoryChanged: input.inventory !== undefined,
-        previousInventory: current.inventory,
-      });
+      const updated = current.editCatalog({ ...fields, inventory: updatedInventory, metadata });
+      return this.productRepository.updateCatalog(
+        current,
+        {
+          ...fields,
+          inventory: inventory === undefined ? undefined : updated.inventory,
+          metadata: metadata === undefined ? undefined : updated.metadata,
+        },
+        expected
+      );
     } catch (error) {
       return err(error as Error);
     }

@@ -1,10 +1,11 @@
 import type {
+  CatalogProduct,
   ProductResponse,
   ProductListResponse,
   ProductSummary,
   ProductSearchResponse,
 } from '@ecomsaas/contracts';
-import type { ProductModel } from '@ecomsaas/domain';
+import { ProductAvailability, type ProductModel } from '@ecomsaas/domain';
 import type { Money } from '@ecomsaas/domain';
 
 function toMoneyResponse(money: Money) {
@@ -41,12 +42,33 @@ export function toProductResponse(product: ProductModel): ProductResponse {
   };
 }
 
+function shopperAvailability(product: ProductModel) {
+  return product.availability === 'AVAILABLE' && !product.isInStock()
+    ? ProductAvailability.OutOfStock
+    : product.availability;
+}
+
+export function toCatalogProduct(product: ProductModel): CatalogProduct {
+  return {
+    id: product.id,
+    storeId: product.storeId,
+    name: product.name,
+    slug: product.slug,
+    description: product.description,
+    price: toMoneyResponse(product.price),
+    compareAtPrice: product.compareAtPrice ? toMoneyResponse(product.compareAtPrice) : undefined,
+    images: product.images.map(({ src, alt, main }) => ({ src, alt, main })),
+    availability: shopperAvailability(product),
+    tags: product.tags,
+  };
+}
+
 export function toProductListResponse(
   products: ProductModel[],
   totalCount: number
 ): ProductListResponse {
   return {
-    products: products.map(toProductResponse),
+    products: products.map(toCatalogProduct),
     totalCount,
   };
 }
@@ -61,7 +83,7 @@ export function toProductSummary(product: ProductModel): ProductSummary {
       currency: product.price.currency,
     },
     mainImage: product.images?.[0]?.src,
-    availability: product.availability,
+    availability: shopperAvailability(product),
   };
 }
 

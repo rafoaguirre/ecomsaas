@@ -36,14 +36,21 @@ async function vendorContext(userId: string) {
     .limit(1)
     .maybeSingle();
   if (error) throw new Error('Store lookup failed');
-  return store ? { vendorProfile, store } : null;
+  return { vendorProfile, store };
+}
+
+export async function onboardingState() {
+  const user = await getAuthUser();
+  const context = await vendorContext(user.id);
+  if (context?.store) redirect('/dashboard');
+  return context?.vendorProfile.onboarding_completed ? 'missing-store' : 'new';
 }
 // The dashboard header and page share this lookup within one server render.
 export const requireVendorContext = cache(async () => {
   const user = await getAuthUser();
   const context = await vendorContext(user.id);
-  if (!context) redirect('/onboarding');
-  return { ...context, user };
+  if (!context?.store) redirect('/onboarding');
+  return { ...context, store: context.store, user };
 });
 export async function requireStoreId() {
   return (await requireVendorContext()).store.id as string;
@@ -57,7 +64,7 @@ export async function getStoreIdForAction(): Promise<{ storeId: string } | { err
   if (!canManageStore(user.app_metadata?.role)) return { error: 'Sign in with a vendor account.' };
   try {
     const context = await vendorContext(user.id);
-    return context ? { storeId: context.store.id } : { error: 'Store not found.' };
+    return context?.store ? { storeId: context.store.id } : { error: 'Store not found.' };
   } catch {
     return { error: 'Unable to load store. Try again.' };
   }

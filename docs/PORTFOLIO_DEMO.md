@@ -12,10 +12,11 @@ Use a disposable private project for this journey, with a separate test vendor f
 
 1. Register a vendor, check the masked email prompt and follow the confirmation in the same browser. Confirm that a new vendor lands on store setup. Select **Sign Out** with the form empty, verify the login screen and sign back in. Confirm no store was created.
 2. Check slug generation, address validation and the public-address notice. Try a slug reserved by a different fixture vendor. Correct the conflict and ensure the second step retains the entered address.
-3. Submit once, verify the store and empty dashboard, then sign out and sign in again. Confirm the same store loads. Test interruption and retry in isolation and check for duplicate stores.
-4. Create a sample listing, confirm it is visible only in the intended environment and check its inventory. Verify that a second vendor cannot edit it.
+3. Open setup in two tabs. Submit the first, verify the hidden store and empty dashboard, then retry the other with a different slug. Verify a single store, including after a lost response. Sign out, sign back in and open `/onboarding` directly. Confirm it returns to the same dashboard.
+4. Create a listing and verify that a second vendor cannot edit it. Verify that shoppers only see it when both the store and product are active. In two tabs, change the name and price separately and confirm both survive. Repeat with two names and expect a reload prompt on the stale save.
+5. Reserve the last unit in a private test checkout. Refresh the listing and verify it shows **Out of Stock**. Cancel the unpaid checkout and refresh again. Verify that purchasing is available once inventory returns.
 
-A local browser check with simulated Auth and API responses covered registration, confirmation, the duplicate slug correction, dashboard arrival and sign-out. The setup page now has a [separate sign-out form](../clients/vendor/src/app/onboarding/page.test.ts). A returning vendor could reopen setup after store creation in the earlier check. Returning-vendor routing and live onboarding through the first listing remain on the [delivery plan](IMPLEMENTATION_PLAN.md#active-delivery-milestones).
+A local browser check with simulated Auth and API responses covered registration, confirmation, the duplicate slug correction, dashboard arrival and sign-out. The setup page now has a [separate sign-out form](../clients/vendor/src/app/onboarding/page.test.ts). The [routing tests](../clients/vendor/src/lib/auth.test.ts) cover returning vendors. Live verification through the first listing remains on the [delivery plan](IMPLEMENTATION_PLAN.md#active-delivery-milestones).
 
 ## Import three shops and 18 products
 
@@ -25,7 +26,7 @@ The [SQL script](../scripts/ops/demo-catalog.sql) adds six CAD listings per shop
 2. Register and confirm **three separate test vendor accounts** using the vendor app. Stop at onboarding, before creating a shop. The dashboard selects the first shop for each vendor. Use controlled test addresses, distinct from real sellers. Copy each Auth **user UUID** privately from the intended Supabase project.
 3. Open a private copy of the script in that project's SQL editor. In `owners`, replace `array[null, null, null]` with `array['<coffee-user-uuid>', '<home-user-uuid>', '<outdoors-user-uuid>']`. The order is Atlantic Roasters, Northline Living, Harbour & Field. Keep the identifiers out of Git.
 4. Leave `mode` at `'preview'` and run the whole block. Check the result notice for **3 new stores, 18 new products** on a fresh import. For a local copy outside the repository, an alternative is `psql -X -v ON_ERROR_STOP=1 -d "service=ecomsaas_test" -f /private/path/catalog.sql` with an existing secure PostgreSQL service definition.
-5. Confirm the target and change only `mode` to `'apply-test-catalog'`. Run once. Repeat the preview and expect zero additions. Allow the storefront cache to refresh, then open each shop. Check the vendor inventory and one buyer cart with a separate test buyer.
+5. Confirm the target and change only `mode` to `'apply-test-catalog'`. Run once. Repeat the preview and expect zero additions. Refresh the storefront and open each shop. Check the vendor inventory and one buyer cart with a separate test buyer.
 
 An invalid account, duplicate owner, existing unrelated shop (including hidden shops), conflicting slug or incomplete marked catalog aborts the transaction. A replay skips existing marked listings, preserving price and stock changes. It does not reset inventory or resurrect a removed listing. Use the vendor dashboard to hide a demo shop and deactivate its listings after completing outstanding orders. Keep order history. For a pristine reset, use a disposable database.
 

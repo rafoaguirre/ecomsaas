@@ -1,6 +1,6 @@
-import { ConcurrencyError } from '@ecomsaas/domain';
+import { ConcurrencyError, ValidationError } from '@ecomsaas/domain';
 import { Inject, Injectable } from '@nestjs/common';
-import type { StoreRepository } from '@ecomsaas/application/ports';
+import type { StoreRepository, InitialStoreRepository } from '@ecomsaas/application/ports';
 import { NotFoundError, StoreModel, err, ok, type Result } from '@ecomsaas/domain';
 import type { SupabaseClient } from '@ecomsaas/infrastructure/database';
 import { SUPABASE_CLIENT } from '../../database';
@@ -48,7 +48,7 @@ function getVendorName(
 }
 
 @Injectable()
-export class SupabaseStoreRepository implements StoreRepository {
+export class SupabaseStoreRepository implements StoreRepository, InitialStoreRepository {
   constructor(@Inject(SUPABASE_CLIENT) private readonly supabase: SupabaseClient) {}
 
   async findById(id: string): Promise<Result<StoreModel, NotFoundError>> {
@@ -162,8 +162,8 @@ export class SupabaseStoreRepository implements StoreRepository {
     };
   }
 
-  async save(store: StoreModel): Promise<Result<StoreModel, Error>> {
-    const payload = {
+  private payload(store: StoreModel) {
+    return {
       id: store.id,
       vendor_profile_id: store.vendorProfileId,
       name: store.name,
@@ -180,10 +180,28 @@ export class SupabaseStoreRepository implements StoreRepository {
       created_at: store.createdAt.toISOString(),
       updated_at: store.updatedAt.toISOString(),
     };
+  }
 
+  async completeInitialStore(userId: string, draft: StoreModel) {
+    const { data, error } = await this.supabase
+      .rpc('complete_initial_store', {
+        p_user_id: userId,
+        p_store: this.payload(draft),
+      })
+      .single<StoreRow>();
+    if (error?.code === '23505')
+      throw new ValidationError('Store slug is already in use', { field: 'slug' });
+    if (error?.code === '40001')
+      throw new ConcurrencyError('Check your existing store before continuing.');
+    if (error || !data || data.vendor_profile_id !== draft.vendorProfileId)
+      throw new Error('Could not confirm initial store setup');
+    return this.toStoreModel(data);
+  }
+
+  async save(store: StoreModel): Promise<Result<StoreModel, Error>> {
     const { data, error } = await this.supabase
       .from('stores')
-      .upsert(payload)
+      .upsert(this.payload(store))
       .select('*, vendor_profiles!inner(business_name)')
       .limit(1)
       .single<StoreRow>();
