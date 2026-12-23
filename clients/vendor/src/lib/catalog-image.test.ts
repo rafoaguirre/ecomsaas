@@ -19,6 +19,14 @@ it('resolves bundled images on the storefront and uploaded images on the allowed
   expect(vendorImagePolicy()).toBe("img-src 'self' blob: " + shop + ' ' + cdn);
 });
 
+it('previews the same primary entry as the catalog when old image flags are malformed', () => {
+  const legacy = { src: bundled, main: 'false' };
+  const selected = { src: uploaded, main: true };
+  expect(thumbnailSource([legacy, selected])).toBe(uploaded);
+  expect(thumbnailSource([null, { main: true }, legacy, selected])).toBe(uploaded);
+  expect(thumbnailSource([null, legacy, { src: uploaded, main: 'true' }])).toBe(shop + bundled);
+});
+
 it('rejects unapproved vendor sources even when the browser can load previews or bundled images', () => {
   for (const src of [
     shop + '/arbitrary.png',

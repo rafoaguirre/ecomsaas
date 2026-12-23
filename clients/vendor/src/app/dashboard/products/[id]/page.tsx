@@ -38,7 +38,7 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
         product={{ ...details, imageVersion }}
         uploadsEnabled={await imageUploadsEnabled()}
         currentImage={
-          gallery.length ? (
+          gallery.some((image) => typeof image?.src === 'string') ? (
             <CatalogThumbnail images={gallery} size={112} alt="Current product image" />
           ) : undefined
         }

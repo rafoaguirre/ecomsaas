@@ -19,7 +19,10 @@ export function catalogImage(src: unknown) {
 // Return only the display fields, never the original image object.
 export function productImage(images: unknown) {
   if (!Array.isArray(images)) return;
-  const main = images.find((image) => image?.main) ?? images[0];
+  // Match the catalog projection and image edits, even for legacy rows. A
+  // blocked primary gets a placeholder, never a different photo to edit.
+  const gallery = images.filter((image) => typeof image?.src === 'string');
+  const main = gallery.find((image) => image.main === true) ?? gallery[0];
   const source = catalogImage(main?.src);
   if (!source) return;
   return { ...source, alt: typeof main.alt === 'string' ? main.alt : undefined };

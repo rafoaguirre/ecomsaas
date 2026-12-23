@@ -67,10 +67,11 @@ export async function prepareProductImage(
   remove = false
 ) {
   if (!file && !remove) return undefined;
-  const index = Math.max(
-    0,
-    current.findIndex((image) => image?.main === true)
-  );
+  // Choose from the same entries as the shopper projection, but keep the
+  // original array indices so malformed legacy entries survive the edit.
+  const hasSource = (image: Image) => typeof image?.src === 'string';
+  const primary = current.findIndex((image) => hasSource(image) && image.main === true);
+  const index = primary < 0 ? current.findIndex(hasSource) : primary;
   const remaining = current.filter((_, i) => i !== index);
   if (!file) return { images: remaining };
 

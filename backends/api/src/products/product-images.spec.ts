@@ -80,6 +80,21 @@ it('replaces only the primary photo and keeps existing files and secondary entri
   expect(bucket.objects.delete).not.toHaveBeenCalled();
 });
 
+it('targets only the previewed primary entry when editing a malformed legacy gallery', async () => {
+  const legacy = { ...gallery[0], main: 'false' };
+  const missing = { main: true };
+  const images = [null, missing, legacy, gallery[1]] as unknown as typeof gallery;
+  const remaining = [null, missing, legacy];
+  expect((await prepareProductImage(null, images, undefined, true))?.images).toEqual(remaining);
+  const replacement = await prepareProductImage(storage(), images, await file());
+  expect(replacement?.images.slice(1)).toEqual(remaining);
+  const fallback = [null, legacy, { ...gallery[1], main: 'true' }] as unknown as typeof gallery;
+  expect((await prepareProductImage(null, fallback, undefined, true))?.images).toEqual([
+    null,
+    fallback[2],
+  ]);
+});
+
 it('sanitizes provider failures and never deletes a preexisting image', async () => {
   const bucket = storage();
   bucket.objects.put.mockRejectedValueOnce(new Error('provider detail'));
