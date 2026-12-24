@@ -28,7 +28,7 @@ import { PaymentForm } from '@/components/payment-form';
 type Screen =
   | Recovery
   | Reopened
-  | { kind: 'checking' | 'blocked' | 'throttled' | 'done' | 'retired' | 'opening' }
+  | { kind: 'checking' | 'refreshing' | 'blocked' | 'throttled' | 'done' | 'retired' | 'opening' }
   | { kind: 'confirm'; intent: string; issue?: PaymentIssue };
 
 const recoveryGuidance = {
@@ -50,7 +50,7 @@ export function OrderRecovery({
   referenceId,
   storeId,
   storeName,
-  cancelled,
+  cancelled = false,
   paid,
   cancellation,
 }: RecoveryTarget & {
@@ -75,6 +75,16 @@ export function OrderRecovery({
     void inspectRecovery(cart, { id, storeId, referenceId, paid, cancelled }, request.signal)
       .then((next) => {
         if (request.signal.aborted) return;
+        if (
+          (next.kind === 'conflict' || next.kind === 'legacy') &&
+          (next.paid !== paid || next.cancelled !== cancelled)
+        ) {
+          // A changed summary remounts recovery. Keep all actions hidden if
+          // refresh fails or returns the same stale page.
+          setScreen({ kind: 'refreshing' });
+          router.refresh();
+          return;
+        }
         if (next.kind === 'verify' && !paid) router.refresh();
         setScreen(next);
       })
@@ -136,6 +146,13 @@ export function OrderRecovery({
     </ShadcnButton>
   );
   if (screen.kind === 'done' || (screen.kind === 'unlinked' && (paid || cancelled))) return null;
+  if (screen.kind === 'refreshing')
+    return (
+      <p role="status" className="mb-5">
+        The order status changed. If payment still shows as pending, reload this page before trying
+        again.
+      </p>
+    );
   if (screen.kind === 'retired')
     return (
       <p role="status" className="mb-5">
@@ -146,11 +163,7 @@ export function OrderRecovery({
     return (
       <section className="mb-6 space-y-3 rounded-lg border border-border bg-white p-5">
         <h2 className="font-semibold">
-          {screen.cancelled
-            ? 'This order was cancelled'
-            : screen.paid
-              ? 'This order was paid'
-              : 'Earlier checkout'}
+          {screen.cancelled ? 'This order was cancelled' : 'This order was paid'}
         </h2>
         <p>
           {screen.kind === 'conflict'

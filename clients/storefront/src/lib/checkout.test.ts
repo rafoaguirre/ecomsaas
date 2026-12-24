@@ -1231,6 +1231,32 @@ describe('checkout recovery', () => {
       expect(localStorage.getItem(pending)).toBe(before);
       expect(post).not.toHaveBeenCalled();
     });
+    it.each(['PAID', 'CANCELLED'])(
+      'uses the verified %s state for older checkout links when the page is still pending',
+      async (status) => {
+        const { stored } = await linked();
+        interrupt('legacy');
+        stored.payment.status = status;
+        stored.status = status === 'PAID' ? 'CONFIRMED' : 'CANCELLED';
+        get.mockImplementation(async (url: string) =>
+          url.includes('/checkout/') ? { orderId: target.id } : stored
+        );
+        const result = await inspectRecovery(cart, { ...target, paid: false, cancelled: false });
+        expect(result).toMatchObject({
+          kind: 'legacy',
+          paid: status === 'PAID',
+          cancelled: status === 'CANCELLED',
+        });
+        if (result.kind !== 'legacy') throw Error('Missing legacy link');
+        // A different terminal result must not retire the verified link.
+        stored.payment.status = status === 'PAID' ? 'CANCELLED' : 'PAID';
+        stored.status = status === 'PAID' ? 'CANCELLED' : 'CONFIRMED';
+        await expect(finishEarlierCheckout(cart, result)).rejects.toThrow();
+        expect(localStorage.getItem(key)).toBeTruthy();
+        expect(localStorage.getItem(pending)).toBeTruthy();
+        expect(post).not.toHaveBeenCalled();
+      }
+    );
     it('retires an older verified payment only on request and never subtracts from the new cart', async () => {
       const { stored } = await linked();
       interrupt('legacy');
