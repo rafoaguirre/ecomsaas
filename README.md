@@ -74,7 +74,7 @@ flowchart LR
 - **Multi-Tenant Stores**: Vendors manage stores accessible through `/stores/[slug]`; custom subdomain routing remains planned
 - **Marketplace**: Central discovery platform for all vendor stores
 - **Account access** — Customers shop and vendors manage stores with separate accounts. Both apps offer a way to switch accounts before entering shipping or store details.
-- **Order recovery** — Sign back into the original account and open **My Orders → Review payment** to resume an eligible reservation, even on a different device. Review the items, total and shipping address before paying. You can [correct shipping](docs/STRIPE_SETUP.md#correct-shipping-on-an-unpaid-order) on an eligible unpaid order. If another device already reserved those items, choose **Review existing order**. Without a matching browser receipt, the current cart stays unchanged. [Recovery instructions](docs/STRIPE_SETUP.md#interrupted-payments-and-upgrades) cover lost responses, earlier purchases and uncertain outcomes.
+- **Order recovery** — Sign back into the original account and open **My Orders → Review payment** to resume an eligible reservation, even on a different device. Review the items, total and shipping address before paying. You can [correct shipping](docs/STRIPE_SETUP.md#correct-shipping-on-an-unpaid-order) on an eligible unpaid order. If checkout flags an earlier purchase, choose **Review existing order** to check its status. After payment or cancellation, **Allow a new purchase** clears the old checkout link without placing an order. Without a matching browser receipt, the current cart stays unchanged. [Recovery instructions](docs/STRIPE_SETUP.md#interrupted-payments-and-upgrades) cover lost responses, earlier purchases and uncertain outcomes.
 - **Multi-Vendor Cart**: Customers shop across stores, with a separate order and payment per store. Each buyer has a separate browser cart and can review guest items before moving them into an empty cart
 - **Stripe Payments**: Payment processing with provider-neutral gateway abstraction
 - **Clean Architecture**: Shared domain and application layers with ports & adapters
@@ -164,7 +164,7 @@ ecomsaas/
 
 - **Node.js**: v24.10.0 (see `.nvmrc`)
 - **pnpm**: 10.24.0+
-- **Supabase CLI**: For local database or migration management — [install guide](https://supabase.com/docs/guides/cli/getting-started)
+- **Supabase CLI** comes with the workspace development dependencies. Use `pnpm exec supabase` from the repository root after installation.
 - **Stripe CLI** _(optional)_: For testing webhooks locally — `brew install stripe/stripe-cli/stripe`
 - **Foundry** _(optional)_: For smart contract development — [install guide](https://book.getfoundry.sh/getting-started/installation)
 - **Docker** _(optional)_: For running Redis locally — [install guide](https://docs.docker.com/get-docker/)
@@ -239,10 +239,25 @@ Configure [session verification and email redirects](docs/SUPABASE_AUTH.md) for 
 
 ### Database Setup
 
+Use the CLI pinned in [package.json](package.json). Older versions can
+[misread SQL identifiers containing `atomic`](https://github.com/supabase/cli/issues/5020)
+and fail with SQLSTATE 42601. Run `pnpm test:db-cli` from the root to rehearse a
+clean installation, upgrade and repeat push using a disposable local PostgreSQL 17
+container. This test requires Bash, OpenSSL and local Docker.
+
+For a linked project, confirm the target and review pending versions first.
+Back up existing data and follow the [upgrade procedure](infra/terraform/README.md#backend-upgrade-and-rollback)
+before applying changes.
+
 ```bash
-# Apply all migrations to your Supabase database
-npx supabase db push
+pnpm exec supabase migration list --linked
+pnpm exec supabase db push --linked --dry-run
+# Only after reviewing the pending migrations
+pnpm exec supabase db push --linked
 ```
+
+If the shipping migration is already recorded, leave its history intact.
+Changing the CLI requires no SQL replay or history repair.
 
 Apply all pending migrations through `20261225000001_checkout_shipping.sql` before
 the matching backend images. The API and worker check `backend_ready_20261225()` on startup. Payments with
