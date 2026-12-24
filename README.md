@@ -152,6 +152,7 @@ ecomsaas/
 ├── blockchain/
 │   └── contracts/     # Solidity smart contracts
 ├── supabase/          # Local Supabase config and SQL migrations
+├── tools/db/          # Pinned migration CLI for operators and CI
 ├── docs/              # Architecture, planning, and setup docs
 ├── scripts/           # Build and utility scripts
 ├── test/              # Shared test assets/helpers
@@ -164,7 +165,7 @@ ecomsaas/
 
 - **Node.js**: v24.10.0 (see `.nvmrc`)
 - **pnpm**: 10.24.0+
-- **Supabase CLI** comes with the workspace development dependencies. Use `pnpm exec supabase` from the repository root after installation.
+- **Supabase CLI** comes with the database tooling workspace. Use `pnpm run supabase` from the repository root after installation.
 - **Stripe CLI** _(optional)_: For testing webhooks locally — `brew install stripe/stripe-cli/stripe`
 - **Foundry** _(optional)_: For smart contract development — [install guide](https://book.getfoundry.sh/getting-started/installation)
 - **Docker** _(optional)_: For running Redis locally — [install guide](https://docs.docker.com/get-docker/)
@@ -239,7 +240,10 @@ Configure [session verification and email redirects](docs/SUPABASE_AUTH.md) for 
 
 ### Database Setup
 
-Use the CLI pinned in [package.json](package.json). Older versions can
+Run `pnpm run supabase --version` from the root to verify the CLI pinned in
+[tools/db/package.json](tools/db/package.json). This command selects the workspace
+binary even if a different version is installed globally. The backend image
+checks reject the CLI and its native packages. Older CLI versions can
 [misread SQL identifiers containing `atomic`](https://github.com/supabase/cli/issues/5020)
 and fail with SQLSTATE 42601. Run `pnpm test:db-cli` from the root to rehearse a
 clean installation, upgrade and repeat push using a disposable local PostgreSQL 17
@@ -250,10 +254,10 @@ Back up existing data and follow the [upgrade procedure](infra/terraform/README.
 before applying changes.
 
 ```bash
-pnpm exec supabase migration list --linked
-pnpm exec supabase db push --linked --dry-run
+pnpm run supabase migration list --linked
+pnpm run supabase db push --linked --dry-run
 # Only after reviewing the pending migrations
-pnpm exec supabase db push --linked
+pnpm run supabase db push --linked
 ```
 
 If the shipping migration is already recorded, leave its history intact.

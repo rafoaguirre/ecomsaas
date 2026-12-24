@@ -26,6 +26,7 @@ Implemented workspaces:
 - `clients/storefront`
 - `clients/vendor`
 - `backends/worker` (standalone Node.js background worker)
+- `tools/db` (operator and CI migration tooling, excluded from runtime images)
 - `blockchain/contracts` (Foundry scaffold)
 - `infra/terraform` (GCP demo + scale reference deployments and shared modules)
 - `infra/docker`

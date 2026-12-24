@@ -4,7 +4,8 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
 export LC_ALL=C
-cli="$PWD/node_modules/.bin/supabase"
+cli="$PWD/tools/db/node_modules/.bin/supabase"
+[[ -x "$cli" ]] || { echo 'Install the database tools with pnpm install --frozen-lockfile.' >&2; exit 1; }
 work=$(mktemp -d)
 cleanup() {
   if [[ -n $cid ]]; then docker stop -t 2 "$cid" >/dev/null || echo "Container cleanup failed" >&2; fi

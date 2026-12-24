@@ -17,6 +17,7 @@
     "prepare": "husky",
     "start": "turbo start",
     "test": "turbo test",
+    "supabase": "./tools/db/node_modules/.bin/supabase",
     "test:db-cli": "bash test/db/cli-install.sh",
     "full-check": "pnpm run build && turbo run lint && turbo run type-check && pnpm run test && pnpm run audit"
   },
@@ -45,7 +46,6 @@
     "lint-staged": "^16.4.0",
     "playwright-core": "1.66.1",
     "prettier": "^3.8.2",
-    "supabase": "2.122.1",
     "ts-node": "^10.9.2",
     "turbo": "^2.11.13",
     "typescript": "^5.9.3",
