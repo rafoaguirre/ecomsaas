@@ -5,13 +5,18 @@ import { requestRecovery } from './checkout-recovery-api';
 import { checkoutClient } from './api-client';
 import {
   attemptKey,
-  pendingKey,
   withCartLock,
   Unlinked,
   type CheckoutAccess,
   type CheckoutCart,
 } from './checkout-access';
-import { linkedAttempt, readAttempt, readOrder, readOwnedOrder } from './checkout-receipt';
+import {
+  historyUnchanged,
+  linkedAttempt,
+  readAttempt,
+  readOrder,
+  readOwnedOrder,
+} from './checkout-receipt';
 import {
   fingerprint,
   purchase,
@@ -19,12 +24,13 @@ import {
   requireMatch,
   sameBasket,
 } from './checkout-request';
-import { repairBinding, type RecoveryTarget, type LegacyReview } from './checkout-repair';
-export { finishLegacyCheckout, type RecoveryTarget } from './checkout-repair';
+import { repairBinding, type RecoveryTarget, type EarlierReview } from './checkout-repair';
+export { finishEarlierCheckout, type RecoveryTarget } from './checkout-repair';
 
 type Review = RecoveryTarget & {
   kind: 'resume';
   attemptId?: string;
+  rejectedAttemptId?: string;
   buyerId: string;
   intent: string;
   shipping: ShippingInfo;
@@ -35,7 +41,7 @@ type Review = RecoveryTarget & {
 };
 type Verify = { kind: 'verify'; intent: string };
 type Stopped = { kind: 'busy' | 'expired' | 'review' | 'release' };
-export type Recovery = LegacyReview | Review | Verify | Stopped | { kind: 'unlinked' };
+export type Recovery = EarlierReview | Review | Verify | Stopped | { kind: 'unlinked' };
 export type Reopened = Verify | Stopped | (PaymentTarget & { kind: 'payment'; intent: string });
 
 function binding(user: string, target: RecoveryTarget) {
@@ -57,7 +63,8 @@ async function inspect(
   target: RecoveryTarget,
   signal?: AbortSignal,
   restoredOrder?: OrderResponse,
-  fromHistory = false
+  fromHistory = false,
+  rejectedAttemptId?: string
 ) {
   const { user, cart, check, confirm } = access;
   const attempt = fromHistory ? undefined : binding(user, target);
@@ -92,10 +99,7 @@ async function inspect(
   const stillBound = () => {
     check();
     if (!attempt) {
-      requireMatch(
-        localStorage.getItem(attemptKey(user, target.storeId)) === null &&
-          localStorage.getItem(pendingKey(user, intent)) === null
-      );
+      requireMatch(historyUnchanged(user, target.storeId, intent, rejectedAttemptId));
       return;
     }
     const current = binding(user, target);
@@ -121,6 +125,7 @@ async function inspect(
     buyerId: user,
     intent,
     attemptId: attempt?.attemptId,
+    rejectedAttemptId,
     shipping,
     fingerprint: hash,
     amount: order.total.amount,
@@ -147,7 +152,18 @@ export async function inspectRecovery(
           return result.kind === 'ready' ? result.review : result;
         }
         const repair = await repairBinding(access, target, signal);
-        if (repair?.kind === 'legacy') return repair;
+        if (repair?.kind === 'legacy' || repair?.kind === 'conflict') return repair;
+        if (repair?.kind === 'history') {
+          const result = await inspect(
+            access,
+            target,
+            signal,
+            repair.order,
+            true,
+            repair.rejectedAttemptId
+          );
+          return result.kind === 'ready' ? result.review : result;
+        }
         if (target.cancelled) return { kind: 'unlinked' as const };
         // The owner-scoped server page already has the payment status. Defer the
         // fresh authenticated receipt read until the buyer chooses verification.
@@ -167,7 +183,21 @@ export async function inspectRecovery(
 }
 async function recheck(access: CheckoutAccess, review: Review, signal?: AbortSignal) {
   requireMatch(access.user === review.buyerId);
-  const result = await inspect(access, review, signal, undefined, review.attemptId === undefined);
+  const repair = review.rejectedAttemptId
+    ? await repairBinding(access, review, signal, review.rejectedAttemptId)
+    : undefined;
+  if (review.rejectedAttemptId)
+    requireMatch(
+      repair?.kind === 'history' && repair.rejectedAttemptId === review.rejectedAttemptId
+    );
+  const result = await inspect(
+    access,
+    review,
+    signal,
+    repair?.kind === 'history' ? repair.order : undefined,
+    review.attemptId === undefined,
+    review.rejectedAttemptId
+  );
   if (result.kind !== 'ready') return result;
   const { review: fresh, stillBound } = result;
   requireMatch(
@@ -297,6 +327,7 @@ export function resumeCheckout(
         paymentIntentId: review.intent,
         fingerprint: fresh.fingerprint,
         attemptId: fresh.attemptId,
+        rejectedAttemptId: fresh.rejectedAttemptId,
         amount: fresh.amount,
         currency: fresh.currency,
       };

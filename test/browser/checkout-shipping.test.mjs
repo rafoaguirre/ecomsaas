@@ -5,7 +5,7 @@ import { json } from 'node:stream/consumers';
 import test from 'node:test';
 import { openWeb } from './web-fixture.mjs';
 
-async function reservation(t) {
+async function reservation(t, conflict = false) {
   const user = {
     id: randomUUID(),
     email: 'buyer@example.test',
@@ -97,9 +97,20 @@ async function reservation(t) {
         total: { amount: '500', currency: 'CAD' },
       });
     }
+    const checkout = '/api/v1/stores/' + storeId + '/checkout';
+    if (conflict && posts.length >= 2 && pathname === checkout + '/' + posts[1].body.attemptId)
+      return send({ conflictOrderId: id });
     if (req.method === 'POST') {
       const body = await json(req);
       posts.push({ pathname, body });
+      if (conflict && pathname === checkout) {
+        if (posts.length === 2)
+          return send(
+            { message: 'Review existing checkout', details: { reason: 'CHECKOUT_CONFLICT' } },
+            409
+          );
+        return send({ message: 'Unavailable' }, 504);
+      }
       if (pathname === '/api/v1/stores/' + storeId + '/checkout' && payment.status === 'PAID')
         return send({
           paid: true,
@@ -129,15 +140,13 @@ async function reservation(t) {
     refresh_token: 'fixture',
     expires_at: Math.floor(Date.now() / 1000) + 3600,
   };
-  await page
-    .context()
-    .addCookies([
-      {
-        name: 'ecom-storefront-session',
-        value: 'base64-' + Buffer.from(JSON.stringify(session)).toString('base64url'),
-        url: origin,
-      },
-    ]);
+  await page.context().addCookies([
+    {
+      name: 'ecom-storefront-session',
+      value: 'base64-' + Buffer.from(JSON.stringify(session)).toString('base64url'),
+      url: origin,
+    },
+  ]);
   return {
     page,
     origin,
@@ -224,55 +233,107 @@ test(
   }
 );
 
+async function cartCheckout(
+  { page, origin, user, storeId, productId, otherStore },
+  multiStore = false
+) {
+  const key = 'ecomsaas-cart:v2:user:' + user.id;
+  const line = {
+    productId,
+    storeId,
+    productName: 'Tea',
+    productSlug: 'tea',
+    storeName: 'Tea Shop',
+    storeSlug: 'tea-shop',
+    quantity: 1,
+    price: { amount: '500', currency: 'CAD' },
+    lineId: randomUUID(),
+  };
+  const remaining = {
+    ...line,
+    storeId: otherStore,
+    productId: randomUUID(),
+    productName: 'Coffee',
+    storeName: 'Coffee Shop',
+    lineId: randomUUID(),
+  };
+  const items = multiStore ? [line, remaining] : [line];
+  await page.addInitScript(
+    ({ key, items }) => {
+      if (!localStorage.getItem(key))
+        localStorage.setItem(key, JSON.stringify({ version: 0, state: { items, receipts: [] } }));
+    },
+    { key, items }
+  );
+  async function submit() {
+    await page.goto(origin + '/checkout');
+    await button(page, 'Continue to Shipping').click();
+    for (const [label, value] of [
+      ['Full Name', 'Test Buyer'],
+      ['Street Address', '1 Sample Road'],
+      ['City', 'Example'],
+      ['Province / State', 'NS'],
+      ['Postal / Zip Code', 'A1A 1A1'],
+    ])
+      await page.getByLabel(label, { exact: true }).fill(value);
+    await button(page, 'Review shipping address').click();
+    await button(page, 'Continue to Payment').click();
+  }
+  return { key, submit, remaining };
+}
+
+test(
+  'a rejected retry opens only the existing reservation and cannot replay after payment',
+  { timeout: 45000 },
+  async (t) => {
+    const fixture = await reservation(t, true);
+    const { page, id, payment, posts, user, storeId, productId } = fixture;
+    const { key, submit } = await cartCheckout(fixture);
+    const attemptKey = 'ecom.checkout.' + user.id + '.' + storeId;
+    const attempt = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), attemptKey);
+    await submit();
+    await page.getByText(/We lost the order response/).waitFor();
+    const rejected = await attempt();
+    await submit();
+    const link = page.getByRole('link', { name: 'Review existing order' });
+    await link.click();
+    await page.waitForURL('**/orders/' + id);
+    await button(page, 'Resume checkout').click();
+    await button(page, 'Edit shipping address').waitFor();
+    assert.deepEqual(await attempt(), rejected);
+    assert.deepEqual(
+      posts.map((p) => p.body.attemptId),
+      [rejected.attemptId, rejected.attemptId]
+    );
+
+    payment.status = 'PAID';
+    await submit();
+    await link.click();
+    await button(page, 'Allow a new purchase').click();
+    await page.getByText(/Earlier checkout link removed/).waitFor();
+    assert.equal(posts.length, 2);
+    assert.equal(await attempt(), null);
+    const cart = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).state, key);
+    assert.deepEqual(
+      cart.items.map((item) => item.productId),
+      [productId]
+    );
+    assert.deepEqual(cart.receipts, []);
+    await submit();
+    await page.getByText(/We lost the order response/).waitFor();
+    assert.equal(posts.length, 3);
+    assert.notEqual(posts[2].body.attemptId, rejected.attemptId);
+  }
+);
+
 test(
   'a lost second-store response preserves a verified payment and the remaining attempt across reload',
   { timeout: 45000 },
   async (t) => {
-    const { page, origin, posts, payment, user, storeId, productId, otherStore } =
-      await reservation(t);
+    const fixture = await reservation(t);
+    const { page, posts, payment, storeId, otherStore } = fixture;
+    const { key, submit, remaining } = await cartCheckout(fixture, true);
     payment.status = 'PAID';
-    const key = 'ecomsaas-cart:v2:user:' + user.id;
-    const line = {
-      productId,
-      storeId,
-      productName: 'Tea',
-      productSlug: 'tea',
-      storeName: 'Tea Shop',
-      storeSlug: 'tea-shop',
-      quantity: 1,
-      price: { amount: '500', currency: 'CAD' },
-      lineId: randomUUID(),
-    };
-    const remaining = {
-      ...line,
-      storeId: otherStore,
-      productId: randomUUID(),
-      productName: 'Coffee',
-      storeName: 'Coffee Shop',
-      lineId: randomUUID(),
-    };
-    const items = [line, remaining];
-    await page.addInitScript(
-      ({ key, items }) => {
-        if (!localStorage.getItem(key))
-          localStorage.setItem(key, JSON.stringify({ version: 0, state: { items, receipts: [] } }));
-      },
-      { key, items }
-    );
-    async function submit() {
-      await page.goto(origin + '/checkout');
-      await button(page, 'Continue to Shipping').click();
-      for (const [label, value] of [
-        ['Full Name', 'Test Buyer'],
-        ['Street Address', '1 Sample Road'],
-        ['City', 'Example'],
-        ['Province / State', 'NS'],
-        ['Postal / Zip Code', 'A1A 1A1'],
-      ])
-        await page.getByLabel(label, { exact: true }).fill(value);
-      await button(page, 'Review shipping address').click();
-      await button(page, 'Continue to Payment').click();
-    }
     await submit();
     await page.getByText('Order Confirmed!').waitFor();
     await button(page, 'Review remaining items').waitFor();

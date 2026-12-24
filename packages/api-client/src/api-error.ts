@@ -6,6 +6,7 @@ function fieldName(value: unknown): value is string {
   );
 }
 export class ApiError extends Error {
+  readonly reason?: string;
   readonly field?: string;
   readonly fieldErrors?: Record<string, string>;
   constructor(
@@ -16,6 +17,7 @@ export class ApiError extends Error {
     super(message);
     this.name = 'ApiError';
     if (!details || typeof details !== 'object') return;
+    if ('reason' in details && fieldName(details.reason)) this.reason = details.reason;
     if ('field' in details && fieldName(details.field)) this.field = details.field;
     if (
       'fieldErrors' in details &&

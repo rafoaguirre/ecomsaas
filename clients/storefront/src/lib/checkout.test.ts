@@ -5,7 +5,7 @@ import {
   correctShipping,
   inspectRecovery,
   resumeCheckout,
-  finishLegacyCheckout,
+  finishEarlierCheckout,
 } from './order-recovery';
 import { guestSnapshot, transferGuest } from './guest-transfer';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
@@ -880,6 +880,143 @@ describe('checkout recovery', () => {
     });
     const key = 'ecom.checkout.buyer.a';
     const pending = 'ecom.pending.buyer.one';
+    async function rejectedAttempt(lost = true) {
+      const stored = pendingOrder();
+      if (lost) {
+        post.mockRejectedValueOnce(new ApiError(504, 'Lost reply'));
+        await expect(prepareCheckout(cart, [group('a')], shipping)).rejects.toThrow(/lost/);
+        get.mockRejectedValueOnce(new ApiError(404, 'Not yet recorded'));
+      }
+      const receipt = { conflictOrderId: target.id };
+      get.mockImplementation(async (url: string) =>
+        url.includes('/checkout/') ? receipt : stored
+      );
+      post.mockRejectedValueOnce(
+        new ApiError(409, 'Already reserved', { reason: 'CHECKOUT_CONFLICT' })
+      );
+      await expect(prepareCheckout(cart, [group('a')], shipping)).rejects.toMatchObject({
+        orderId: target.id,
+      });
+      const attemptId = post.mock.calls[0]![1].attemptId;
+      expect(post.mock.calls.at(-1)![1].attemptId).toBe(attemptId);
+      const raw = localStorage.getItem(key);
+      expect(raw).toBeTruthy();
+      expect(JSON.parse(raw!)).toEqual(expect.objectContaining({ attemptId }));
+      expect(localStorage.getItem(pending)).toBeNull();
+      post.mockClear();
+      return { stored, receipt, attemptId, raw };
+    }
+
+    it.each([true, false])(
+      'recovers a rejected attempt after an earlier lost response %s',
+      async (lost) => {
+        const { stored, attemptId, raw } = await rejectedAttempt(lost);
+        const before = cart.getState().items;
+        const ready = await review();
+        expect(ready.attemptId).toBeUndefined();
+        expect(ready.rejectedAttemptId).toBe(attemptId);
+        post.mockResolvedValueOnce({ kind: 'ready', session: { ...session, ...stored.total } });
+        const payment = await resumeCheckout(cart, ready);
+        if (payment.kind !== 'payment') throw Error('Missing payment');
+        expect(payment.attemptId).toBeUndefined();
+        expect(payment.rejectedAttemptId).toBe(attemptId);
+        post.mockResolvedValueOnce({ kind: 'approved', approvalId: 'approved' });
+        const read = async () => ({
+          id: 'one',
+          status: 'requires_payment_method',
+          amount: 200,
+          currency: 'cad',
+        });
+        const submit = vi.fn(async () => ({ kind: 'submitted' as const }));
+        expect(await confirmPurchase(cart, payment, read, submit)).toEqual({ kind: 'submitted' });
+        expect(submit).toHaveBeenCalledOnce();
+        expect(post.mock.calls.map(([path, body]) => [path, body.mode])).toEqual([
+          ['/api/v1/stores/a/checkout/first/recover', 'resume'],
+          ['/api/v1/stores/a/checkout/first/recover', 'approve'],
+        ]);
+        stored.payment.status = 'PAID';
+        stored.status = 'CONFIRMED';
+        expect((await verifyPurchase(cart, 'one', undefined, target.id)).kind).toBe('paid');
+        await expect(prepareCheckout(cart, [group('a')], shipping)).rejects.toThrow(/My Orders/);
+        expect(post).toHaveBeenCalledTimes(2);
+        expect(localStorage.getItem(key)).toBe(raw);
+        expect(localStorage.getItem(pending)).toBeNull();
+        const resolved = await inspectRecovery(cart, { ...target, paid: true });
+        if (resolved.kind !== 'conflict') throw Error('Missing resolved conflict');
+        await finishEarlierCheckout(cart, resolved);
+        expect(localStorage.getItem(key)).toBeNull();
+        expect(cart.getState().items).toEqual(before);
+        await prepareCheckout(cart, [group('a')], shipping);
+        expect(post.mock.calls[2]![1].attemptId).not.toBe(attemptId);
+      }
+    );
+    it('can retire a lost refusal after settlement without ever receiving the conflict response', async () => {
+      post.mockRejectedValueOnce(new ApiError(504, 'Lost refusal'));
+      await expect(prepareCheckout(cart, [group('a')], shipping)).rejects.toThrow(/lost/);
+      const raw = localStorage.getItem(key);
+      const before = cart.getState().items;
+      const paid = { ...pendingOrder(), ...order('PAID') };
+      get.mockImplementation(async (url: string) =>
+        url.includes('/checkout/') ? { conflictOrderId: target.id } : paid
+      );
+      await expect(prepareCheckout(cart, [group('a')], shipping)).rejects.toThrow(/My Orders/);
+      const result = await inspectRecovery(cart, { ...target, paid: true });
+      if (result.kind !== 'conflict') throw Error('Expected a rejected attempt');
+      // A changed lookup cannot turn the losing attempt into a cart receipt.
+      get.mockResolvedValueOnce({ orderId: target.id });
+      await expect(finishEarlierCheckout(cart, result)).rejects.toThrow();
+      expect(localStorage.getItem(key)).toBe(raw);
+      expect(localStorage.getItem(pending)).toBeNull();
+      await finishEarlierCheckout(cart, result);
+      expect(localStorage.getItem(key)).toBeNull();
+      expect(post).toHaveBeenCalledOnce();
+      expect(cart.getState().items).toEqual(before);
+    });
+    it('rechecks the exact rejected attempt and refuses a changed target before approval', async () => {
+      const { receipt, stored, raw } = await rejectedAttempt();
+      const ready = await review();
+      receipt.conflictOrderId = 'another';
+      await expect(resumeCheckout(cart, ready)).rejects.toThrow();
+      expect(post).not.toHaveBeenCalled();
+      receipt.conflictOrderId = target.id;
+      post.mockResolvedValueOnce({ kind: 'ready', session: { ...session, ...stored.total } });
+      const payment = await resumeCheckout(cart, ready);
+      if (payment.kind !== 'payment') throw Error('Missing payment');
+      receipt.conflictOrderId = 'another';
+      const submit = vi.fn();
+      expect((await confirmPurchase(cart, payment, vi.fn(), submit)).kind).toBe('stale');
+      expect(submit).not.toHaveBeenCalled();
+      expect(post).toHaveBeenCalledOnce();
+      expect(localStorage.getItem(key)).toBe(raw);
+    });
+    it('requires the same buyer, store, basket and a fresh terminal result to retire a refusal', async () => {
+      const { stored, raw } = await rejectedAttempt();
+      stored.payment.status = 'CANCELLED';
+      stored.status = 'CANCELLED';
+      const cancelled = { ...target, cancelled: true };
+      const result = await inspectRecovery(cart, cancelled);
+      if (result.kind !== 'conflict') throw Error('Missing cancelled conflict');
+      for (const mismatch of [
+        { userId: 'another' },
+        { storeId: 'another' },
+        { items: [{ productId: 'a', quantity: 3 }] },
+        { status: 'PLACED' },
+        { payment: { ...stored.payment, status: 'PENDING' } },
+      ]) {
+        get
+          .mockResolvedValueOnce({ conflictOrderId: target.id })
+          .mockResolvedValueOnce({ ...stored, ...mismatch });
+        await expect(finishEarlierCheckout(cart, result)).rejects.toThrow();
+        expect(localStorage.getItem(key)).toBe(raw);
+      }
+      localStorage.setItem(pending, 'another link');
+      await expect(finishEarlierCheckout(cart, result)).rejects.toThrow();
+      expect(localStorage.getItem(pending)).toBe('another link');
+      localStorage.removeItem(pending);
+      await finishEarlierCheckout(cart, result);
+      expect(localStorage.getItem(key)).toBeNull();
+      expect(post).not.toHaveBeenCalled();
+    });
     async function clearedStorage() {
       const state = await approval();
       localStorage.removeItem(key);
@@ -1106,7 +1243,7 @@ describe('checkout recovery', () => {
       expect(localStorage.getItem(key)).toBeTruthy();
       expect(cart.getState().totalItems()).toBe(4);
       if (result.kind !== 'legacy') throw Error('missing legacy');
-      await finishLegacyCheckout(cart, result);
+      await finishEarlierCheckout(cart, result);
       expect(localStorage.getItem(key)).toBeNull();
       expect(localStorage.getItem(pending)).toBeNull();
       expect(post).not.toHaveBeenCalled();
@@ -1127,7 +1264,7 @@ describe('checkout recovery', () => {
         const result = await inspectRecovery(cart, { ...target, paid: true });
         if (result.kind !== 'legacy') throw Error('missing legacy');
         stored.payment.status = status;
-        await expect(finishLegacyCheckout(cart, result)).rejects.toThrow();
+        await expect(finishEarlierCheckout(cart, result)).rejects.toThrow();
         expect(localStorage.getItem(key)).toBeTruthy();
         expect(localStorage.getItem(pending)).toBeTruthy();
         expect(cart.getState().totalItems()).toBe(4);
@@ -1151,10 +1288,10 @@ describe('checkout recovery', () => {
       const review = await inspectRecovery(cart, { ...target, cancelled: true });
       if (review.kind !== 'legacy') throw Error('Expected a verified legacy order');
       localStorage.setItem(key, current);
-      await expect(finishLegacyCheckout(cart, review)).rejects.toThrow();
+      await expect(finishEarlierCheckout(cart, review)).rejects.toThrow();
       expect(localStorage.getItem(key)).toBe(current);
       localStorage.setItem(key, JSON.stringify(legacy));
-      await finishLegacyCheckout(cart, review);
+      await finishEarlierCheckout(cart, review);
       expect(localStorage.getItem(key)).toBeNull();
       expect(cart.getState().totalItems()).toBe(4);
       expect(post).not.toHaveBeenCalled();

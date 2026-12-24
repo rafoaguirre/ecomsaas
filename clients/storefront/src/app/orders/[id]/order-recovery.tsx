@@ -8,7 +8,7 @@ import { useCartApi } from '@/lib/cart-provider';
 import { attemptKey, pendingKey } from '@/lib/checkout-access';
 import {
   correctShipping,
-  finishLegacyCheckout,
+  finishEarlierCheckout,
   inspectRecovery,
   resumeCheckout,
   type Recovery,
@@ -142,13 +142,14 @@ export function OrderRecovery({
         Earlier checkout link removed. Your cart is unchanged.
       </p>
     );
-  if (screen.kind === 'legacy')
+  if (screen.kind === 'legacy' || screen.kind === 'conflict')
     return (
       <section className="mb-6 space-y-3 rounded-lg border border-border bg-white p-5">
         <h2 className="font-semibold">Finish an earlier checkout</h2>
         <p>
-          This order is resolved. Remove its old checkout link to shop at this store again. Your
-          order history and current cart will stay unchanged.
+          {screen.kind === 'conflict'
+            ? 'This order is resolved. Start a separate purchase only if you want to order again. Your cart stays intact and no payment will be submitted.'
+            : 'This order is resolved. Remove its old checkout link to shop at this store again. Your order history and current cart will stay unchanged.'}
         </p>
         <ShadcnButton
           variant="secondary"
@@ -157,14 +158,14 @@ export function OrderRecovery({
             if (!signal || signal.aborted) return;
             setScreen({ kind: 'checking' });
             try {
-              await finishLegacyCheckout(cart, screen, signal);
+              await finishEarlierCheckout(cart, screen, signal);
               if (!signal.aborted) setScreen({ kind: 'retired' });
             } catch (error) {
               if (!signal.aborted) setScreen(recoveryError(error));
             }
           }}
         >
-          Finish earlier checkout
+          {screen.kind === 'conflict' ? 'Allow a new purchase' : 'Finish earlier checkout'}
         </ShadcnButton>
       </section>
     );

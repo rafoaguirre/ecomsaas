@@ -10,6 +10,7 @@ import {
 import type {
   IdGenerator,
   OrderRepository,
+  CheckoutConflictStore,
   PaymentGateway,
   CheckoutCancellationGateway,
   CheckoutCancellationStore,
@@ -21,6 +22,7 @@ import type {
 import type {
   CheckoutCancellationRequest,
   CheckoutCancellationResponse,
+  CheckoutAttemptResponse,
   CheckoutRecoveryRequest,
   CheckoutRecoveryResponse,
   CheckoutSessionResponse,
@@ -74,7 +76,8 @@ export class CheckoutService {
   constructor(
     @Inject(PlaceOrder) private readonly placeOrder: PlaceOrder,
     @Inject(ConfirmOrder) private readonly confirmOrder: ConfirmOrder,
-    @Inject(ORDER_REPOSITORY) private readonly orderRepository: OrderRepository,
+    @Inject(ORDER_REPOSITORY)
+    private readonly orderRepository: OrderRepository & CheckoutConflictStore,
     @Inject(PAYMENT_GATEWAY)
     private readonly paymentGateway: PaymentGateway & CheckoutCancellationGateway,
     @Inject(WEBHOOK_EVENT_LOG) private readonly webhookEventLog: WebhookEventLog,
@@ -119,18 +122,28 @@ export class CheckoutService {
     });
   }
 
-  async findAttempt(storeId: string, attemptId: string, user: AuthUser) {
-    const id = orderIdForAttempt(user.id, storeId, attemptId);
-    const found = await this.orderRepository.findById(id);
+  async findAttempt(
+    storeId: string,
+    attemptId: string,
+    user: AuthUser
+  ): Promise<CheckoutAttemptResponse> {
+    storeId = storeId.toLowerCase();
+    const placement = orderIdForAttempt(user.id, storeId, attemptId);
+    const order = await this.orderRepository.findById(placement);
+    const conflict = order.isErr()
+      ? await this.orderRepository.findCheckoutConflict(placement, user.id, storeId)
+      : undefined;
+    const id = conflict ?? placement;
+    const found = conflict ? await this.orderRepository.findById(conflict) : order;
     if (
       found.isErr() ||
       found.value.id !== id ||
       found.value.userId !== user.id ||
-      found.value.storeId !== storeId.toLowerCase() ||
+      found.value.storeId !== storeId ||
       found.value.metadata.paymentSetup !== 'started'
     )
       throw new NotFoundException('Checkout attempt not found');
-    return { orderId: id };
+    return conflict ? { conflictOrderId: id } : { orderId: id };
   }
 
   /**

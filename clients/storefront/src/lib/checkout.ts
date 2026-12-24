@@ -11,6 +11,8 @@ import {
   type CheckoutCart,
 } from './checkout-access';
 import {
+  CheckoutConflict,
+  lookupAttempt,
   readAttempt,
   saveBinding,
   readOrder,
@@ -132,6 +134,20 @@ export async function prepareCheckout(
         );
       } catch (error) {
         check();
+        if (
+          error instanceof ApiError &&
+          error.status === 409 &&
+          error.reason === 'CHECKOUT_CONFLICT'
+        ) {
+          // Preserve the rejected attempt even when the lookup response is lost.
+          const found = await lookupAttempt(user, group.storeId, attempt.attemptId).catch(
+            () => undefined
+          );
+          check();
+          if (found && 'conflictOrderId' in found)
+            throw new CheckoutConflict(found.conflictOrderId);
+          throw error;
+        }
         // Only an unambiguous rejection of the first request can release an unused key.
         if (
           !previous &&

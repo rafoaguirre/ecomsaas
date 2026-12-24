@@ -51,6 +51,7 @@ Use BullMQ 6 with the supported Bull Board 8 adapter. The [queue upgrade guide](
 ### Recovery and Delivery Boundaries
 
 - Order placement reserves stock, allocates its reference, and writes the aggregate in one PostgreSQL transaction. Replaying a committed placement ID returns the existing order. A failure allocating the reference or saving items rolls the reservation back. An uncertain Stripe setup failure keeps the placed order and reservation available for investigation.
+- A refused shipping attempt remains refused after the original order settles. The [shipping migration](../supabase/migrations/20261225000001_checkout_shipping.sql) records only identifiers and returns a conflict result so the transaction commits before the API responds with HTTP 409. A new purchase requires a new attempt. Preserve these records on rollback.
 - Reconciliation commits the payment observation, order/payment transition, and ledger row in one PostgreSQL RPC. Compare-and-set checks cover both order and payment state; retries can repair historical paid orders missing their ledger entry.
 - Stripe reconciliation and signed webhooks compare the captured amount and currency with the order. A mismatch preserves the receipt, sets `REVIEW_REQUIRED` and blocks fulfillment until a verified matching payment resolves it.
 - Cancellation restores only the quantity deducted at placement, including zero for untracked products. Orders without reliable reservation evidence remain held. Low-stock scans page by product ID and report failures after attempting independent stores.

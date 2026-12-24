@@ -3,8 +3,14 @@ import { ApiError } from './api-client';
 import { requestRecovery } from './checkout-recovery-api';
 import { cartKey } from './cart-scope';
 import { readCart } from './cart-store';
-import { attemptKey, pendingKey, withCartLock, type CheckoutCart } from './checkout-access';
-import { linkedAttempt, readOrder, readOwnedOrder } from './checkout-receipt';
+import { attemptKey, withCartLock, type CheckoutCart } from './checkout-access';
+import {
+  historyUnchanged,
+  lookupAttempt,
+  linkedAttempt,
+  readOrder,
+  readOwnedOrder,
+} from './checkout-receipt';
 import { originalPurchase, requireMatch, sameBasket } from './checkout-request';
 
 export type PaymentTarget = Pick<
@@ -14,6 +20,7 @@ export type PaymentTarget = Pick<
   storeId: string;
   buyerId: string;
   attemptId?: string;
+  rejectedAttemptId?: string;
   fingerprint: string;
   clientSecret: string;
 };
@@ -33,8 +40,12 @@ function currentAttempt(cart: CheckoutCart, target: PaymentTarget) {
   requireMatch(cart.scope.id === target.buyerId && !submitted.has(target));
   if (target.attemptId === undefined) {
     requireMatch(
-      localStorage.getItem(attemptKey(target.buyerId, target.storeId)) === null &&
-        localStorage.getItem(pendingKey(target.buyerId, target.paymentIntentId)) === null
+      historyUnchanged(
+        target.buyerId,
+        target.storeId,
+        target.paymentIntentId,
+        target.rejectedAttemptId
+      )
     );
     return;
   }
@@ -72,6 +83,13 @@ export async function confirmPurchase(
       async (access) => {
         const { user, check, confirm } = access;
         const attempt = currentAttempt(cart, target);
+        if (target.rejectedAttemptId) {
+          const found = await lookupAttempt(user, target.storeId, target.rejectedAttemptId, signal);
+          check();
+          requireMatch(
+            found && 'conflictOrderId' in found && found.conflictOrderId === target.orderId
+          );
+        }
         const order = attempt
           ? await readOrder(user, target.storeId, attempt, signal, true)
           : await readOwnedOrder(access, target.orderId, signal);

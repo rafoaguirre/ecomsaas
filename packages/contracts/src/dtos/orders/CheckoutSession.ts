@@ -2,6 +2,9 @@ import type { Address } from '@ecomsaas/domain/value-objects';
 import type { CreateOrderRequest } from './CreateOrderRequest';
 export type CreateCheckoutSessionRequest = CreateOrderRequest & { attemptId: string };
 
+// A refused attempt must never be mistaken for a receipt for another order.
+export type CheckoutAttemptResponse = { orderId: string } | { conflictOrderId: string };
+
 export interface CheckoutSessionResponse {
   paid?: boolean;
   /** @deprecated Use providerData.clientSecret — kept for Stripe backward compat. */

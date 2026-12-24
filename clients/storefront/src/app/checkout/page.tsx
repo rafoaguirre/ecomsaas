@@ -17,6 +17,7 @@ import { StripeProvider } from '@/components/stripe-provider';
 import { PaymentForm } from '@/components/payment-form';
 
 import type { PaymentIssue } from '@/lib/payment-approval';
+import { CheckoutConflict } from '@/lib/checkout-receipt';
 import { prepareCheckout, type Receipt } from '@/lib/checkout';
 
 type Step = 'review' | 'shipping' | 'payment' | 'success' | 'verify' | 'address';
@@ -35,6 +36,7 @@ function Checkout() {
   const [shipping, setShipping] = useState(emptyShipping);
   const [draftLines, setDraftLines] = useState<CartItem[]>([]);
   const [issue, setIssue] = useState<PaymentIssue>();
+  const [conflictOrderId, setConflictOrderId] = useState<string>();
   const [problem, setProblem] = useState('');
   const items = useCartStore((s) => s.items);
   const groupedByStore = useCartStore((s) => s.groupedByStore);
@@ -130,6 +132,7 @@ function Checkout() {
   const createOrders = async () => {
     if (demoKey || isCreatingOrder) return;
     setProblem('');
+    setConflictOrderId(undefined);
     setIsCreatingOrder(true);
     try {
       const { sessions, paid, deferred } = await prepareCheckout(cart, groups, shipping);
@@ -142,7 +145,10 @@ function Checkout() {
       setStep(sessions.length ? 'payment' : 'success');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to create checkout session';
-      if (cart.isActive()) setProblem(message);
+      if (cart.isActive()) {
+        if (error instanceof CheckoutConflict) setConflictOrderId(error.orderId);
+        setProblem(message);
+      }
     } finally {
       setIsCreatingOrder(false);
     }
@@ -288,8 +294,13 @@ function Checkout() {
           {problem && (
             <p role="alert" className="text-red-700">
               {problem}{' '}
-              <Link className="underline" href="/orders">
-                My Orders
+              <Link
+                className="underline"
+                href={
+                  conflictOrderId ? '/orders/' + encodeURIComponent(conflictOrderId) : '/orders'
+                }
+              >
+                {conflictOrderId ? 'Review existing order' : 'My Orders'}
               </Link>
             </p>
           )}

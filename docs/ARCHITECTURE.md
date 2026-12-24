@@ -292,7 +292,7 @@ backends/api/src/
 - Multi-store carts create one order and PaymentIntent per store, paid sequentially
 - Payment rows and webhook events are persisted for replay-safe processing
 - Payment reconciliation and stale cleanup use transactional recovery operations
-- The browser saves attempt IDs and serializes checkout across tabs with Web Locks on a secure origin. A buyer-scoped lookup recovers the order ID after a lost response. The server persists each order and fingerprint and uses a stable key for provider creation. Without a local attempt, My Orders can reopen the attached intent after buyer review. A database guard serializes identical open purchases across devices. Each explicit submission rechecks the live payment and claims a short approval under the order row lock.
+- The browser saves attempt IDs and serializes checkout across tabs with Web Locks on a secure origin. A buyer-scoped lookup recovers the order ID after a lost response. The server persists each order and fingerprint and uses a stable key for provider creation. Without a local attempt, My Orders can reopen the attached intent after buyer review. Shipping placement and correction share a buyer and store lock. The database compares item quantities across destinations. For a rejected attempt, a service-only record links its derived ID to the existing order, buyer and store. The buyer can review that order without claiming a receipt for the current cart. Each explicit submission rechecks the live payment and claims a short approval under the order row lock.
 - Platform-level split payouts and Stripe Connect onboarding remain deferred
 
 **Deferred Extension:**

@@ -1090,6 +1090,153 @@ describe('commerce and checkout recovery', () => {
     return { id, correct, payload };
   }
 
+  // The previous release delegated shipping reservations directly to place_order_atomic.
+  test('legacy reservations at different destinations cannot converge during a correction', async () => {
+    const { id, correct } = await shippingCheckout();
+    const older = await placementPayload();
+    older.order.fulfillment = { type: 'SHIPPING', ...replacement };
+    older.order.metadata.fingerprint = revised;
+    await asRole('service_role', () =>
+      db.query('select public.place_order_atomic($1::jsonb,$2::jsonb)', [
+        JSON.stringify(older.order),
+        JSON.stringify(older.items),
+      ])
+    );
+    const reservations = async () =>
+      (
+        await db.query('select * from public.orders where id in ($1,$2) order by id', [
+          id,
+          older.order.id,
+        ])
+      ).rows;
+    const before = await reservations();
+    assert.equal(before.length, 2);
+    assert.equal(await correct(), 'review');
+    assert.deepEqual(await reservations(), before);
+    assert.equal((await state()).quantity, 4);
+    assert.equal(await checkoutCheck(id, revised)(), 'review');
+    assert.equal(await cancelBuyer(id, 'claim'), 'ready');
+  });
+
+  async function submitCheckout({ order, items }, role = 'service_role') {
+    const result = await asRole(role, () =>
+      db.query('select public.place_order_atomic_v3($1::jsonb,$2::jsonb) as result', [
+        JSON.stringify(order),
+        JSON.stringify(items),
+      ])
+    );
+    return result.rows[0].result;
+  }
+
+  for (const outcome of ['paid', 'cancelled']) {
+    test(
+      'a rejected attempt cannot reserve again after the other order is ' + outcome,
+      async () => {
+        const { id } = await shippingCheckout();
+        const retry = await placementPayload();
+        retry.order.fulfillment = { type: 'SHIPPING', ...replacement };
+        retry.order.metadata.fingerprint = revised;
+        const conflict = { conflict: true };
+        assert.deepEqual(await submitCheckout(retry), conflict);
+        assert.deepEqual(await submitCheckout(retry), conflict);
+        const refusal = await asRole('service_role', () =>
+          db.query('select * from public.checkout_conflicts where attempt_order_id=$1', [
+            retry.order.id,
+          ])
+        );
+        assert.deepEqual(refusal.rows, [
+          {
+            attempt_order_id: retry.order.id,
+            buyer_id: ids.buyer,
+            store_id: ids.store,
+            existing_order_id: id,
+          },
+        ]);
+        if (outcome === 'paid') {
+          const record = payment({
+            order_id: id,
+            provider_payment_id: 'example',
+            provider_event_id: 'evt_resolved',
+          });
+          await asRole('service_role', () =>
+            db.query(
+              "select public.reconcile_payment_outcome($1,'PLACED','PENDING','example','CONFIRMED',$2::jsonb)",
+              [id, JSON.stringify(record)]
+            )
+          );
+        } else {
+          assert.equal(await cancelBuyer(id, 'claim'), 'ready');
+          assert.equal(await cancelBuyer(id, 'finish'), 'cancelled');
+        }
+        const snapshot = await state();
+        assert.equal(snapshot.quantity, outcome === 'paid' ? 6 : 8);
+        assert.deepEqual(await submitCheckout(retry), conflict);
+        await assert.rejects(place(retry), /Existing checkout requires review/);
+        retry.order.fulfillment = { type: 'SHIPPING', ...original };
+        retry.order.metadata.fingerprint = 'a'.repeat(64);
+        assert.deepEqual(await submitCheckout(retry), conflict);
+        assert.deepEqual(await state(), snapshot);
+        retry.order.id = randomUUID();
+        assert.equal((await submitCheckout(retry)).id, retry.order.id);
+        assert.equal((await state()).quantity, snapshot.quantity - 2);
+      }
+    );
+  }
+
+  test('a catalog refusal records only a competing basket and never the winning order itself', async () => {
+    const { id, payload } = await shippingCheckout();
+    const other = randomUUID();
+    const record = async (attempt, buyer = ids.buyer, shop = ids.store, items = payload.items) =>
+      (
+        await asRole('service_role', () =>
+          db.query('select public.record_shipping_conflict($1,$2,$3,$4) as result', [
+            attempt,
+            buyer,
+            shop,
+            JSON.stringify(items),
+          ])
+        )
+      ).rows[0].result;
+    assert.equal(await record(id), false);
+    assert.equal(await record(other, ids.vendor), false);
+    assert.equal(await record(other, ids.buyer, randomUUID()), false);
+    assert.equal(
+      await record(other, ids.buyer, ids.store, [{ ...payload.items[0], quantity: 1 }]),
+      false
+    );
+    assert.equal(await record(other), true);
+    assert.equal(await cancelBuyer(id, 'claim'), 'ready');
+    assert.equal(await cancelBuyer(id, 'finish'), 'cancelled');
+    assert.equal(await record(other), true);
+    assert.deepEqual(await submitCheckout({ ...payload, order: { ...payload.order, id: other } }), {
+      conflict: true,
+    });
+    assert.equal((await state()).quantity, 8);
+  });
+
+  test('only the backend can record or look up a checkout conflict', async () => {
+    const payload = await placementPayload();
+    for (const role of ['anon', 'authenticated']) {
+      await assert.rejects(submitCheckout(payload, role), /permission denied/);
+      await assert.rejects(
+        asRole(role, () => db.query('select public.record_shipping_conflict(null,null,null,null)')),
+        /permission denied/
+      );
+      await assert.rejects(
+        asRole(role, () => db.query('select * from public.checkout_conflicts')),
+        /permission denied/
+      );
+      await assert.rejects(
+        asRole(role, () => db.query('select public.open_shipping_checkout(null,null,null,null)')),
+        /permission denied/
+      );
+    }
+    await assert.rejects(
+      asRole('service_role', () => db.query('delete from public.checkout_conflicts')),
+      /permission denied/
+    );
+  });
+
   test('a changed destination cannot reserve the same products again before an edit', async () => {
     await shippingCheckout();
     const retry = await placementPayload();
