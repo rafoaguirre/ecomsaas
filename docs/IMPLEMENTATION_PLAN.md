@@ -1,6 +1,6 @@
 # Implementation Plan
 
-> The [M1 test release](M1_RELEASE_PROOF.md) and [M1.5 portfolio demo](PUBLIC_PORTFOLIO.md#milestone-verification) passed. M2 includes private checkout recovery, shipping corrections and buyer cancellation. Deployed failure tests remain open. Transactional order email verification remains deferred.
+> The [M1 test release](M1_RELEASE_PROOF.md) and [M1.5 portfolio demo](PUBLIC_PORTFOLIO.md#milestone-verification) passed. [M2 checkout acceptance](STRIPE_SETUP.md#private-checkout-acceptance) passed. M3 operational visibility is active. Transactional order email verification remains deferred.
 >
 > **Original Start Date:** January 22, 2026
 >
@@ -19,7 +19,7 @@ Actual API and worker images have been started and exercised, including HTTP
 startup, Redis-backed consumption, restart, and duplicate-delivery paths using
 synthetic external-service credentials. Terraform validation and PostgreSQL
 upgrade/rollback compatibility regressions also passed. Apply the pending
-migrations through `20261225000001` using the [pinned CLI](../README.md#database-setup) before the updated backend images, with producers paused
+migrations through `20261226000001` using the [pinned CLI](../README.md#database-setup) before the updated backend images, with producers paused
 and consumers drained as described in the [upgrade runbook](../infra/terraform/README.md#backend-upgrade-and-rollback).
 Live GCP IAM, domain ownership, certificate activation, provider integrations,
 and capacity remain environment validation work. Local image checks do not
@@ -87,7 +87,7 @@ An untested scale deployment is described as a reference, without capacity claim
 
 ### M2 — Durable, resumable checkout
 
-**Status** In progress. An attempt identifies one buyer, store and basket. Each store is paid independently.
+**Status** Complete for private test-mode checkout. An attempt identifies one buyer, store and basket. Each store is paid independently.
 
 - [x] Isolate guest and buyer carts in the storefront. Move reviewed guest items only into an empty buyer cart under the checkout lock. Older shared carts must be rebuilt. Check My Orders first and preserve earlier recovery records.
 - [x] Keep shipping drafts in memory during checkout and confirm the address before placement. New checkout details never overwrite an existing reservation.
@@ -105,13 +105,18 @@ An untested scale deployment is described as a reference, without capacity claim
 - [x] Serialize identical open purchases and competing approvals across devices with [database checks](../supabase/migrations/20261220000001_checkout_recovery.sql). Cover replay, cross-account isolation, missing storage, interrupted authentication followed by a verified retry, and provider ambiguity in [storefront](../clients/storefront/src/lib/checkout.test.ts), [API](../backends/api/src/checkout/checkout.service.spec.ts) and [database](../test/db/payment-recovery.test.mjs) tests.
 - [x] Let a buyer [cancel a verified unpaid reservation](../packages/application/src/use-cases/orders/CancelCheckout.ts) from My Orders. Serialize against approval and release recorded stock once. Cover conflicting provider identity, lost replies, worker and buyer retries in either order, and rollback. Document [support for expired and uncertain payments](STRIPE_SETUP.md#buyer-cancellation-and-support).
 - [x] [Review shipping corrections](STRIPE_SETUP.md#correct-shipping-on-an-unpaid-order) on one eligible unpaid order. Protect the existing reservation and intent across devices. Block shipping edits that collide with older open orders. Direct a rejected attempt to the earlier order without assuming an active reservation. Refresh a stale order summary before allowing the buyer to clear a paid or cancelled checkout link. Require a fresh attempt for another purchase. Preserve earlier payments and stop on a lost response from a later store. See the [browser regressions](../test/browser/checkout-shipping.test.mjs) and [database guards](../supabase/migrations/20261225000001_checkout_shipping.sql).
-- [ ] [Verify the private deployment](STRIPE_SETUP.md#private-checkout-acceptance) with concurrent tabs, later-store failure, interrupted redirects, provider timeout, delayed or replayed webhooks and cross-user isolation in the deployed browser flow.
+- [x] [Verify private checkout](STRIPE_SETUP.md#private-checkout-acceptance) with concurrent tabs, a lost later-store reply, interrupted return, delayed replay and cross-user isolation. Test ambiguous provider results and legacy overlap in isolation.
 
 **Exit criteria** A retry of the same purchase preserves paid stores and creates no extra reservations, orders or payments across the supported failure cases.
 
 ### M3 — Operational visibility and measured performance
 
-**Status:** Planned. Structured logs and health checks exist; end-to-end tracing and operational dashboards remain incomplete.
+**Status** In progress. The first changes below have local regression coverage. Deployment verification, tracing and operational dashboards remain open.
+
+- [x] Bound concurrent [dependency probes](../backends/api/src/health/health.controller.ts) and report sanitized failure and recovery transitions.
+- [x] Limit [order email claims and redispatch](../supabase/migrations/20261226000001_email_retry_limits.sql) and document [failed-job retention and recovery](PORTAINER_DEPLOYMENT.md#order-email-holds).
+- [x] Check [linked migration history](../README.md#database-setup) and reject unstable containers during [release preparation](../scripts/ops/release_portainer.py).
+- [ ] Verify pinned linked access, review held deliveries and rehearse the new release with backups before validating it on the selected deployment.
 
 - [ ] Carry request, checkout-attempt, order, and job correlation IDs across API, provider/webhook, queue, and worker paths without logging credentials or payment secrets.
 - [ ] Implement the smallest useful subset of Phase 11.1 telemetry and inspect a checkout trace end-to-end. Choose/configure the telemetry backend within the environment's budget.
@@ -122,8 +127,7 @@ An untested scale deployment is described as a reference, without capacity claim
 
 **Exit criteria:** An operator can trace and diagnose a failed checkout or job,
 critical failures are visible, and measured performance has documented budgets and
-follow-up work. Start correlation and failure visibility alongside M2; broaden
-instrumentation only when it answers an operational question.
+follow-up work. Expand instrumentation only when it answers an operational question.
 
 ### M4 — Polished commerce demo and bounded read-only copilot
 
@@ -764,7 +768,7 @@ attempts separately for each buyer and store. Shipping drafts stay in memory.
 
 **Goal:** Complete checkout implementation
 
-Checkout uses one order and PaymentIntent per store. A persisted attempt supports retries. [Order recovery](STRIPE_SETUP.md#interrupted-payments-and-upgrades) can resume an attached intent after storage loss. M2 still needs deployed tests for interrupted payments and failures after an earlier store was paid.
+Checkout uses one order and PaymentIntent per store. A persisted attempt supports retries. [Order recovery](STRIPE_SETUP.md#interrupted-payments-and-upgrades) can resume an attached intent after storage loss. See the [M2 acceptance record](STRIPE_SETUP.md#private-checkout-acceptance) for interrupted payments and later-store recovery.
 
 **Deliverables:**
 
@@ -1412,7 +1416,7 @@ Each phase should meet:
 ## Next Steps
 
 1. Keep account and payment flows behind Access. Repeat the [guest checks](PUBLIC_PORTFOLIO.md) after changes to public routes. Check the [vendor journey](PORTFOLIO_DEMO.md#check-vendor-onboarding) before inviting sellers.
-2. Finish M2 shipping edits. In an approved test release, verify cancellation against a competing payment, cross-device recovery, concurrent tabs, delayed webhooks, interrupted redirects and multi-store failures.
-3. Begin M3 correlation and failure visibility alongside M2. Measure performance before broad optimization or scale claims.
+2. Verify the M3 release checks and notification holds in an approved test upgrade. Repeat the [M2 checkout checks](STRIPE_SETUP.md#private-checkout-acceptance) after payment changes.
+3. Trace one checkout across the API, webhook and worker. Exercise a failure alert. Measure performance before broad optimization or scale claims.
 4. Finish the M4 commerce demo and currency-correct metrics before introducing the bounded read-only copilot.
 5. Re-estimate at milestone boundaries. Pull additional Phase 8–11 work only after the active slice's exit criteria are met and its user value is explicit.

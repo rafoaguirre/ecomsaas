@@ -22,7 +22,7 @@ Keep host ports distinct. Only the storefront and vendor dashboard need HTTPS ro
 
 Set `STOREFRONT_URL` and `VENDOR_URL` in the stack to distinct, lowercase HTTPS origins without paths, credentials, trailing slashes or default ports. Use a different origin for Supabase. Both clients read settings at runtime and Compose derives API CORS from the two web URLs. When domains change, update proxy routes, Supabase redirect allowlists, stack variables and any probe allowlist, then redeploy the containers and reload open tabs. Reuse the same image digests.
 
-Prepare a separate Supabase test project. Use the [pinned workspace CLI](../README.md#database-setup) from the operator checkout. Apply migrations through at least `20261225000001` and confirm `select public.backend_ready_20261225();` returns true as the service role. Follow the [upgrade and rollback procedure](../infra/terraform/README.md#backend-upgrade-and-rollback) for existing data. Follow the [Supabase Auth runbook](SUPABASE_AUTH.md) to select a signing mode, allow both clients' email return URLs and update the installed Compose template before digest-only releases. The worker runs both queues and cron. Disable competing schedulers for the same database.
+Prepare a separate Supabase test project. Use the [pinned workspace CLI](../README.md#database-setup) from the operator checkout. Apply migrations through at least `20261226000001` and confirm `select public.backend_ready_20261226();` returns true as the service role. Follow the [upgrade and rollback procedure](../infra/terraform/README.md#backend-upgrade-and-rollback) for existing data. Follow the [Supabase Auth runbook](SUPABASE_AUTH.md) to select a signing mode, allow both clients' email return URLs and update the installed Compose template before digest-only releases. The worker runs both queues and cron. Disable competing schedulers for the same database.
 
 The [vendor inventory editor](PORTFOLIO_DEMO.md#manage-inventory) uses the existing catalog migration. Upgrade the API and vendor dashboard together. An older API rejects the new inventory comparison fields. Reload open editors and verify a stale save, a last-unit reservation and a hidden storefront link after the upgrade.
 
@@ -77,6 +77,66 @@ Tunnel automation requires a dedicated [service token](https://developers.cloudf
 With `--tunnel`, `check`, `deploy` and `rollback` expect both apps to be private. Before an update and again during verification, the operator requests each root and login page, the vendor dashboard and storefront checkout without credentials. Protected routes must return the [standard Access login redirect](https://developers.cloudflare.com/pages/configuration/debugging-pages/) for that hostname. An application redirect, anonymous success, generic error or custom denial page fails verification. The operator never follows redirects. It then uses the token only on approved private origins to verify the login forms and storefront catalog. These probes sample routes. Review Access policies for the entire hostnames, including API paths.
 
 To reuse the storefront for anonymous browsing, follow the [public demo runbook](PUBLIC_PORTFOLIO.md). The optional `--tunnel --public-storefront` profile adds runtime settings for a third hostname and dedicated anonymous probes. Both original applications stay private. Switching profiles requires a template change. The private-only templates remain unchanged.
+
+## Health diagnostics
+
+The API checks one database row with a header-only request and pings Redis concurrently.
+Each check has a three-second deadline inside the five-second container probe.
+The API logs changes between healthy, failed and timed-out checks using dependency
+names only. The response still uses `ok`, `degraded` and optional Redis `disabled`.
+This stack requires both dependencies to be healthy. If Docker reports failures,
+compare probe timestamps with API transitions, HTTP status, restart count and
+resource pressure. A missing transition can mean the request never reached the
+controller. Check timeouts and rate limits before attributing a cause. Keep logs private.
+
+## Order email holds
+
+Before upgrading, pause the relay, schedulers and consumers. Back up PostgreSQL and
+Redis and record failed-job counts privately. Existing failed deliveries start
+with zero counted attempts. Expect eligible messages to be tried again once work
+resumes. Keep deliberately parked events at `next_delivery = 'infinity'` and inspect
+already queued copies separately. A relay hold alone cannot recall a queued job.
+
+- The relay can claim an event three times, six minutes apart, even when dispatch fails.
+  A separate limit of three delivery leases applies across all jobs for the same order
+  message. A crash can consume a lease. A busy lease defers the job. A completed
+  receipt suppresses duplicates.
+- Provider HTTP 400, 401, 403, 404 and 422 responses suspend order delivery on
+  the first recorded failure. Rate limits and transient errors use the remaining
+  attempts. If the provider accepted the message but recording the receipt failed,
+  the handler tries to suspend delivery. A lost database connection or ambiguous
+  provider response can still lead to a duplicate.
+- New email jobs request failed-job retention of seven days or 500 failures,
+  whichever limit is reached first. BullMQ cleans up lazily on failures and can
+  trim older failures in the same queue. Preserve evidence before rollout.
+  Database receipts and unsent events remain. Automation queue settings stay unchanged.
+
+For investigation, run this aggregate check privately with service access. Counts
+include final attempts that may still be in flight.
+
+```sql
+select count(*) filter (where e.dispatch_attempts >= 3) as dispatch_limit,
+       count(*) filter (where d.email_attempts >= 3) as lease_limit,
+       count(*) filter (where d.email_suspended) as suspended,
+       count(*) filter (where e.next_delivery = 'infinity') as parked
+from public.order_email_outbox e
+left join public.notification_deliveries d
+  on d.channel = 'email.order-status-update'
+ and d.idempotency_key = 'order-event-' || e.event_id
+where d.status is distinct from 'sent';
+```
+
+A held event blocks later messages for that order. Check sender authorization,
+recipient validity, provider acceptance and outstanding jobs before any replay.
+Keep uncertain deliveries on hold. For a confirmed unsent message, correct the
+cause and drain producers and consumers. With service access, lock the specific
+event and matching delivery in one transaction. Recheck the key and status. For a
+failed delivery reset only its `email_attempts` and `email_suspended`, then reset
+that event's `dispatch_attempts` and schedule `next_delivery`. A lost dispatch can
+have no delivery row. Escalate stale pending leases for reconciliation. Never
+reset sent rows, bulk replay, flush Redis or clear manual holds during an upgrade.
+Resume work and verify one receipt before allowing subsequent events. Keep the
+migration on rollback. Older clients may report a held result as an invalid claim.
 
 ## Queue upgrade and rollback
 
@@ -133,7 +193,7 @@ source "$HOME/.config/ecomsaas/build.env"
 ./scripts/ops/release-portainer.sh check
 ```
 
-For subsequent releases, check schema compatibility first. Retain the previous images and receipt. Use only one operator at a time.
+For subsequent releases, run the [linked migration preflight](../README.md#database-setup) separately and verify schema readiness first. The digest updater requires a running stack. For a drained, stopped stack use the [manual upgrade](#upgrade-an-existing-test-deployment) with the reviewed template and existing settings. Retain the previous images and receipt. Use only one operator at a time.
 
 ```bash
 git pull --ff-only
@@ -141,7 +201,7 @@ git log -1 --oneline
 ./scripts/ops/release-portainer.sh deploy
 ```
 
-The updater checks the existing stack, test credentials, origins and receipt. It publishes images, rechecks main and the stack, then submits one update preserving unrelated variables. It waits for [asynchronous stack completion](https://docs.portainer.io/faqs/troubleshooting/stacks-deployments-and-updates/why-did-my-api-client-start-getting-409-errors-after-upgrading), two stable container samples, matching digests, healthy Redis, worker startup, listener health, optional tunnel readiness, API database and Redis health, both login forms and the storefront's rendered store count. The probes check availability. Confirm separately that the proxy serves this release. The client image smoke tests also check the public origin of authentication redirects. A proxy sign-in redirect can prevent these probes. Older worker startup messages may have rolled out of the log window. Inspect failures privately. Never retry a timed-out or conflicting update blindly.
+Before publishing, the updater checks the existing stack, test credentials, origins, receipt, live digests and container health. It rechecks main and the stack after publication. Changed container identities or unhealthy dependencies stop the update. Rollback remains available independently. A successful check allows one update preserving unrelated variables. It waits for [asynchronous stack completion](https://docs.portainer.io/faqs/troubleshooting/stacks-deployments-and-updates/why-did-my-api-client-start-getting-409-errors-after-upgrading), two stable container samples, matching digests, healthy Redis, worker startup, listener health, optional tunnel readiness, API database and Redis health, both login forms and the storefront's rendered store count. The probes check availability. Confirm separately that the proxy serves this release. The client image smoke tests also check the public origin of authentication redirects. A proxy sign-in redirect can prevent these probes. Older worker startup messages may have rolled out of the log window. Inspect failures privately. Never retry a timed-out or conflicting update blindly.
 
 ## Recovery and M1 evidence
 
