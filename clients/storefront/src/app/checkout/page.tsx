@@ -295,7 +295,7 @@ function Checkout() {
             <p role="alert" className="text-red-700">
               {problem}{' '}
               <Link
-                className="underline"
+                className="inline-block underline"
                 href={
                   conflictOrderId ? '/orders/' + encodeURIComponent(conflictOrderId) : '/orders'
                 }

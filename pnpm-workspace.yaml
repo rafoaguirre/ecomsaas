@@ -3,3 +3,4 @@ packages:
   - blockchain/*
   - clients/*
   - packages/*
+  - tools/db

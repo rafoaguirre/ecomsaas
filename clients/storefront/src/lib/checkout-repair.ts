@@ -23,6 +23,8 @@ import { originalPurchase, requireMatch, sameBasket } from './checkout-request';
 export type RecoveryTarget = Receipt & { storeId: string; paid?: boolean; cancelled?: boolean };
 export type EarlierReview = RecoveryTarget & {
   kind: 'legacy' | 'conflict';
+  paid: boolean;
+  cancelled: boolean;
   attemptId: string;
   intent: string;
   buyerId: string;
@@ -76,7 +78,9 @@ export async function repairBinding(
   check();
   requireMatch(localStorage.getItem(key) === raw);
 
-  const earlier = { ...target, buyerId: user, attemptId: saved.attemptId, intent };
+  // The order may have settled since the server rendered the page. Bind the
+  // next check to the outcome we just verified, even for older checkout links.
+  const earlier = { ...target, paid, cancelled, buyerId: user, attemptId: saved.attemptId, intent };
   if (rejected) {
     requireMatch(historyUnchanged(user, target.storeId, intent, saved.attemptId));
     if (paid || cancelled) return { ...earlier, kind: 'conflict' as const };

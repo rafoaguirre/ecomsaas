@@ -6,6 +6,20 @@ image="${2:?Usage: smoke-image.sh <api|worker> <image>}"
 
 case "$service" in api|worker) ;; *) echo "Unknown service: $service" >&2; exit 2 ;; esac
 
+# Check the final filesystem, including pnpm's virtual store. A filtered
+# install can still bring root development tools into the runtime image.
+docker run --rm --network none --entrypoint sh "$image" -ec '
+  tools=$(find /app -path "*/node_modules/.bin/supabase" \
+    -o -path "*/node_modules/supabase" \
+    -o -path "*/node_modules/@supabase/cli-*" \
+    -o -path "*/node_modules/.pnpm/supabase@*" \
+    -o -path "*/node_modules/.pnpm/@supabase+cli-*")
+  if [ -n "$tools" ]; then
+    echo "Supabase CLI found in runtime image" >&2
+    exit 1
+  fi
+'
+
 # Exercise the image's default command. All credentials below are synthetic,
 # and an internal Docker network prevents calls to external services.
 name="ecomsaas-smoke-${service}-$$-${RANDOM}"
