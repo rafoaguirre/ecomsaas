@@ -351,7 +351,7 @@ class Portainer:
         self.call(self.path + f'?endpointId={self.endpoint}', payload={
             'StackFileContent': body, 'Env': pairs, 'Prune': False, 'RepullImageAndRedeploy': False})
 
-    def sample(self, release, tunnel=False):
+    def sample(self, release, tunnel=False, *, startup=True):
         query = urlencode({'filters': json.dumps({'label': ['com.docker.compose.project=' + self.name]})})
         rows = self.docker('/containers/json?' + query)
         wanted = set(SERVICES) | {'redis', 'stripe'}
@@ -381,6 +381,10 @@ class Portainer:
             live[svc] = cid
         if set(live) != wanted:
             return None
+        # A long-running release can have rotated startup logs. Compare live
+        # identities across publication without requiring historical evidence.
+        if not startup:
+            return live
         worker = '/containers/' + live['worker']
         state = self.docker(worker + '/json')
         require(state['RestartCount'] == 0, 'Worker has restarted. Inspect it in Portainer.')
@@ -593,12 +597,16 @@ def main():
         current = read_receipt(previous, registry, fingerprint)
         require(all(before[1][k] == v for k, v in release_vars(current).items()),
                 'Current stack differs from its receipt. Review before deploying.')
+        baseline = target.sample(current, args.tunnel, startup=False)
+        require(baseline, 'Current containers are incomplete or unhealthy. Inspect before publishing.')
         release = publish(sha, registry, platform, fingerprint)
         exact_main(sha)
         if args.tunnel:
             check_challenges(before[1], args.public_storefront)
             if args.public_storefront:
                 require(verify_demo(before[1]), 'Public demo checks changed during publication.')
+        require(baseline == target.sample(current, args.tunnel, startup=False),
+                'Container identity or health changed during publication. Update cancelled.')
     require(before == target.snapshot(body, registry),
             'Stack changed during preparation. Update cancelled.')
     if any(before[1][k] != v for k, v in release_vars(release).items()):

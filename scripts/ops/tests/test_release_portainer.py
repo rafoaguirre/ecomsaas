@@ -100,7 +100,8 @@ class Simulator:
                             'com.docker.compose.service': s, 'com.docker.compose.project': 'testing'})
                     for i, s in enumerate(['api', 'worker', 'redis', 'storefront', 'vendor', 'stripe'] + (['cloudflared'] if self.tunnel else []))]
         if '/images/' in path:
-            return dict(RepoDigests=[f'{REG}/ecomsaas/{s}@{self.digest}' for s in r.SERVICES])
+            digest = self.digest if self.env[r.TAG] == NEW else SAVED['API_DIGEST']
+            return dict(RepoDigests=[f'{REG}/ecomsaas/{s}@{digest}' for s in r.SERVICES])
         if '/logs?' in path:
             return self.logs
         if path.endswith('/json'):
@@ -146,6 +147,27 @@ class ReleaseTests(unittest.TestCase):
                 r.main()
         self.fake.env['API_DIGEST'] = DIG
         with patch.object(r, 'publish', side_effect=AssertionError), self.assertRaises(r.Stop):
+            r.main()
+        self.assertFalse(self.fake.puts)
+
+    def test_unhealthy_api_stops_publication_and_changes_during_build_stop_update(self):
+        self.fake.unhealthy = {'api'}
+        with patch.object(r, 'publish') as publish, self.assertRaisesRegex(r.Stop, 'unhealthy'):
+            r.main()
+        publish.assert_not_called()
+        self.fake.unhealthy.clear()
+
+        def unhealthy(*args):
+            self.fake.unhealthy.add('api')
+            return self.rec
+
+        with patch.object(r, 'publish', side_effect=unhealthy), self.assertRaisesRegex(r.Stop, 'health changed'):
+            r.main()
+        self.assertFalse(self.fake.puts)
+
+    def test_identity_change_during_publication_stops_update(self):
+        with patch.object(r.Portainer, 'sample', side_effect=[{'api':'first'}, {'api':'second'}]), \
+                patch.object(r, 'publish', return_value=self.rec), self.assertRaisesRegex(r.Stop, 'identity'):
             r.main()
         self.assertFalse(self.fake.puts)
 
