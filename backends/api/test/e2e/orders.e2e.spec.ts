@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { PAYMENT_GATEWAY } from '../../src/checkout/checkout.tokens';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import type { PersistedOrderRow } from '@ecomsaas/infrastructure/database';
@@ -13,7 +15,7 @@ const money = {
   discount_amount: null,
   discount_currency: null,
 };
-const row: PersistedOrderRow = {
+const row = {
   ...money,
   id: orderId,
   user_id: buyerId,
@@ -52,7 +54,7 @@ const row: PersistedOrderRow = {
   metadata: {},
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
-};
+} satisfies PersistedOrderRow;
 
 describe('Paid order reads', () => {
   let test: TestApp;
@@ -78,6 +80,70 @@ describe('Paid order reads', () => {
     fingerprint: 'a'.repeat(64),
     paymentIntentId: 'pi_fixture',
   };
+
+  it('recovers a catalog-blocked attempt without returning a payment receipt or order data', async () => {
+    const attemptId = crypto.randomUUID();
+    const productId = crypto.randomUUID();
+    const path = '/api/v1/stores/' + row.store_id + '/checkout';
+    const auth = authHeader(buyerId, { role: 'Customer' });
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+    Object.assign(test.supabaseClient, { rpc });
+    const q = test.supabaseClient.__queryBuilder;
+    q.maybeSingle
+      .mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValueOnce({ data: null, error: null });
+    const denied = await request(test.app.getHttpServer())
+      .post(path)
+      .set('Authorization', auth)
+      .send({
+        attemptId,
+        items: [{ productId, quantity: 2 }],
+        payment: { method: 'STRIPE' },
+        fulfillment: {
+          type: 'SHIPPING',
+          recipientName: 'Buyer',
+          address: {
+            street: 'Street',
+            city: 'City',
+            province: 'NS',
+            country: 'CA',
+            postalCode: 'A1A 1A1',
+          },
+        },
+      })
+      .expect(409);
+    expect(denied.body.details).toEqual({ reason: 'CHECKOUT_CONFLICT' });
+    expect(JSON.stringify(denied.body)).not.toContain(orderId);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('record_shipping_conflict', {
+      p_attempt: expect.any(String),
+      p_buyer: buyerId,
+      p_store: row.store_id,
+      p_items: [{ product_id: productId, quantity: 2 }],
+    });
+    const placement = rpc.mock.calls[0]![1].p_attempt;
+    expect(placement).not.toBe(attemptId);
+    const lookup = () => request(test.app.getHttpServer()).get(path + '/' + attemptId);
+    await lookup().expect(401);
+    const load = (record: typeof row) => {
+      q.maybeSingle
+        .mockResolvedValueOnce({ data: null, error: null })
+        .mockResolvedValueOnce({ data: { existing_order_id: orderId }, error: null })
+        .mockResolvedValueOnce({
+          data: { ...record, metadata: { paymentSetup: 'started' } },
+          error: null,
+        });
+      return lookup().set('Authorization', auth);
+    };
+    const result = await load(row).expect(200);
+    expect(result.body).toEqual({ conflictOrderId: orderId });
+    expect(result.headers['cache-control']).toBe('private, no-store');
+    expect(q.eq).toHaveBeenCalledWith('attempt_order_id', placement);
+    expect(q.eq).toHaveBeenCalledWith('buyer_id', buyerId);
+    expect(q.eq).toHaveBeenCalledWith('store_id', row.store_id);
+    await load({ ...row, user_id: crypto.randomUUID() }).expect(404);
+    await load({ ...row, store_id: crypto.randomUUID() }).expect(404);
+    expect(rpc).toHaveBeenCalledOnce();
+  });
 
   it('binds cancellation to the authenticated buyer, never a caller-supplied phase or identity', async () => {
     const path = recoveryPath.replace('/recover', '/cancel');
@@ -207,5 +273,111 @@ describe('Paid order reads', () => {
     });
     await read().expect(404);
     expect(test.supabaseClient.from.mock.calls).toEqual([['orders']]);
+  });
+});
+
+describe('Private shipping correction', () => {
+  const recoveryPath = '/api/v1/stores/' + row.store_id + '/checkout/' + orderId + '/recover';
+  const address = {
+    street: 'Street',
+    city: 'City',
+    province: 'NS',
+    country: 'CA',
+    postalCode: 'A1A 1A1',
+  };
+  const fulfillment = { type: 'SHIPPING', recipientName: 'Buyer', address };
+  const hash = (street: string) =>
+    createHash('sha256')
+      .update(
+        JSON.stringify({
+          items: row.order_items.map((i) => ({ productId: i.product_id, quantity: i.quantity })),
+          payment: { method: 'STRIPE' },
+          fulfillment: { ...fulfillment, address: { ...address, street } },
+        })
+      )
+      .digest('hex');
+  const recovery = {
+    amount: '1250',
+    currency: 'CAD',
+    fingerprint: hash('Street'),
+    paymentIntentId: 'pi_fixture',
+  };
+  const shipping = {
+    ...recovery,
+    mode: 'shipping',
+    recipientName: 'Buyer',
+    address: { ...address, street: 'New Street' },
+  };
+  const inspectCancellation = vi.fn().mockResolvedValue('unpaid');
+  let test: TestApp;
+  beforeAll(async () => {
+    test = await createTestApp({
+      customize: (b) =>
+        b.overrideProvider(PAYMENT_GATEWAY).useValue({ provider: 'stripe', inspectCancellation }),
+    });
+  });
+  afterAll(async () => test?.close());
+  const save = () => request(test.app.getHttpServer()).post(recoveryPath);
+  it('validates shipping strictly and does not accept a new payment identity or order contents', async () => {
+    await save().send(shipping).expect(401);
+    await save()
+      .set('Authorization', authHeader(buyerId, { role: 'Vendor' }))
+      .send(shipping)
+      .expect(403);
+    for (const change of [
+      { recipientName: ' ' },
+      { address: { ...address, city: ' ' } },
+      { address: { ...address, street2: 'unexpected' } },
+      { items: [] },
+      { userId: buyerId },
+      { address: { ...address, street: 'x'.repeat(161) } },
+    ]) {
+      await save()
+        .set('Authorization', authHeader(buyerId, { role: 'Customer' }))
+        .send({ ...shipping, ...change })
+        .expect(400);
+    }
+    expect(test.supabaseClient.from).not.toHaveBeenCalled();
+  });
+
+  it('updates the original address with an authenticated, server-computed snapshot', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: 'updated' });
+    Object.assign(test.supabaseClient, { rpc });
+    const submit = (id: string) => {
+      test.supabaseClient.__queryBuilder.maybeSingle.mockResolvedValueOnce({
+        data: {
+          ...row,
+          status: 'PLACED',
+          fulfillment,
+          payment: {
+            ...row.payment,
+            providerPaymentId: recovery.paymentIntentId,
+            status: 'PENDING',
+          },
+          metadata: { paymentSetup: 'started', fingerprint: recovery.fingerprint },
+        },
+        error: null,
+      });
+      return save()
+        .set('Authorization', authHeader(id, { role: 'Customer' }))
+        .send(shipping);
+    };
+    await submit(crypto.randomUUID()).expect(404);
+    expect(inspectCancellation).not.toHaveBeenCalled();
+    const res = await submit(buyerId).expect(201);
+    expect(res.headers['cache-control']).toContain('no-store');
+    expect(res.body).toEqual({ kind: 'updated', fingerprint: hash('New Street') });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('correct_checkout_shipping', {
+      p_order_id: orderId,
+      p_user_id: buyerId,
+      p_store_id: row.store_id,
+      p_amount: recovery.amount,
+      p_currency: recovery.currency,
+      p_fingerprint: recovery.fingerprint,
+      p_next_fingerprint: hash('New Street'),
+      p_intent: recovery.paymentIntentId,
+      p_original: { address, recipientName: 'Buyer' },
+      p_replacement: { address: shipping.address, recipientName: 'Buyer' },
+    });
   });
 });

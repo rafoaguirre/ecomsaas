@@ -1,5 +1,9 @@
+import type { Address } from '@ecomsaas/domain/value-objects';
 import type { CreateOrderRequest } from './CreateOrderRequest';
 export type CreateCheckoutSessionRequest = CreateOrderRequest & { attemptId: string };
+
+// A refused attempt must never be mistaken for a receipt for another order.
+export type CheckoutAttemptResponse = { orderId: string } | { conflictOrderId: string };
 
 export interface CheckoutSessionResponse {
   paid?: boolean;
@@ -25,9 +29,14 @@ export interface CheckoutCancellationResponse {
 }
 
 export type CheckoutRecoveryRequest = CheckoutPaymentSnapshot &
-  ({ mode: 'resume' } | { mode: 'approve'; previousApproval?: string });
+  (
+    | { mode: 'shipping'; recipientName: string; address: Omit<Address, 'street2'> }
+    | { mode: 'resume' }
+    | { mode: 'approve'; previousApproval?: string }
+  );
 
 export type CheckoutRecoveryResponse =
+  | { kind: 'updated'; fingerprint: string }
   | { kind: 'ready'; session: CheckoutSessionResponse }
   | { kind: 'approved'; approvalId: string }
   | { kind: 'verify' | 'expired' | 'review' | 'busy' };

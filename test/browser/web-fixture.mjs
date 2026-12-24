@@ -51,7 +51,8 @@ export async function openWeb(t, client, server, env = {}) {
   child = startWeb(client, 'http://127.0.0.1:' + server.address().port, env);
   const origin = await webOrigin(child);
   browser = await chromium.launch({ channel: 'chrome' });
-  const page = await browser.newPage();
+  const context = await browser.newContext();
+  const page = await context.newPage();
   page.setDefaultTimeout(10000);
   return { origin, page };
 }

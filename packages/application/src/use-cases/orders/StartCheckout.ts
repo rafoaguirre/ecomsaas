@@ -1,5 +1,17 @@
-import { InvariantError, PaymentStatus, OrderStatus } from '@ecomsaas/domain';
-import type { OrderRepository, PaymentGateway, PaymentRepository } from '../../ports';
+import {
+  ValidationError,
+  NotFoundError,
+  FulfillmentType,
+  InvariantError,
+  PaymentStatus,
+  OrderStatus,
+} from '@ecomsaas/domain';
+import type {
+  CheckoutConflictStore,
+  OrderRepository,
+  PaymentGateway,
+  PaymentRepository,
+} from '../../ports';
 import type { PlaceOrder, PlaceOrderInput } from './PlaceOrder';
 
 import { checkoutExpired } from './checkoutExpiry';
@@ -7,7 +19,8 @@ import { checkoutExpired } from './checkoutExpiry';
 export class StartCheckout {
   constructor(
     private readonly place: PlaceOrder,
-    private readonly orders: Pick<OrderRepository, 'findById'>,
+    private readonly orders: Pick<OrderRepository, 'findById'> &
+      Pick<CheckoutConflictStore, 'recordShippingConflict'>,
     private readonly provider: Pick<PaymentGateway, 'provider' | 'createPaymentIntent'>,
     private readonly payments: Pick<PaymentRepository, 'attachIntent' | 'checkCheckoutPayment'>
   ) {}
@@ -33,7 +46,23 @@ export class StartCheckout {
           ...request,
           metadata: { ...request.metadata, paymentSetup: 'started', fingerprint },
         });
-    if (result.isErr()) throw result.error;
+    if (result.isErr()) {
+      // A competing reservation may already have exhausted the stock. Resolve
+      // that conflict even when catalog validation stopped before placement.
+      if (
+        input.fulfillment?.type === FulfillmentType.Shipping &&
+        (result.error instanceof ValidationError || result.error instanceof NotFoundError)
+      ) {
+        const check = await this.orders.recordShippingConflict(
+          input.checkoutId,
+          input.userId,
+          input.storeId,
+          input.items
+        );
+        if (check.isErr()) throw check.error;
+      }
+      throw result.error;
+    }
     const order = result.value;
     if (
       order.storeId !== input.storeId ||

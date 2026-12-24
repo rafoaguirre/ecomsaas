@@ -9,6 +9,10 @@ test('a clean database applies every migration and supports signup and backend r
     await install(db);
     await db.exec('set role service_role');
     assert.equal(
+      (await db.query('select public.backend_ready_20261225() as ready')).rows[0].ready,
+      true
+    );
+    assert.equal(
       (await db.query('select public.backend_ready_20261224() as ready')).rows[0].ready,
       true
     );

@@ -1,12 +1,23 @@
+import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { FulfillmentType, PaymentMethod, PaymentStatus, err, ok } from '@ecomsaas/domain';
+import {
+  ValidationError,
+  ConcurrencyError,
+  FulfillmentType,
+  PaymentMethod,
+  PaymentStatus,
+  err,
+  ok,
+} from '@ecomsaas/domain';
 import type { CreateCheckoutSessionRequest } from '@ecomsaas/contracts';
 import type { AuthUser } from '../auth/types/auth-user';
 import type {
   OrderRepository,
+  CheckoutConflictStore,
   PaymentGateway,
   CheckoutCancellationGateway,
   CheckoutCancellationStore,
+  CheckoutShippingStore,
   PaymentRepository,
   WebhookEventLog,
 } from '@ecomsaas/application/ports';
@@ -16,10 +27,10 @@ import { CheckoutService } from './checkout.service';
 describe('CheckoutService', () => {
   let placeOrder: PlaceOrder;
   let confirmOrder: ConfirmOrder;
-  let orderRepository: OrderRepository;
+  let orderRepository: OrderRepository & CheckoutConflictStore;
   let paymentGateway: PaymentGateway & CheckoutCancellationGateway;
   let webhookEventLog: WebhookEventLog;
-  let paymentRepository: PaymentRepository & CheckoutCancellationStore;
+  let paymentRepository: PaymentRepository & CheckoutCancellationStore & CheckoutShippingStore;
   let service: CheckoutService;
 
   beforeEach(() => {
@@ -27,12 +38,14 @@ describe('CheckoutService', () => {
     confirmOrder = { execute: vi.fn() } as unknown as ConfirmOrder;
     orderRepository = {
       findById: vi.fn(),
+      findCheckoutConflict: vi.fn(),
+      recordShippingConflict: vi.fn(),
       findByReferenceId: vi.fn(),
       findByStoreId: vi.fn(),
       findByUserId: vi.fn(),
       save: vi.fn(),
       delete: vi.fn(),
-    } as unknown as OrderRepository;
+    } as unknown as OrderRepository & CheckoutConflictStore;
     paymentGateway = {
       provider: 'stripe',
       inspectCancellation: vi.fn(),
@@ -50,6 +63,7 @@ describe('CheckoutService', () => {
     };
     paymentRepository = {
       cancellationStep: vi.fn(),
+      correctShipping: vi.fn(),
       checkCheckoutPayment: vi.fn().mockResolvedValue('ready'),
       attachIntent: vi.fn(),
       record: vi.fn(),
@@ -251,6 +265,27 @@ describe('CheckoutService', () => {
     );
   });
 
+  it('preserves the stock error unless a competing reservation actually owns the last units', async () => {
+    const body = {
+      attemptId: 'attempt',
+      items: [{ productId: 'tea', quantity: 1 }],
+      payment: { method: PaymentMethod.Stripe },
+      fulfillment: { type: FulfillmentType.Shipping },
+    };
+    const unavailable = new ValidationError('Insufficient stock');
+    vi.mocked(orderRepository.findById).mockResolvedValue(err(new Error('missing')) as never);
+    vi.mocked(placeOrder.execute).mockResolvedValue(err(unavailable));
+    const check = vi
+      .mocked(orderRepository.recordShippingConflict)
+      .mockResolvedValueOnce(ok(undefined))
+      .mockResolvedValueOnce(err(new ConcurrencyError('Open My Orders')));
+    const start = () => service.createCheckoutSession(body, 'store', { id: 'buyer' } as AuthUser);
+    await expect(start()).rejects.toBe(unavailable);
+    await expect(start()).rejects.toThrow('Open My Orders');
+    expect(check).toHaveBeenCalledWith(expect.any(String), 'buyer', 'store', body.items);
+    expect(paymentGateway.createPaymentIntent).not.toHaveBeenCalled();
+  });
+
   it('resumes an attached intent and rejects edited input without placing another order', async () => {
     const body = {
       attemptId: 'example',
@@ -394,6 +429,86 @@ describe('CheckoutService', () => {
       });
       vi.mocked(paymentRepository.checkCheckoutPayment).mockResolvedValue('ready');
     }
+
+    describe('reviewed shipping correction', () => {
+      const address = {
+        street: '1 Sample Road',
+        city: 'City',
+        province: 'NS',
+        country: 'CA',
+        postalCode: 'A1A 1A1',
+      };
+      const original = { recipientName: 'Buyer', address };
+      const next = { ...original, address: { ...address, city: 'New City' } };
+      const items = [
+        { productId: 'a', quantity: 1 },
+        { productId: 'b', quantity: 2 },
+      ];
+      const hash = (details: typeof original) =>
+        createHash('sha256')
+          .update(
+            JSON.stringify({
+              items,
+              payment: { method: 'STRIPE' },
+              fulfillment: { type: 'SHIPPING', ...details },
+            })
+          )
+          .digest('hex');
+      const current = { ...snapshot, fingerprint: hash(original) };
+      const save = (buyer = 'buyer') =>
+        service.recover({ ...current, mode: 'shipping', ...next }, 'store', 'order', {
+          id: buyer,
+        } as AuthUser);
+      beforeEach(() => {
+        const order = {
+          ...reservation(),
+          items: [...items].reverse(),
+          fulfillment: { type: 'SHIPPING', ...original },
+          metadata: { paymentSetup: 'started', fingerprint: current.fingerprint },
+        };
+        setup(order);
+        vi.mocked(paymentGateway.inspectCancellation).mockResolvedValue('unpaid');
+        vi.mocked(paymentRepository.correctShipping).mockResolvedValue('updated');
+      });
+      it('rebuilds the fingerprint from persisted lines and never issues a payment capability', async () => {
+        expect(await save()).toEqual({ kind: 'updated', fingerprint: hash(next) });
+        const expected = { ...current, userId: 'buyer', storeId: 'store', orderId: 'order' };
+        expect(paymentGateway.inspectCancellation).toHaveBeenCalledExactlyOnceWith(expected);
+        expect(paymentRepository.correctShipping).toHaveBeenCalledExactlyOnceWith(
+          expected,
+          original,
+          next,
+          hash(next)
+        );
+        expect(paymentGateway.createPaymentIntent).not.toHaveBeenCalled();
+        expect(paymentGateway.cancelUnpaidIntent).not.toHaveBeenCalled();
+        expect(placeOrder.execute).not.toHaveBeenCalled();
+      });
+      it.each(['verify', 'review', 'cancelled'] as const)(
+        'stops on provider state %s',
+        async (state) => {
+          vi.mocked(paymentGateway.inspectCancellation).mockResolvedValue(state);
+          expect(await save()).toEqual({ kind: state === 'verify' ? 'verify' : 'review' });
+          expect(paymentRepository.correctShipping).not.toHaveBeenCalled();
+        }
+      );
+      it('rejects a different owner or changed contents before consulting the provider', async () => {
+        await expect(save('other')).rejects.toThrow(/not found/i);
+        const order = {
+          ...reservation(),
+          items: [],
+          fulfillment: { type: 'SHIPPING', ...original },
+          metadata: { paymentSetup: 'started', fingerprint: current.fingerprint },
+        };
+        setup(order);
+        expect(await save()).toEqual({ kind: 'review' });
+        expect(paymentGateway.inspectCancellation).not.toHaveBeenCalled();
+      });
+      it('respects an approval acquired while the provider read was outstanding', async () => {
+        vi.mocked(paymentRepository.correctShipping).mockResolvedValue('busy');
+        expect(await save()).toEqual({ kind: 'busy' });
+      });
+    });
 
     it('reads the original payment and returns no provider data on approval', async () => {
       setup();

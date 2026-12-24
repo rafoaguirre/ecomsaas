@@ -97,7 +97,9 @@ export class CheckoutController {
   @Header('Cache-Control', 'private, no-store')
   @Roles(...checkoutRoles)
   @Throttle({ strict: { ttl: 60_000, limit: 10 } })
-  @ApiOperation({ summary: 'Reopen an attached payment or claim one explicit submission' })
+  @ApiOperation({
+    summary: 'Review shipping, reopen an attached payment or claim one explicit submission',
+  })
   recover(
     @Param('storeId', ParseUUIDPipe) storeId: string,
     @Param('orderId', ParseUUIDPipe) orderId: string,

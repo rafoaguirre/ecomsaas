@@ -1,13 +1,18 @@
 export type { StoreRepository, InitialStoreRepository } from './StoreRepository';
 export type { ProductRepository, ProductEdits, ProductEditBaseline } from './ProductRepository';
 export type { OrderRepository } from './OrderRepository';
-export type { OrderPlacementStore } from './OrderPlacementStore';
+export type { OrderPlacementStore, CheckoutConflictStore } from './OrderPlacementStore';
 export type {
   CancellationResult,
   CheckoutCancellationStore,
   CheckoutCancellationGateway,
 } from './CheckoutCancellation';
-export type { PaymentRepository, CheckoutSnapshot } from './PaymentRepository';
+export type {
+  PaymentRepository,
+  CheckoutSnapshot,
+  ShippingDetails,
+  CheckoutShippingStore,
+} from './PaymentRepository';
 export type { CustomerNameReader } from './CustomerNameReader';
 export type { UserRepository } from './UserRepository';
 export type { VendorProfileRepository } from './VendorProfileRepository';

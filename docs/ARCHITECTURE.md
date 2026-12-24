@@ -292,7 +292,7 @@ backends/api/src/
 - Multi-store carts create one order and PaymentIntent per store, paid sequentially
 - Payment rows and webhook events are persisted for replay-safe processing
 - Payment reconciliation and stale cleanup use transactional recovery operations
-- The browser saves attempt IDs and serializes checkout across tabs with Web Locks on a secure origin. A buyer-scoped lookup recovers the order ID after a lost response. The server persists each order and fingerprint and uses a stable key for provider creation. Without a local attempt, My Orders can reopen the attached intent after buyer review. A database guard serializes identical open purchases across devices. Each explicit submission rechecks the live payment and claims a short approval under the order row lock.
+- The browser saves attempt IDs and serializes checkout across tabs with Web Locks on a secure origin. A buyer-scoped lookup recovers the order ID after a lost response. The server persists each order and fingerprint and uses a stable key for provider creation. Without a local attempt, My Orders can reopen the attached intent after buyer review. Shipping placement and correction share a buyer and store lock. The database compares item quantities across destinations. For a rejected attempt, a service-only record links its derived ID to the existing order, buyer and store. The buyer can review that order without claiming a receipt for the current cart. Each explicit submission rechecks the live payment and claims a short approval under the order row lock.
 - Platform-level split payouts and Stripe Connect onboarding remain deferred
 
 **Deferred Extension:**
@@ -497,9 +497,11 @@ already delivered work. BullMQ defers busy jobs until the lease expires without
 consuming ordinary failure attempts. Scheduler retries extend beyond the
 low-stock notification lease. External mail delivery remains at-least-once.
 
+[RecoverCheckout](../packages/application/src/use-cases/orders/RecoverCheckout.ts) checks an unpaid shipping correction against the buyer, stored purchase and attached Stripe intent. The [shipping migration](../supabase/migrations/20261225000001_checkout_shipping.sql) serializes new shipping checkouts for a buyer and store, comparing product quantities independently of the address. Corrections reuse the payment gate under the order lock. A changed fingerprint invalidates stale reviews and approvals. Existing rows need no backfill.
+
 [CancelCheckout](../packages/application/src/use-cases/orders/CancelCheckout.ts) coordinates a private buyer request with Stripe and the [service-only database operation](../supabase/migrations/20261223000001_buyer_cancellation.sql). A short order lock serializes each step. A durable cancellation claim excludes new payment approvals while Stripe is contacted. Buyer and worker finalization share one transaction that checks the order again, releases the recorded stock and saves the cancellation once. Reconciliation holds an unresolved payment for review if the provider order reference is absent or inconsistent. The [support procedure](STRIPE_SETUP.md#buyer-cancellation-and-support) covers lost responses.
 
-Apply all pending migrations through `20261224000001` before the updated backend images.
+Apply all pending migrations through `20261225000001` before the updated backend images.
 The hosted API and production workers using Supabase check the database contract at
 startup. A mismatched Stripe capture leaves the order in `REVIEW_REQUIRED` payment
 status and blocks fulfillment. Cleanup restores each product's recorded deduction

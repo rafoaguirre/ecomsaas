@@ -1,4 +1,4 @@
-import type { Payment, PaymentStatus, Result } from '@ecomsaas/domain';
+import type { Address, Payment, PaymentStatus, Result } from '@ecomsaas/domain';
 
 export interface CheckoutSnapshot {
   orderId: string;
@@ -8,6 +8,20 @@ export interface CheckoutSnapshot {
   fingerprint: string;
   amount: string;
   currency: string;
+}
+
+export interface ShippingDetails {
+  recipientName: string;
+  address: Omit<Address, 'street2'>;
+}
+
+export interface CheckoutShippingStore {
+  correctShipping(
+    snapshot: CheckoutSnapshot,
+    original: ShippingDetails,
+    replacement: ShippingDetails,
+    fingerprint: string
+  ): Promise<'updated' | 'busy' | 'review'>;
 }
 
 /**

@@ -46,13 +46,22 @@ describe('SupabaseOrderRepository transactional placement', () => {
       expect(result.value.payment.status).toBe(PaymentStatus.Pending);
     }
     expect(client.rpc).toHaveBeenCalledExactlyOnceWith(
-      'place_order_atomic_v2',
+      'place_order_atomic_v3',
       expect.objectContaining({
         p_order: expect.objectContaining({ id: 'order-1', store_id: 'store-1' }),
         p_items: [expect.objectContaining({ product_id: 'product-1', quantity: 2 })],
       })
     );
     expect(client.from).not.toHaveBeenCalled();
+  });
+
+  it('converts a committed refusal to a typed conflict without returning an order', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { conflict: true }, error: null });
+    const result = await new SupabaseOrderRepository({ rpc } as never).placeOrder(input);
+    expect(result.isErr() && result.error).toMatchObject({
+      code: 'CONCURRENCY_ERROR',
+      details: { reason: 'CHECKOUT_CONFLICT' },
+    });
   });
 
   it('returns transaction failures to the placement use case', async () => {

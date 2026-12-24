@@ -7,7 +7,8 @@ import { ApiError } from '@/lib/api-client';
 import { useCartApi } from '@/lib/cart-provider';
 import { attemptKey, pendingKey } from '@/lib/checkout-access';
 import {
-  finishLegacyCheckout,
+  correctShipping,
+  finishEarlierCheckout,
   inspectRecovery,
   resumeCheckout,
   type Recovery,
@@ -20,6 +21,8 @@ import { PaymentCheck } from '@/components/payment-check';
 import { StripeProvider } from '@/components/stripe-provider';
 import type { CancellationTarget } from '@/lib/cancel-checkout';
 import { CancelReservation } from './cancel-reservation';
+import { ShippingAddress, type ShippingInfo } from '@/components/shipping-form';
+import { ShippingCorrection } from './shipping-correction';
 import { PaymentForm } from '@/components/payment-form';
 
 type Screen =
@@ -58,6 +61,8 @@ export function OrderRecovery({
   const router = useRouter();
   const [screen, setScreen] = useState<Screen>({ kind: 'checking' });
   const [cancelling, setCancelling] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const finish = useCallback(() => {
@@ -90,6 +95,22 @@ export function OrderRecovery({
     return () => window.removeEventListener('storage', invalidate);
   }, [cart, storeId, screen]);
 
+  async function updateShipping(shipping: ShippingInfo) {
+    const signal = controller.current?.signal;
+    if (screen.kind !== 'resume' || !signal || signal.aborted) return;
+    setEditing(false);
+    setSaved(false);
+    setScreen({ kind: 'opening' });
+    try {
+      const next = await correctShipping(cart, screen, shipping, signal);
+      if (signal.aborted) return;
+      setScreen(next);
+      setSaved(next.kind === 'resume');
+      router.refresh();
+    } catch (error) {
+      if (!signal.aborted) setScreen(recoveryError(error));
+    }
+  }
   async function openPayment() {
     const signal = controller.current?.signal;
     if (screen.kind !== 'resume' || !signal || signal.aborted) return;
@@ -121,13 +142,14 @@ export function OrderRecovery({
         Earlier checkout link removed. Your cart is unchanged.
       </p>
     );
-  if (screen.kind === 'legacy')
+  if (screen.kind === 'legacy' || screen.kind === 'conflict')
     return (
       <section className="mb-6 space-y-3 rounded-lg border border-border bg-white p-5">
         <h2 className="font-semibold">Finish an earlier checkout</h2>
         <p>
-          This order is resolved. Remove its old checkout link to shop at this store again. Your
-          order history and current cart will stay unchanged.
+          {screen.kind === 'conflict'
+            ? 'This order is resolved. Start a separate purchase only if you want to order again. Your cart stays intact and no payment will be submitted.'
+            : 'This order is resolved. Remove its old checkout link to shop at this store again. Your order history and current cart will stay unchanged.'}
         </p>
         <ShadcnButton
           variant="secondary"
@@ -136,14 +158,14 @@ export function OrderRecovery({
             if (!signal || signal.aborted) return;
             setScreen({ kind: 'checking' });
             try {
-              await finishLegacyCheckout(cart, screen, signal);
+              await finishEarlierCheckout(cart, screen, signal);
               if (!signal.aborted) setScreen({ kind: 'retired' });
             } catch (error) {
               if (!signal.aborted) setScreen(recoveryError(error));
             }
           }}
         >
-          Finish earlier checkout
+          {screen.kind === 'conflict' ? 'Allow a new purchase' : 'Finish earlier checkout'}
         </ShadcnButton>
       </section>
     );
@@ -209,7 +231,15 @@ export function OrderRecovery({
         {cancelButton}
       </div>
     );
-  const { fullName, street, city, state, postalCode, country } = screen.shipping;
+  if (editing)
+    return (
+      <ShippingCorrection
+        original={screen.shipping}
+        reference={referenceId}
+        onCancel={() => setEditing(false)}
+        onSave={updateShipping}
+      />
+    );
   return (
     <section className="mb-6 space-y-4 rounded-lg border border-border bg-white p-5">
       <h2 className="font-display text-lg font-semibold">
@@ -225,17 +255,13 @@ export function OrderRecovery({
       <p className="font-medium">
         Total {formatPrice({ amount: screen.amount, currency: screen.currency })}
       </p>
-      <p>Only this order will resume. It will ship to the original address.</p>
+      <p>Only this order will resume. Check the shipping address before paying.</p>
       {!screen.attemptId && <p>Your current cart is separate and will stay unchanged.</p>}
-      <address className="break-words not-italic">
-        {fullName}
-        <br />
-        {street}
-        <br />
-        {city}, {state} {postalCode}
-        <br />
-        {country}
-      </address>
+      {saved && <p role="status">Shipping updated. No payment was submitted.</p>}
+      <ShippingAddress value={screen.shipping} />
+      <button type="button" className="underline" onClick={() => setEditing(true)}>
+        Edit shipping address
+      </button>
       <div className="flex flex-wrap items-center gap-4">
         <ShadcnButton variant="primary" onClick={openPayment}>
           Continue to payment

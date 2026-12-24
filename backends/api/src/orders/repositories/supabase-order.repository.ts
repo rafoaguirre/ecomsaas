@@ -1,5 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { OrderPlacementStore, OrderRepository } from '@ecomsaas/application/ports';
+import type {
+  CheckoutConflictStore,
+  OrderPlacementStore,
+  OrderRepository,
+} from '@ecomsaas/application/ports';
 import { ConcurrencyError, NotFoundError, err, ok, type Result } from '@ecomsaas/domain';
 import { OrderModel, type CreateOrderInput, type OrderStatus } from '@ecomsaas/domain';
 import {
@@ -19,9 +23,46 @@ import { applyPagination } from '../../common/database';
 // Repository implementation
 // ---------------------------------------------------------------------------
 
+function checkoutConflict() {
+  return new ConcurrencyError('This checkout already exists. Open My Orders to continue.', {
+    reason: 'CHECKOUT_CONFLICT',
+  });
+}
+
 @Injectable()
-export class SupabaseOrderRepository implements OrderRepository, OrderPlacementStore {
+export class SupabaseOrderRepository
+  implements OrderRepository, OrderPlacementStore, CheckoutConflictStore
+{
   constructor(@Inject(SUPABASE_CLIENT) private readonly supabase: SupabaseClient) {}
+
+  async recordShippingConflict(
+    attemptOrderId: string,
+    buyerId: string,
+    storeId: string,
+    items: ReadonlyArray<{ productId: string; quantity: number }>
+  ): Promise<Result<void, Error>> {
+    const { data, error } = await this.supabase.rpc('record_shipping_conflict', {
+      p_attempt: attemptOrderId,
+      p_buyer: buyerId,
+      p_store: storeId,
+      p_items: items.map(({ productId, quantity }) => ({ product_id: productId, quantity })),
+    });
+    if (error || typeof data !== 'boolean')
+      return err(new Error('Could not check for an existing reservation'));
+    return data ? err(checkoutConflict()) : ok(undefined);
+  }
+
+  async findCheckoutConflict(attemptOrderId: string, buyerId: string, storeId: string) {
+    const { data, error } = await this.supabase
+      .from('checkout_conflicts')
+      .select('existing_order_id')
+      .eq('attempt_order_id', attemptOrderId)
+      .eq('buyer_id', buyerId)
+      .eq('store_id', storeId)
+      .maybeSingle<{ existing_order_id: string }>();
+    if (error) throw new Error('Could not verify checkout conflict');
+    return data?.existing_order_id;
+  }
 
   async placeOrder(
     input: Omit<CreateOrderInput, 'referenceId'>
@@ -29,14 +70,22 @@ export class SupabaseOrderRepository implements OrderRepository, OrderPlacementS
     // The database replaces this provisional reference inside the transaction.
     const draft = OrderModel.create({ ...input, referenceId: input.id });
     const { orderPayload, itemPayloads } = serializeOrderForSave(draft);
-    const { data, error } = await this.supabase.rpc('place_order_atomic_v2', {
+    const { data, error } = await this.supabase.rpc('place_order_atomic_v3', {
       p_order: orderPayload,
       p_items: itemPayloads,
     });
-    if (error?.code === 'P0001' && error.message === 'Existing checkout requires review')
-      return err(new ConcurrencyError('This checkout already exists. Open My Orders to continue.'));
+    const result: unknown = data;
+    if (
+      !error &&
+      result &&
+      typeof result === 'object' &&
+      'conflict' in result &&
+      result.conflict === true
+    )
+      return err(checkoutConflict());
     if (
       error?.code === '40001' ||
+      (error?.code === 'P0001' && error.message === 'Existing checkout requires review') ||
       (error?.code === 'P0001' && error.message.startsWith('Insufficient stock'))
     )
       return err(new ConcurrencyError('Store or inventory changed. Refresh your cart.'));

@@ -1,4 +1,4 @@
-import type { OrderResponse } from '@ecomsaas/contracts';
+import type { CheckoutAttemptResponse, OrderResponse } from '@ecomsaas/contracts';
 import { api, ApiError, checkoutClient } from './api-client';
 import {
   attemptKey,
@@ -158,6 +158,60 @@ export async function readOwnedOrder(
   return order;
 }
 
+export class CheckoutConflict extends PaymentOutcomeError {
+  constructor(readonly orderId: string) {
+    super('Another checkout already reserved these items. Review that order in My Orders.');
+  }
+}
+
+export async function lookupAttempt(
+  user: string,
+  storeId: string,
+  attemptId: string,
+  signal?: AbortSignal
+) {
+  try {
+    const found = await checkoutClient(user, () => {
+      if (signal?.aborted) throw new Superseded();
+    }).get<CheckoutAttemptResponse>(
+      '/api/v1/stores/' +
+        encodeURIComponent(storeId) +
+        '/checkout/' +
+        encodeURIComponent(attemptId),
+      { cache: 'no-store', ...(signal ? { signal } : {}) }
+    );
+    if (
+      found &&
+      'conflictOrderId' in found &&
+      !('orderId' in found) &&
+      validId(found.conflictOrderId)
+    )
+      return found;
+    if (found && 'orderId' in found && !('conflictOrderId' in found) && validId(found.orderId))
+      return found;
+    throw new PaymentOutcomeError('Order does not match this checkout.');
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return undefined;
+    throw error;
+  }
+}
+
+// History recovery never consumes this browser's items. A rejected attempt is
+// kept until the buyer explicitly retires it on the verified terminal order.
+export function historyUnchanged(
+  user: string,
+  storeId: string,
+  intent: string,
+  rejectedAttemptId?: string
+) {
+  if (localStorage.getItem(pendingKey(user, intent)) !== null) return false;
+  const saved = readAttempt(attemptKey(user, storeId));
+  if (rejectedAttemptId === undefined) return !saved;
+  return (
+    saved?.attemptId === rejectedAttemptId && !saved.orderId && !saved.intent && !saved.confirming
+  );
+}
+
 export async function readOrder(
   user: string,
   storeId: string,
@@ -169,21 +223,15 @@ export async function readOrder(
   if (!orderId || verifyAttempt) {
     // A lost POST reply may still have reserved stock. Recover the original order before
     // deciding whether to resume it. A concurrent request can still be in flight on a 404.
-    try {
-      const found = await api.get<{ orderId: string }>(
-        '/api/v1/stores/' +
-          encodeURIComponent(storeId) +
-          '/checkout/' +
-          encodeURIComponent(attempt.attemptId),
-        { cache: 'no-store', ...(signal ? { signal } : {}) }
-      );
-      if (!validId(found?.orderId) || (orderId && orderId !== found.orderId))
-        throw new PaymentOutcomeError('Order does not match this checkout.');
-      orderId = found.orderId;
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404) return undefined;
-      throw error;
+    const found = await lookupAttempt(user, storeId, attempt.attemptId, signal);
+    if (!found) return undefined;
+    if ('conflictOrderId' in found) {
+      if (orderId || attempt.intent) throw new Unlinked();
+      throw new CheckoutConflict(found.conflictOrderId);
     }
+    if (orderId && orderId !== found.orderId)
+      throw new PaymentOutcomeError('Order does not match this checkout.');
+    orderId = found.orderId;
   }
   const order = await api.get<OrderResponse>('/api/v1/orders/' + encodeURIComponent(orderId), {
     cache: 'no-store',

@@ -25,12 +25,27 @@ interface ShippingFormProps {
   onSubmit: () => void;
   isLoading: boolean;
 }
+export function ShippingAddress({ value }: { value: ShippingInfo }) {
+  const { fullName, street, city, state, postalCode, country } = value;
+  return (
+    <address className="break-words not-italic">
+      {fullName}
+      <br />
+      {street}
+      <br />
+      {city}, {state} {postalCode}
+      <br />
+      {country}
+    </address>
+  );
+}
+
 export function ShippingForm({ value, onChange, onSubmit, isLoading }: ShippingFormProps) {
   const [checked, setChecked] = useState(false);
   function validate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setChecked(true);
-    const missing = fields.find(([id]) => !value[id].trim());
+    const missing = fields.find(([id]) => !value[id].trim() || value[id].trim().length > 160);
     if (missing) {
       document.getElementById(missing[0])?.focus();
       return;
@@ -43,7 +58,7 @@ export function ShippingForm({ value, onChange, onSubmit, isLoading }: ShippingF
         Shipping Address
       </h2>
       {fields.map(([id, label, autocomplete], index) => {
-        const invalid = checked && !value[id].trim();
+        const invalid = checked && (!value[id].trim() || value[id].trim().length > 160);
         return (
           <div className={index < 2 ? 'col-span-2' : ''} key={id}>
             <label htmlFor={id} className="mb-1 block text-sm font-medium text-foreground">
@@ -51,7 +66,7 @@ export function ShippingForm({ value, onChange, onSubmit, isLoading }: ShippingF
             </label>
             <ShadcnInput
               id={id}
-              maxLength={id === 'fullName' ? 160 : undefined}
+              maxLength={160}
               required
               disabled={isLoading}
               value={value[id]}
@@ -62,7 +77,9 @@ export function ShippingForm({ value, onChange, onSubmit, isLoading }: ShippingF
             />
             {invalid && (
               <p id={id + '-error'} role="alert" className="mt-1 text-sm text-red-700">
-                Enter {label.toLowerCase()}.
+                {value[id].trim()
+                  ? 'Use at most 160 characters.'
+                  : 'Enter ' + label.toLowerCase() + '.'}
               </p>
             )}
           </div>

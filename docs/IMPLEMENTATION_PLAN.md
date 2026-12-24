@@ -1,6 +1,6 @@
 # Implementation Plan
 
-> The [M1 test release](M1_RELEASE_PROOF.md) and [M1.5 portfolio demo](PUBLIC_PORTFOLIO.md#milestone-verification) passed. M2 adds private checkout recovery and buyer cancellation. Shipping edits and deployed failure tests remain open. Transactional order email verification remains deferred.
+> The [M1 test release](M1_RELEASE_PROOF.md) and [M1.5 portfolio demo](PUBLIC_PORTFOLIO.md#milestone-verification) passed. M2 includes private checkout recovery, shipping corrections and buyer cancellation. Deployed failure tests remain open. Transactional order email verification remains deferred.
 >
 > **Original Start Date:** January 22, 2026
 >
@@ -19,7 +19,7 @@ Actual API and worker images have been started and exercised, including HTTP
 startup, Redis-backed consumption, restart, and duplicate-delivery paths using
 synthetic external-service credentials. Terraform validation and PostgreSQL
 upgrade/rollback compatibility regressions also passed. Apply the pending
-migrations through `20261224000001` before the updated backend images, with producers paused
+migrations through `20261225000001` before the updated backend images, with producers paused
 and consumers drained as described in the [upgrade runbook](../infra/terraform/README.md#backend-upgrade-and-rollback).
 Live GCP IAM, domain ownership, certificate activation, provider integrations,
 and capacity remain environment validation work. Local image checks do not
@@ -90,7 +90,7 @@ An untested scale deployment is described as a reference, without capacity claim
 **Status** In progress. An attempt identifies one buyer, store and basket. Each store is paid independently.
 
 - [x] Isolate guest and buyer carts in the storefront. Move reviewed guest items only into an empty buyer cart under the checkout lock. Older shared carts must be rebuilt. Check My Orders first and preserve earlier recovery records.
-- [x] Keep shipping drafts in memory during checkout and confirm the address before placement. Existing reservations keep their original shipping details.
+- [x] Keep shipping drafts in memory during checkout and confirm the address before placement. New checkout details never overwrite an existing reservation.
 - [x] Verify saved lines against authenticated orders and persist receipt consumption with cart updates. Inline and return-page status checks are read-only and link verified order references. See `clients/storefront/src/lib/checkout-receipt.ts` and `components/payment-check.tsx`.
 - [x] Allow verified orders to load when signup left the buyer name blank. The order label falls back to “Customer” without changing the profile or shipping recipient. Profile reads return an empty string until an explicit nonblank name update.
 - [x] Reuse a persisted browser attempt on retry. Derive a buyer- and store-scoped order ID, check the purchase fingerprint and recover the attached provider intent.
@@ -104,8 +104,8 @@ An untested scale deployment is described as a reference, without capacity claim
 - [x] Verify interrupted redirects using the authenticated order and matching payment ID. Keep expired, unresolved or conflicting attempts out of payment submission. [Recovery checks](STRIPE_SETUP.md#interrupted-payments-and-upgrades) document the review path.
 - [x] Serialize identical open purchases and competing approvals across devices with [database checks](../supabase/migrations/20261220000001_checkout_recovery.sql). Cover replay, cross-account isolation, missing storage, interrupted authentication followed by a verified retry, and provider ambiguity in [storefront](../clients/storefront/src/lib/checkout.test.ts), [API](../backends/api/src/checkout/checkout.service.spec.ts) and [database](../test/db/payment-recovery.test.mjs) tests.
 - [x] Let a buyer [cancel a verified unpaid reservation](../packages/application/src/use-cases/orders/CancelCheckout.ts) from My Orders. Serialize against approval and release recorded stock once. Cover conflicting provider identity, lost replies, worker and buyer retries in either order, and rollback. Document [support for expired and uncertain payments](STRIPE_SETUP.md#buyer-cancellation-and-support).
-- [ ] Support reviewed shipping edits. Preserve paid stores and prevent an address change from creating a second reservation or charge.
-- [ ] Exercise concurrent tabs, later-store failure, interrupted redirects, provider timeout, delayed or replayed webhooks and cross-user isolation in the deployed browser flow.
+- [x] [Review shipping corrections](STRIPE_SETUP.md#correct-shipping-on-an-unpaid-order) on one eligible unpaid order. Protect the existing reservation and intent across devices. Block shipping edits that collide with older open orders. Recover a rejected attempt through the existing order without reusing it for a new purchase. Preserve earlier payments and stop on a lost response from a later store. See the [browser regressions](../test/browser/checkout-shipping.test.mjs) and [database guards](../supabase/migrations/20261225000001_checkout_shipping.sql).
+- [ ] [Verify the private deployment](STRIPE_SETUP.md#private-checkout-acceptance) with concurrent tabs, later-store failure, interrupted redirects, provider timeout, delayed or replayed webhooks and cross-user isolation in the deployed browser flow.
 
 **Exit criteria** A retry of the same purchase preserves paid stores and creates no extra reservations, orders or payments across the supported failure cases.
 

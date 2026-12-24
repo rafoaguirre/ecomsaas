@@ -8,6 +8,10 @@ import {
 } from './checkout-access';
 import {
   canSettle,
+  CheckoutConflict,
+  historyUnchanged,
+  readOwnedOrder,
+  lines,
   checkIndex,
   readOrder,
   readSavedAttempt,
@@ -17,28 +21,48 @@ import {
 import { originalPurchase, requireMatch, sameBasket } from './checkout-request';
 
 export type RecoveryTarget = Receipt & { storeId: string; paid?: boolean; cancelled?: boolean };
-export type LegacyReview = RecoveryTarget & { kind: 'legacy'; attemptId: string; intent: string };
+export type EarlierReview = RecoveryTarget & {
+  kind: 'legacy' | 'conflict';
+  attemptId: string;
+  intent: string;
+  buyerId: string;
+};
 
-// Only during initial inspection. Losing a link after review must invalidate approval.
+// Only initial inspection may restore a missing receipt. Rechecking a refusal
+// must never silently adopt a different attempt or bind the current cart.
 export async function repairBinding(
   access: CheckoutAccess,
   target: RecoveryTarget,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  expectedRejection?: string
 ) {
   const { user, cart, check, confirm } = access;
   const key = attemptKey(user, target.storeId);
   const raw = localStorage.getItem(key);
   const saved = readSavedAttempt(key);
   if (!saved || (saved.orderId && saved.orderId !== target.id)) throw new Unlinked();
+  if (expectedRejection) requireMatch(saved.attemptId === expectedRejection);
   if (
     saved.cartVersion === 2 &&
-    (target.cancelled ||
+    ((target.cancelled && saved.orderId) ||
       (saved.intent && localStorage.getItem(pendingKey(user, saved.intent)) !== null))
   )
     return;
 
   // An ID supplied by the page or local storage alone never proves the attempt.
-  const order = await readOrder(user, target.storeId, saved, signal, true);
+  let order;
+  let rejected = false;
+  try {
+    order = await readOrder(user, target.storeId, saved, signal, true);
+    requireMatch(!expectedRejection);
+  } catch (error) {
+    if (!(error instanceof CheckoutConflict) || saved.cartVersion !== 2) throw error;
+    check();
+    requireMatch(error.orderId === target.id);
+    order = await readOwnedOrder(access, target.id, signal);
+    requireMatch(order.storeId === target.storeId && JSON.stringify(lines(order)) === saved.basket);
+    rejected = true;
+  }
   check();
   requireMatch(order && order.id === target.id && order.referenceId === target.referenceId);
   const intent = order.payment.providerPaymentId;
@@ -52,6 +76,13 @@ export async function repairBinding(
   check();
   requireMatch(localStorage.getItem(key) === raw);
 
+  const earlier = { ...target, buyerId: user, attemptId: saved.attemptId, intent };
+  if (rejected) {
+    requireMatch(historyUnchanged(user, target.storeId, intent, saved.attemptId));
+    if (paid || cancelled) return { ...earlier, kind: 'conflict' as const };
+    return { kind: 'history' as const, order, rejectedAttemptId: saved.attemptId };
+  }
+
   if (saved.cartVersion !== 2) {
     // Older records have no line IDs. Never infer ownership of any current basket lines.
     requireMatch(paid || cancelled);
@@ -60,7 +91,7 @@ export async function repairBinding(
       orderId: target.id,
       attemptId: saved.attemptId,
     });
-    return { ...target, kind: 'legacy' as const, attemptId: saved.attemptId, intent };
+    return { ...earlier, kind: 'legacy' as const };
   }
 
   if (!paid) {
@@ -77,9 +108,9 @@ export async function repairBinding(
   return { kind: 'repaired' as const, order };
 }
 
-export function finishLegacyCheckout(
+export function finishEarlierCheckout(
   cart: CheckoutCart,
-  review: LegacyReview,
+  review: EarlierReview,
   signal?: AbortSignal
 ) {
   return withCartLock(
@@ -87,15 +118,23 @@ export function finishLegacyCheckout(
     async (access) => {
       const key = attemptKey(access.user, review.storeId);
       const record = readSavedAttempt(key);
-      requireMatch(record && record.cartVersion !== 2 && record.attemptId === review.attemptId);
-      const fresh = await repairBinding(access, review, signal);
+      requireMatch(
+        access.user === review.buyerId && record && record.attemptId === review.attemptId
+      );
+      requireMatch((record.cartVersion === 2) === (review.kind === 'conflict'));
+      const fresh = await repairBinding(
+        access,
+        review,
+        signal,
+        review.kind === 'conflict' ? review.attemptId : undefined
+      );
       access.check();
       requireMatch(
-        fresh?.kind === 'legacy' &&
+        fresh?.kind === review.kind &&
           fresh.attemptId === review.attemptId &&
           fresh.intent === review.intent
       );
-      localStorage.removeItem(pendingKey(access.user, review.intent));
+      if (review.kind === 'legacy') localStorage.removeItem(pendingKey(access.user, review.intent));
       localStorage.removeItem(key);
     },
     signal

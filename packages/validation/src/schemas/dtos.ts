@@ -226,7 +226,28 @@ const checkoutSnapshot = z.object({
   fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
 });
 export const CheckoutCancellationSchema = checkoutSnapshot.strict();
+const shippingField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(160)
+  .regex(/^[^\p{Cc}]+$/u);
 export const CheckoutRecoverySchema = z.discriminatedUnion('mode', [
+  checkoutSnapshot
+    .extend({
+      mode: z.literal('shipping'),
+      recipientName: shippingField,
+      address: z
+        .object({
+          street: shippingField,
+          city: shippingField,
+          province: shippingField,
+          country: shippingField,
+          postalCode: shippingField,
+        })
+        .strict(),
+    })
+    .strict(),
   checkoutSnapshot.extend({ mode: z.literal('resume') }).strict(),
   checkoutSnapshot
     .extend({ mode: z.literal('approve'), previousApproval: z.string().uuid().optional() })
