@@ -31,6 +31,7 @@ function createMockDeliveryStore() {
 }
 
 // Import after mocks
+import { EmailError } from '@ecomsaas/infrastructure/email';
 import { EmailModule, EMAIL_JOBS } from './email.module';
 
 describe('EmailModule', () => {
@@ -237,6 +238,47 @@ describe('EmailModule', () => {
     expect(deliveryStore.markDelivered).toHaveBeenCalledTimes(1);
   });
 
+  const statusJob = {
+    data: {
+      customerEmail: 'buyer@example.test',
+      customerName: 'Buyer',
+      orderRef: 'test',
+      previousStatus: 'NEW',
+      newStatus: 'PLACED',
+      idempotencyKey: 'status-key',
+    },
+  };
+
+  it.each([403, 422, 429, 503])(
+    'handles provider HTTP %i with a sanitized failure',
+    async (status) => {
+      await emailModule.onModuleInit();
+      const handler = queue._handlers.get(EMAIL_JOBS.ORDER_STATUS_UPDATE)!;
+      const terminal = status === 403 || status === 422;
+      emailSender.send.mockRejectedValueOnce(new EmailError(status));
+      await expect(handler(statusJob)).rejects.toMatchObject({
+        name: terminal ? 'PermanentJobError' : 'Error',
+      });
+      expect(deliveryStore.markFailed).toHaveBeenCalledWith(
+        expect.objectContaining({
+          leaseToken: 'lease-1',
+          errorMessage: `Email provider HTTP ${status}`,
+          suspendRetries: terminal,
+        })
+      );
+    }
+  );
+
+  it('holds uncertain receipts after provider acceptance', async () => {
+    await emailModule.onModuleInit();
+    const handler = queue._handlers.get(EMAIL_JOBS.ORDER_STATUS_UPDATE)!;
+    deliveryStore.markDelivered.mockRejectedValueOnce(new Error('private detail'));
+    await expect(handler(statusJob)).rejects.toMatchObject({ name: 'PermanentJobError' });
+    expect(deliveryStore.markFailed).toHaveBeenCalledWith(
+      expect.objectContaining({ suspendRetries: true, errorMessage: 'Delivery receipt uncertain' })
+    );
+  });
+
   it('marks delivery as failed when the send step throws', async () => {
     await emailModule.onModuleInit();
     const handler = queue._handlers.get(EMAIL_JOBS.ORDER_CONFIRMATION)!;
@@ -257,13 +299,14 @@ describe('EmailModule', () => {
         attempts: 1,
         timestamp: Date.now(),
       })
-    ).rejects.toThrow('mailer down');
+    ).rejects.toThrow('Email delivery failed');
 
     expect(deliveryStore.markFailed).toHaveBeenCalledWith({
       leaseToken: 'lease-1',
       channel: 'email.order-confirmation',
       idempotencyKey: 'order-confirm-failure',
-      errorMessage: 'mailer down',
+      errorMessage: 'Email delivery failed',
+      suspendRetries: false,
       metadata: {
         orderRef: 'ORD-FAIL',
         recipientEmail: 'buyer@example.com',

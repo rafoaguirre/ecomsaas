@@ -7,11 +7,11 @@ import type { SupabaseClient } from './SupabaseClient';
  */
 export async function requireBackendSchema(client: SupabaseClient): Promise<void> {
   const { data, error } = await client
-    .rpc('backend_ready_20261225')
+    .rpc('backend_ready_20261226')
     .abortSignal(AbortSignal.timeout(10_000));
   if (error || data !== true) {
     throw new Error(
-      'Database readiness check failed. Verify Supabase access and apply migrations through 20261225000001 before starting this release.'
+      'Database readiness check failed. Verify Supabase access and apply migrations through 20261226000001 before starting this release.'
     );
   }
 }

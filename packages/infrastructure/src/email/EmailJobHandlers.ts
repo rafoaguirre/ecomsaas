@@ -5,6 +5,8 @@ import type {
 } from '@ecomsaas/application/ports';
 import { NotificationDeliveryBusyError } from '@ecomsaas/application/ports';
 import type { JobConsumerRegistry } from '../queue';
+import { PermanentJobError } from '../queue/PermanentJobError';
+import { EmailError } from './ResendEmailSender';
 import { emailTemplates } from './templates';
 
 /** Job names for email-related background work. */
@@ -47,7 +49,11 @@ export class EmailJobHandlers {
   register(): void {
     // Generic send handler
     this.queue.process<EmailMessage>(EMAIL_JOBS.SEND, async (job) => {
-      await this.emailSender.send(job.data);
+      try {
+        await this.emailSender.send(job.data);
+      } catch (error) {
+        throw deliveryFailure(error);
+      }
       this.logger.log('Email job processed');
     });
 
@@ -60,9 +66,8 @@ export class EmailJobHandlers {
           orderRef: job.data.orderRef,
           recipientEmail: job.data.customerEmail,
         },
-        onDuplicate: () =>
-          this.logger.log(`Skipping duplicate order confirmation: ${job.data.idempotencyKey}`),
-        onSuccess: () => this.logger.log(`Order confirmation sent: ${job.data.orderRef}`),
+        onDuplicate: () => this.logger.log('Skipping duplicate order confirmation'),
+        onSuccess: () => this.logger.log('Order confirmation sent'),
         send: async () => {
           const html = emailTemplates.orderConfirmation({
             customerName: job.data.customerName,
@@ -92,10 +97,8 @@ export class EmailJobHandlers {
           recipientEmail: job.data.customerEmail,
           nextStatus: job.data.newStatus,
         },
-        onDuplicate: () =>
-          this.logger.log(`Skipping duplicate status update: ${job.data.idempotencyKey}`),
-        onSuccess: () =>
-          this.logger.log(`Order status email sent: ${job.data.orderRef} (${job.data.newStatus})`),
+        onDuplicate: () => this.logger.log('Skipping duplicate status update'),
+        onSuccess: () => this.logger.log('Order status email sent'),
         send: async () => {
           const html = emailTemplates.orderStatusUpdate({
             customerName: job.data.customerName,
@@ -142,27 +145,38 @@ export class EmailJobHandlers {
       return;
     }
 
+    let accepted = false;
     try {
       await input.send();
+      accepted = true;
       await this.deliveryStore.markDelivered({
         leaseToken: claimed.leaseToken,
         channel: input.channel,
         idempotencyKey: input.idempotencyKey,
       });
-      input.onSuccess();
     } catch (error) {
+      const failure = accepted
+        ? new PermanentJobError('Delivery receipt uncertain')
+        : deliveryFailure(error);
       await this.deliveryStore.markFailed({
         leaseToken: claimed.leaseToken,
         channel: input.channel,
         idempotencyKey: input.idempotencyKey,
-        errorMessage: toErrorMessage(error),
+        errorMessage: failure.message,
+        suspendRetries: failure instanceof PermanentJobError,
         metadata: input.metadata,
       });
-      throw error;
+      throw failure;
     }
+    input.onSuccess();
   }
 }
 
-function toErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+function deliveryFailure(error: unknown): Error {
+  if (error instanceof EmailError) {
+    const message = `Email provider HTTP ${error.status}`;
+    if ([400, 401, 403, 404, 422].includes(error.status)) return new PermanentJobError(message);
+    return new Error(message);
+  }
+  return new Error('Email delivery failed');
 }

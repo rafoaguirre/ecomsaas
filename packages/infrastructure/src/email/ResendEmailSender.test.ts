@@ -93,6 +93,19 @@ describe('ResendEmailSender', () => {
     ).rejects.toThrow(EmailError);
   });
 
+  it('discards upstream details and retains only the status for retry classification', async () => {
+    fetchSpy.mockResolvedValue(
+      new Response(JSON.stringify({ message: 'private detail' }), { status: 403 })
+    );
+    await expect(
+      sender.send({ to: { email: 'buyer@example.test' }, subject: 'Test', html: '' })
+    ).rejects.toMatchObject({
+      name: 'EmailError',
+      status: 403,
+      message: 'Resend API error (403)',
+    });
+  });
+
   it('should handle non-JSON error responses', async () => {
     fetchSpy.mockResolvedValue(
       new Response('Internal Server Error', { status: 500, statusText: 'Internal Server Error' })

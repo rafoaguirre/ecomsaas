@@ -23,6 +23,14 @@ describe('SupabaseNotificationDeliveryStore', () => {
     );
   });
 
+  it('does not treat held jobs as sent or stale leases', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { status: 'held' }, error: null });
+    const store = new SupabaseNotificationDeliveryStore({ rpc } as unknown as SupabaseClient);
+    await expect(
+      store.claim({ channel: 'email.order-confirmation', idempotencyKey: 'held' })
+    ).rejects.toMatchObject({ name: 'PermanentJobError' });
+  });
+
   it('fences completion by lease token and pending status', async () => {
     const query = {
       update: vi.fn(),
@@ -48,7 +56,14 @@ describe('SupabaseNotificationDeliveryStore', () => {
         idempotencyKey: 'order-1',
         leaseToken: 'old-owner',
         errorMessage: 'send failed',
+        suspendRetries: true,
       })
     ).rejects.toThrow('lease was lost');
+    expect(query.update).toHaveBeenLastCalledWith({
+      status: 'failed',
+      last_error: 'send failed',
+      email_suspended: true,
+    });
+    expect(query.eq).toHaveBeenCalledWith('claim_token', 'old-owner');
   });
 });

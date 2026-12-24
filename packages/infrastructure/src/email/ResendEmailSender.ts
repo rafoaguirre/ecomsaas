@@ -26,12 +26,6 @@ interface ResendSuccessResponse {
   id: string;
 }
 
-interface ResendErrorResponse {
-  statusCode: number;
-  message: string;
-  name: string;
-}
-
 /**
  * Email sender using the Resend API.
  *
@@ -71,10 +65,8 @@ export class ResendEmailSender implements EmailSender {
     });
 
     if (!response.ok) {
-      const error = (await response.json().catch(() => ({
-        message: response.statusText,
-      }))) as ResendErrorResponse;
-      throw new EmailError(`Resend API error (${response.status}): ${error.message}`);
+      await response.body?.cancel().catch(() => {});
+      throw new EmailError(response.status);
     }
 
     const data = (await response.json()) as ResendSuccessResponse;
@@ -105,10 +97,8 @@ export class ResendEmailSender implements EmailSender {
     });
 
     if (!response.ok) {
-      const error = (await response.json().catch(() => ({
-        message: response.statusText,
-      }))) as ResendErrorResponse;
-      throw new EmailError(`Resend batch API error (${response.status}): ${error.message}`);
+      await response.body?.cancel().catch(() => {});
+      throw new EmailError(response.status);
     }
 
     const data = (await response.json()) as { data: ResendSuccessResponse[] };
@@ -128,8 +118,8 @@ export class ResendEmailSender implements EmailSender {
 }
 
 export class EmailError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(readonly status: number) {
+    super(`Resend API error (${status})`);
     this.name = 'EmailError';
   }
 }
