@@ -160,7 +160,7 @@ export async function readOwnedOrder(
 
 export class CheckoutConflict extends PaymentOutcomeError {
   constructor(readonly orderId: string) {
-    super('Another checkout already reserved these items. Review that order in My Orders.');
+    super('To avoid a duplicate purchase, check the earlier order in My Orders.');
   }
 }
 

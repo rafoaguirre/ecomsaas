@@ -145,11 +145,17 @@ export function OrderRecovery({
   if (screen.kind === 'legacy' || screen.kind === 'conflict')
     return (
       <section className="mb-6 space-y-3 rounded-lg border border-border bg-white p-5">
-        <h2 className="font-semibold">Finish an earlier checkout</h2>
+        <h2 className="font-semibold">
+          {screen.cancelled
+            ? 'This order was cancelled'
+            : screen.paid
+              ? 'This order was paid'
+              : 'Earlier checkout'}
+        </h2>
         <p>
           {screen.kind === 'conflict'
-            ? 'This order is resolved. Start a separate purchase only if you want to order again. Your cart stays intact and no payment will be submitted.'
-            : 'This order is resolved. Remove its old checkout link to shop at this store again. Your order history and current cart will stay unchanged.'}
+            ? 'To buy these items, clear the earlier checkout link on this browser. Your cart will stay the same. This step won’t place an order or take payment.'
+            : 'Remove the old checkout link to shop at this store again. Your order history and current cart will stay unchanged.'}
         </p>
         <ShadcnButton
           variant="secondary"

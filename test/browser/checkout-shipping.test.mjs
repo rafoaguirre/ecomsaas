@@ -43,7 +43,12 @@ async function reservation(t, conflict = false) {
   const server = createServer(async (req, res) => {
     const pathname = new URL(req.url, 'http://localhost').pathname;
     const metadata = { paymentSetup: 'started', fingerprint: fingerprint() };
-    const status = payment.status === 'PAID' ? 'CONFIRMED' : 'PLACED';
+    const status =
+      payment.status === 'PAID'
+        ? 'CONFIRMED'
+        : payment.status === 'CANCELLED'
+          ? 'CANCELLED'
+          : 'PLACED';
     const common = { id, status, payment, fulfillment, metadata };
     const send = (data, code = 200) => {
       res.writeHead(code, { 'content-type': 'application/json' });
@@ -282,49 +287,62 @@ async function cartCheckout(
   return { key, submit, remaining };
 }
 
-test(
-  'a rejected retry opens only the existing reservation and cannot replay after payment',
-  { timeout: 45000 },
-  async (t) => {
-    const fixture = await reservation(t, true);
-    const { page, id, payment, posts, user, storeId, productId } = fixture;
-    const { key, submit } = await cartCheckout(fixture);
-    const attemptKey = 'ecom.checkout.' + user.id + '.' + storeId;
-    const attempt = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), attemptKey);
-    await submit();
-    await page.getByText(/We lost the order response/).waitFor();
-    const rejected = await attempt();
-    await submit();
-    const link = page.getByRole('link', { name: 'Review existing order' });
-    await link.click();
-    await page.waitForURL('**/orders/' + id);
-    await button(page, 'Resume checkout').click();
-    await button(page, 'Edit shipping address').waitFor();
-    assert.deepEqual(await attempt(), rejected);
-    assert.deepEqual(
-      posts.map((p) => p.body.attemptId),
-      [rejected.attemptId, rejected.attemptId]
-    );
+for (const [terminal, heading] of [
+  ['PAID', 'This order was paid'],
+  ['CANCELLED', 'This order was cancelled'],
+])
+  test(
+    `a rejected retry opens only the original order and cannot replay after ${terminal}`,
+    { timeout: 45000 },
+    async (t) => {
+      const fixture = await reservation(t, true);
+      const { page, id, payment, posts, user, storeId, productId } = fixture;
+      const { key, submit } = await cartCheckout(fixture);
+      const attemptKey = 'ecom.checkout.' + user.id + '.' + storeId;
+      const attempt = () =>
+        page.evaluate((key) => JSON.parse(localStorage.getItem(key)), attemptKey);
+      await submit();
+      await page.getByText(/We lost the order response/).waitFor();
+      const rejected = await attempt();
+      await submit();
+      const notice = page.getByRole('alert').filter({ hasText: 'To avoid a duplicate purchase' });
+      const link = notice.getByRole('link', { name: 'Review existing order' });
+      await link.click();
+      await page.waitForURL('**/orders/' + id);
+      await button(page, 'Resume checkout').click();
+      await button(page, 'Edit shipping address').waitFor();
+      assert.deepEqual(await attempt(), rejected);
+      assert.deepEqual(
+        posts.map((p) => p.body.attemptId),
+        [rejected.attemptId, rejected.attemptId]
+      );
 
-    payment.status = 'PAID';
-    await submit();
-    await link.click();
-    await button(page, 'Allow a new purchase').click();
-    await page.getByText(/Earlier checkout link removed/).waitFor();
-    assert.equal(posts.length, 2);
-    assert.equal(await attempt(), null);
-    const cart = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).state, key);
-    assert.deepEqual(
-      cart.items.map((item) => item.productId),
-      [productId]
-    );
-    assert.deepEqual(cart.receipts, []);
-    await submit();
-    await page.getByText(/We lost the order response/).waitFor();
-    assert.equal(posts.length, 3);
-    assert.notEqual(posts[2].body.attemptId, rejected.attemptId);
-  }
-);
+      payment.status = terminal;
+      await page.setViewportSize({ width: 375, height: 800 });
+      await submit();
+      await link.waitFor();
+      assert.doesNotMatch(await notice.innerText(), /reserved|cancelled|paid/i);
+      assert.equal(await link.evaluate((node) => node.getClientRects().length), 1);
+      await link.click();
+      await page.getByRole('heading', { name: heading, exact: true }).waitFor();
+      assert.equal(await button(page, 'Resume checkout').count(), 0);
+      assert.deepEqual(await attempt(), rejected);
+      await button(page, 'Allow a new purchase').click();
+      await page.getByText(/Earlier checkout link removed/).waitFor();
+      assert.equal(posts.length, 2);
+      assert.equal(await attempt(), null);
+      const cart = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).state, key);
+      assert.deepEqual(
+        cart.items.map((item) => item.productId),
+        [productId]
+      );
+      assert.deepEqual(cart.receipts, []);
+      await submit();
+      await page.getByText(/We lost the order response/).waitFor();
+      assert.equal(posts.length, 3);
+      assert.notEqual(posts[2].body.attemptId, rejected.attemptId);
+    }
+  );
 
 test(
   'a lost second-store response preserves a verified payment and the remaining attempt across reload',
