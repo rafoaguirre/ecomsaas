@@ -217,6 +217,10 @@ jobs:
         if: steps.changed-files.outputs.code == 'true'
         run: node --test test/db/*.test.mjs
 
+      - name: Verify migrations with the pinned Supabase CLI and PostgreSQL 17
+        if: steps.changed-files.outputs.code == 'true'
+        run: pnpm test:db-cli
+
       - name: API e2e tests
         if: steps.changed-files.outputs.code == 'true'
         run: pnpm --filter @ecomsaas/api test:e2e
