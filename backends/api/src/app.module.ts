@@ -8,6 +8,7 @@ import { BullBoardModule } from './bull-board';
 import { CheckoutModule } from './checkout';
 import { EmailModule } from './email';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
+import { RateLimitStorage } from './common/rate-limit-storage';
 import { DatabaseModule } from './database';
 import { HealthModule } from './health/health.module';
 import { InternalJobsModule } from './internal-jobs/internal-jobs.module';
@@ -25,11 +26,14 @@ import { VendorsModule } from './vendors';
     ConfigModule.forRoot({
       isGlobal: true,
     }),
-    ThrottlerModule.forRoot({
-      throttlers: [
-        { name: 'default', ttl: 60_000, limit: 60 },
-        { name: 'strict', ttl: 60_000, limit: 10 },
-      ],
+    ThrottlerModule.forRootAsync({
+      useFactory: () => ({
+        storage: new RateLimitStorage(),
+        throttlers: [
+          { name: 'default', ttl: 60_000, limit: 60 },
+          { name: 'strict', ttl: 60_000, limit: 10 },
+        ],
+      }),
     }),
     AuthModule,
     DatabaseModule,
