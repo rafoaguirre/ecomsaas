@@ -101,11 +101,16 @@ already queued copies separately. A relay hold alone cannot recall a queued job.
   A separate limit of three delivery leases applies across all jobs for the same order
   message. A crash can consume a lease. A busy lease defers the job. A completed
   receipt suppresses duplicates.
-- Provider HTTP 400, 401, 403, 404 and 422 responses suspend order delivery on
-  the first recorded failure. Rate limits and transient errors use the remaining
-  attempts. If the provider accepted the message but recording the receipt failed,
-  the handler tries to suspend delivery. A lost database connection or ambiguous
-  provider response can still lead to a duplicate.
+- HTTP 400, 401, 403, 404 and 422 suspend order delivery on the first recorded
+  failure. A 409 also suspends delivery unless Resend reports a concurrent request
+  for the same key. Rate limits, concurrent requests and server errors can use the
+  remaining attempts.
+- A lost response, unreadable success body, missing or invalid message ID, or
+  failure to save an accepted receipt stops the job and requests a database hold.
+  If that write fails, a later relay can still reclaim the event. Review provider
+  records before replay. Retries of the same order event reuse a key scoped to
+  the project and channel. [Resend retains keys for 24 hours](https://resend.com/docs/dashboard/emails/idempotency-keys).
+  A replay after expiry or a change of project URL can send a duplicate.
 - New email jobs request failed-job retention of seven days or 500 failures,
   whichever limit is reached first. BullMQ cleans up lazily on failures and can
   trim older failures in the same queue. Preserve evidence before rollout.
@@ -201,7 +206,9 @@ git log -1 --oneline
 ./scripts/ops/release-portainer.sh deploy
 ```
 
-Before publishing, the updater checks the existing stack, test credentials, origins, receipt, live digests and container health. It rechecks main and the stack after publication. Changed container identities or unhealthy dependencies stop the update. Rollback remains available independently. A successful check allows one update preserving unrelated variables. It waits for [asynchronous stack completion](https://docs.portainer.io/faqs/troubleshooting/stacks-deployments-and-updates/why-did-my-api-client-start-getting-409-errors-after-upgrading), two stable container samples, matching digests, healthy Redis, worker startup, listener health, optional tunnel readiness, API database and Redis health, both login forms and the storefront's rendered store count. The probes check availability. Confirm separately that the proxy serves this release. The client image smoke tests also check the public origin of authentication redirects. A proxy sign-in redirect can prevent these probes. Older worker startup messages may have rolled out of the log window. Inspect failures privately. Never retry a timed-out or conflicting update blindly.
+Before publishing, the updater checks the existing stack, test credentials, origins, receipt, live digests and container health. It rechecks main and the stack after publication. The updater compares each expected container's ID, restart count and start time before and after publishing. A restart, replacement or unhealthy sample stops the update. A stable historical restart count on the current release is allowed. These checks sample the stack at two points. Rollback remains available independently.
+
+A successful check allows one update preserving unrelated variables. It waits for [asynchronous stack completion](https://docs.portainer.io/faqs/troubleshooting/stacks-deployments-and-updates/why-did-my-api-client-start-getting-409-errors-after-upgrading), two stable container samples, matching digests, healthy Redis, worker startup, listener health, optional tunnel readiness, API database and Redis health, both login forms and the storefront's rendered store count. The probes check availability. Confirm separately that the proxy serves this release. The client image smoke tests also check the public origin of authentication redirects. A proxy sign-in redirect can prevent these probes. Older worker startup messages may have rolled out of the log window. Inspect failures privately. Never retry a timed-out or conflicting update blindly.
 
 ## Recovery and M1 evidence
 

@@ -114,8 +114,8 @@ An untested scale deployment is described as a reference, without capacity claim
 **Status** In progress. The first changes below have local regression coverage. Deployment verification, tracing and operational dashboards remain open.
 
 - [x] Bound concurrent [dependency probes](../backends/api/src/health/health.controller.ts) and report sanitized failure and recovery transitions.
-- [x] Limit [order email claims and redispatch](../supabase/migrations/20261226000001_email_retry_limits.sql) and document [failed-job retention and recovery](PORTAINER_DEPLOYMENT.md#order-email-holds).
-- [x] Check [linked migration history](../README.md#database-setup) and reject unstable containers during [release preparation](../scripts/ops/release_portainer.py).
+- [x] Limit [order email claims and redispatch](../supabase/migrations/20261226000001_email_retry_limits.sql), [hold uncertain receipts and reuse provider keys](../packages/infrastructure/src/email/EmailJobHandlers.test.ts). Document [failed-job retention and recovery](PORTAINER_DEPLOYMENT.md#order-email-holds).
+- [x] Check [linked migration history](../README.md#database-setup) and detect container replacement or restart during [release preparation](../scripts/ops/release_portainer.py), even when the container ID stays the same.
 - [ ] Verify pinned linked access, review held deliveries and rehearse the new release with backups before validating it on the selected deployment.
 
 - [ ] Carry request, checkout-attempt, order, and job correlation IDs across API, provider/webhook, queue, and worker paths without logging credentials or payment secrets.

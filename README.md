@@ -286,7 +286,9 @@ a mismatched capture stay in review, and stale cleanup requires a record of the
 stock actually deducted. For a new cloud demo, follow the
 [first deployment guide](./infra/terraform/README.md#first-demo-deployment).
 
-See [order email holds and recovery](docs/PORTAINER_DEPLOYMENT.md#order-email-holds) before resuming delivery. The notification upgrade preserves the original boolean RPC for running older
+Check [order email holds and recovery](docs/PORTAINER_DEPLOYMENT.md#order-email-holds) before resuming delivery.
+Reconcile missing or unreadable provider receipts before replaying a message.
+The notification upgrade preserves the original boolean RPC for running older
 clients and introduces `claim_notification_delivery_v2` for fenced consumers.
 Environments that applied the earlier JSON-returning version require a drained
 consumer rollout. Rollback targets must use the original boolean or versioned-v2
