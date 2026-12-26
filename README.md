@@ -111,8 +111,8 @@ The December 2026 rebaseline prioritizes completing and proving the commerce jou
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | **M1 — Release proof**                                   | [Test release verified](docs/M1_RELEASE_PROOF.md) with browser checkout, fulfillment and isolated recovery. Order email testing is deferred. |
 | **M1.5 — Portfolio demo**                                | Complete. [Guest checkout](docs/PUBLIC_PORTFOLIO.md) verified. Buyer accounts, vendor tools and Stripe tests stay private.                   |
-| **M2 — Resumable checkout**                              | My Orders supports recovery, shipping corrections and unpaid cancellation. Deployed failure tests remain.                                    |
-| **M3 — Operational visibility and measured performance** | Correlate requests and jobs, expose actionable failures, strengthen critical security coverage, and measure checkout/order-list performance  |
+| **M2 — Resumable checkout**                              | Passed [private checkout acceptance](docs/STRIPE_SETUP.md#private-checkout-acceptance), including shipping edits, cancellation and recovery. |
+| **M3 — Operational visibility and measured performance** | In progress. Health diagnostics, email retry limits and release checks are implemented. Correlation, alerts and benchmarks remain.           |
 | **M4 — Commerce demo and bounded copilot**               | Polish customer/vendor flows and currency-correct metrics, then ship a tenant-scoped read-only copilot with repeatable evaluations           |
 
 Retain Supabase authentication, the modular API and worker, and the existing deployment profiles. Full storefront publishing, broad analytics/realtime expansion, AI write actions, and blockchain remain later backlog. Remaining worker cleanup is scoped to a demonstrated runtime need.
@@ -120,7 +120,7 @@ Retain Supabase authentication, the modular API and worker, and the existing dep
 ## 🚧 Current Limitations / Next Steps
 
 - Actual API/worker image startup and database recovery paths have local regression coverage using synthetic external-service credentials. Live GCP IAM, DNS/TLS activation, deployed health, and capacity remain environment verification work.
-- Checkout requires a secure origin and browser support for Web Locks. Buyers can [cancel eligible unpaid reservations](docs/STRIPE_SETUP.md#buyer-cancellation-and-support) from My Orders. Deployed interruption tests remain open.
+- Checkout requires a secure origin and browser support for Web Locks. Buyers can [cancel eligible unpaid reservations](docs/STRIPE_SETUP.md#buyer-cancellation-and-support) from My Orders. See the [M2 evidence and limits](docs/STRIPE_SETUP.md#private-checkout-acceptance).
 - Vendor revenue shows all-time paid totals by currency backed by matching ledger entries. Cancelled and refunded orders, including partial refunds, are excluded. Trends and date filters remain open.
 - The AI vendor copilot, storefront publishing, realtime expansion, and application-level observability remain roadmap items. Tracing abstractions alone do not provide end-to-end operational visibility.
 - Before upgrading a Redis-backed stack, check for legacy repeatable jobs and follow the [queue upgrade and rollback steps](docs/PORTAINER_DEPLOYMENT.md#queue-upgrade-and-rollback).
@@ -247,28 +247,47 @@ checks reject the CLI and its native packages. Older CLI versions can
 [misread SQL identifiers containing `atomic`](https://github.com/supabase/cli/issues/5020)
 and fail with SQLSTATE 42601. Run `pnpm test:db-cli` from the root to rehearse a
 clean installation, upgrade and repeat push using a disposable local PostgreSQL 17
-container. This test requires Bash, OpenSSL and local Docker.
+container. This test requires Bash, Python 3, OpenSSL and local Docker.
 
-For a linked project, confirm the target and review pending versions first.
-Back up existing data and follow the [upgrade procedure](infra/terraform/README.md#backend-upgrade-and-rollback)
-before applying changes.
+For an existing linked project, use a clean checkout of the reviewed commit. Set
+`EXPECTED_SUPABASE_PROJECT_REF` privately from the intended project dashboard.
+Run the [read-only preflight](scripts/ops/migration_preflight.py) with the operator's
+CLI credentials. It checks the local link, installed CLI version, recorded versions
+and proposed SQL filenames. Each command has a 45-second deadline. Only migration
+versions and counts appear in the report.
 
 ```bash
-pnpm run supabase migration list --linked
-pnpm run supabase db push --linked --dry-run
-# Only after reviewing the pending migrations
-pnpm run supabase db push --linked
+python3 -B scripts/ops/migration_preflight.py
 ```
 
-If the shipping migration is already recorded, leave its history intact.
-Changing the CLI requires no SQL replay or history repair.
+Stop on any discrepancy or timeout. Verify access, the schema and an independent
+history export before retrying. Never switch to a global CLI, repair history or
+replay earlier SQL to clear this check. For an independently verified shorter
+history, set `REVIEWED_FIRST_MIGRATION` to the first recorded version for that
+invocation only. The check stages a temporary copy from that version onward and
+requires a contiguous match. It cannot prove the contents of already applied SQL.
 
-Apply all pending migrations through `20261225000001_checkout_shipping.sql` before
-the matching backend images. The API and worker check `backend_ready_20261225()` on startup. Payments with
+For an existing full history, review the pending versions and follow the
+[backup and upgrade procedure](infra/terraform/README.md#backend-upgrade-and-rollback)
+before applying changes. For a new empty project, confirm the target and review
+a full dry run first. **Do not use this full-directory sequence on a shorter history.**
+Prepare a separate reviewed release directory containing only the matching suffix
+for that project and repeat the dry run there before any approved upgrade.
+
+```bash
+pnpm run supabase db push --linked --dry-run --skip-vault
+# Only after review, backup and approval
+pnpm run supabase db push --linked --skip-vault
+```
+
+Apply all pending migrations through `20261226000001_email_retry_limits.sql` before
+the matching backend images. The API and worker check `backend_ready_20261226()` on startup. Payments with
 a mismatched capture stay in review, and stale cleanup requires a record of the
 stock actually deducted. For a new cloud demo, follow the
 [first deployment guide](./infra/terraform/README.md#first-demo-deployment).
 
+Check [order email holds and recovery](docs/PORTAINER_DEPLOYMENT.md#order-email-holds) before resuming delivery.
+Reconcile missing or unreadable provider receipts before replaying a message.
 The notification upgrade preserves the original boolean RPC for running older
 clients and introduces `claim_notification_delivery_v2` for fenced consumers.
 Environments that applied the earlier JSON-returning version require a drained

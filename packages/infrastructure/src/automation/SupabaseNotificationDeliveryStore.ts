@@ -3,6 +3,7 @@ import type {
   NotificationDeliveryClaimResult,
   NotificationDeliveryStore,
 } from '@ecomsaas/application/ports';
+import { PermanentJobError } from '../queue/PermanentJobError';
 import type { SupabaseClient } from '../database';
 
 export class SupabaseNotificationDeliveryStore implements NotificationDeliveryStore {
@@ -22,12 +23,13 @@ export class SupabaseNotificationDeliveryStore implements NotificationDeliverySt
     });
 
     if (error) {
-      throw new Error(`Failed to claim notification delivery: ${error.message}`);
+      throw new Error('Failed to claim notification delivery');
     }
 
     if (data?.status === 'claimed' && typeof data.leaseToken === 'string') {
       return { status: 'claimed', leaseToken: data.leaseToken };
     }
+    if (data?.status === 'held') throw new PermanentJobError('Delivery held for review');
     if (data?.status === 'already_sent') return { status: 'already_sent' };
     if (
       data?.status === 'busy' &&
@@ -58,7 +60,7 @@ export class SupabaseNotificationDeliveryStore implements NotificationDeliverySt
       .select('id');
 
     if (error) {
-      throw new Error(`Failed to mark notification delivery as sent: ${error.message}`);
+      throw new Error('Failed to mark notification delivery as sent');
     }
     if (!data?.length) throw new Error('Notification delivery lease was lost');
   }
@@ -69,6 +71,7 @@ export class SupabaseNotificationDeliveryStore implements NotificationDeliverySt
       .update({
         status: 'failed',
         last_error: input.errorMessage,
+        ...(input.suspendRetries ? { email_suspended: true } : {}),
       })
       .eq('channel', input.channel)
       .eq('idempotency_key', input.idempotencyKey)
@@ -77,7 +80,7 @@ export class SupabaseNotificationDeliveryStore implements NotificationDeliverySt
       .select('id');
 
     if (error) {
-      throw new Error(`Failed to mark notification delivery as failed: ${error.message}`);
+      throw new Error('Failed to mark notification delivery as failed');
     }
     if (!data?.length) throw new Error('Notification delivery lease was lost');
   }

@@ -104,7 +104,10 @@ async function main(): Promise<void> {
           ...(config.redis.tls ? { tls: config.redis.ca ? { ca: config.redis.ca } : {} } : {}),
         },
       });
-      const { sender } = createEmailSender(config.email);
+      const { sender } = createEmailSender({
+        ...config.email,
+        idempotencyScope: config.supabase?.url,
+      });
       new EmailJobHandlers(sender, emailQueue, new SupabaseNotificationDeliveryStore(supabase), {
         log: (message) => logger.info(message),
       }).register();

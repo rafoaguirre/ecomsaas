@@ -8,6 +8,8 @@ export interface NotificationDeliveryClaim {
 export interface NotificationDeliveryFailure extends NotificationDeliveryClaim {
   readonly leaseToken: string;
   readonly errorMessage: string;
+  /** Hold this delivery for operator review even if another job is already queued. */
+  readonly suspendRetries?: boolean;
 }
 
 export type NotificationDeliveryClaimResult =

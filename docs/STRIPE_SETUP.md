@@ -127,7 +127,7 @@ If two older unpaid orders already reserve the same quantities at this store, sh
 
 ### Interrupted payments and upgrades
 
-Apply migrations through `20261225000001_checkout_shipping.sql` before the API and worker. Check `public.backend_ready_20261225()` under the service role. Release the storefront after the API, then reload open checkout tabs. Roll back compatible images together and retain the schema and earlier readiness checks. Keep the service-only `checkout_conflicts` records on rollback. Older placement callers honor recorded refusals and block concurrent duplicates. Only the upgraded backend records new refusals durably.
+Apply migrations through `20261226000001_email_retry_limits.sql` before the API and worker. Check `public.backend_ready_20261226()` under the service role. Release the storefront after the API, then reload open checkout tabs. Roll back compatible images together and retain the schema and earlier readiness checks. Keep the service-only `checkout_conflicts` records on rollback. Older placement callers honor recorded refusals and block concurrent duplicates. Only the upgraded backend records new refusals durably.
 
 - **Original browser.** A saved attempt can restore a missing link through the authenticated lookup. The saved purchase needs the original cart lines and the current confirmed address. Conflicting or malformed evidence blocks approval.
 - **New device or cleared storage.** Open the original order. The authenticated order read provides the review details. Only **Continue to payment** requests the existing intent through `POST /api/v1/stores/:storeId/checkout/:orderId/recover` in `resume` mode. It cannot create an order, reserve stock or replace an intent. No cart quantities are inferred from the order.
@@ -143,6 +143,12 @@ Apply migrations through `20261225000001_checkout_shipping.sql` before the API a
 - Test with a two-store basket. Interrupt the second successful placement response, reload order history and verify the same order and intent. Open one payment in two tabs. Change its quantity and verify both forms close. With an unchanged basket, repeat while a status read is delayed. Confirm one successful payment and one inventory deduction per store, including after signed webhook replay. Test a decline followed by a deliberate retry separately.
 
 ### Private checkout acceptance
+
+**M2 passed in Stripe test mode.** In the private deployment, concurrent browser tabs rejected a stale address change. Payment approval blocked further edits. A signed success settled an order without a browser return. Replaying the event later left one paid ledger entry and one stock deduction. Cancellation in a second tab refreshed the stale page and returned inventory once. Clearing a refused attempt preserved the cart. Signed-out, unrelated buyer, vendor and guest checks preserved access boundaries.
+
+For two stores, a test fixture restored the interrupted cart and attempt state in the authenticated browser. The browser dropped a successful retry response, simulated a gateway timeout and delayed a status read. Reload preserved the unpaid line and reused its order and payment intent. The first store stayed paid. The original webhook arrived normally. Only the replay was delayed. Provider ambiguity and overlapping legacy reservations were exercised in isolation. No shared provider outage was induced. Transactional email remains a separate acceptance item.
+
+**Repeatable checks**
 
 Use disposable buyers, tracked products and Stripe test mode in an approved private environment. Keep credentials, addresses and provider payloads out of release evidence.
 

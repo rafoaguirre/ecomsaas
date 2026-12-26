@@ -2,6 +2,7 @@
 """One test-stack release from a committed EcomSaaS checkout. Default is an offline plan."""
 import argparse
 import base64
+from datetime import datetime
 import hashlib
 import http.client
 import io
@@ -15,6 +16,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from typing import NamedTuple
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urlsplit
 
@@ -288,6 +290,12 @@ def check_runtime(env):
                 'Verify the two web origins before sending Access credentials.')
 
 
+class ContainerSample(NamedTuple):
+    container_id: str
+    restart_count: int
+    started_at: str
+
+
 class Portainer:
     def __init__(self):
         self.origin = https_origin(setting('PORTAINER_URL'))
@@ -351,7 +359,28 @@ class Portainer:
         self.call(self.path + f'?endpointId={self.endpoint}', payload={
             'StackFileContent': body, 'Env': pairs, 'Prune': False, 'RepullImageAndRedeploy': False})
 
-    def sample(self, release, tunnel=False):
+    def container_sample(self, cid):
+        # Inspect responses contain credentials. Keep only the lifecycle fields.
+        detail = self.docker(f'/containers/{cid}/json')
+        state = detail.get('State')
+        count = detail.get('RestartCount')
+        require(detail.get('Id') == cid and isinstance(state, dict)
+                and type(count) is int and count >= 0, 'Invalid container inspection.')
+        health = state.get('Health', {})
+        require(isinstance(health, dict), 'Invalid container health inspection.')
+        if state.get('Status') != 'running' or (
+                'Health' in state and health.get('Status') != 'healthy'):
+            return None
+        started = state.get('StartedAt')
+        try:
+            timestamp = datetime.fromisoformat(started)
+        except (TypeError, ValueError):
+            raise Stop('Invalid container start time.') from None
+        require(timestamp.tzinfo is not None and timestamp.year > 1, 'Invalid container start time.')
+        # Docker timestamps can carry nanoseconds. Compare the original string.
+        return ContainerSample(cid, count, started)
+
+    def sample(self, release, tunnel=False, *, startup=True):
         query = urlencode({'filters': json.dumps({'label': ['com.docker.compose.project=' + self.name]})})
         rows = self.docker('/containers/json?' + query)
         wanted = set(SERVICES) | {'redis', 'stripe'}
@@ -378,12 +407,18 @@ class Portainer:
                 expect = f"{release['registry']}/ecomsaas/{svc}@{release['digests'][svc]}"
                 require(expect in (meta.get('RepoDigests') or []),
                         f'Running {svc} digest differs from the release.')
-            live[svc] = cid
+            sample = self.container_sample(cid)
+            if sample is None:
+                return None
+            live[svc] = sample
         if set(live) != wanted:
             return None
-        worker = '/containers/' + live['worker']
-        state = self.docker(worker + '/json')
-        require(state['RestartCount'] == 0, 'Worker has restarted. Inspect it in Portainer.')
+        # A long-running release can have rotated startup logs. Compare live
+        # identities across publication without requiring historical evidence.
+        if not startup:
+            return live
+        worker = '/containers/' + live['worker'].container_id
+        require(live['worker'].restart_count == 0, 'Worker has restarted. Inspect it in Portainer.')
         logs = self.docker(worker + '/logs?stdout=1&stderr=1&tail=500', raw=True)
         if not all(token in logs for token in (b'Worker ready', b'Job processors registered',
                                                  b'In-process cron scheduler started')):
@@ -593,12 +628,16 @@ def main():
         current = read_receipt(previous, registry, fingerprint)
         require(all(before[1][k] == v for k, v in release_vars(current).items()),
                 'Current stack differs from its receipt. Review before deploying.')
+        baseline = target.sample(current, args.tunnel, startup=False)
+        require(baseline, 'Current containers are incomplete or unhealthy. Inspect before publishing.')
         release = publish(sha, registry, platform, fingerprint)
         exact_main(sha)
         if args.tunnel:
             check_challenges(before[1], args.public_storefront)
             if args.public_storefront:
                 require(verify_demo(before[1]), 'Public demo checks changed during publication.')
+        require(baseline == target.sample(current, args.tunnel, startup=False),
+                'Container identity, restart history or health changed during publication. Update cancelled.')
     require(before == target.snapshot(body, registry),
             'Stack changed during preparation. Update cancelled.')
     if any(before[1][k] != v for k, v in release_vars(release).items()):
