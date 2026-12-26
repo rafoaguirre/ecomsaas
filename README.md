@@ -246,15 +246,42 @@ binary even if a different version is installed globally. The backend image
 checks reject the CLI and its native packages. Older CLI versions can
 [misread SQL identifiers containing `atomic`](https://github.com/supabase/cli/issues/5020)
 and fail with SQLSTATE 42601. Run `pnpm test:db-cli` from the root to rehearse a
-clean installation, upgrade and repeat push using a disposable local PostgreSQL 17
-container. This test requires Bash, Python 3, OpenSSL and local Docker.
+clean installation, TLS verification, upgrade and repeat push using a disposable
+local PostgreSQL 17 container. This test requires Bash, Python 3.10+, OpenSSL
+with `-addext` support and local Docker.
 
-For an existing linked project, use a clean checkout of the reviewed commit. Set
-`EXPECTED_SUPABASE_PROJECT_REF` privately from the intended project dashboard.
-Run the [read-only preflight](scripts/ops/migration_preflight.py) with the operator's
-CLI credentials. It checks the local link, installed CLI version, recorded versions
-and proposed SQL filenames. Each command has a 45-second deadline. Only migration
-versions and counts appear in the report.
+#### Upgrade an existing project
+
+Use a clean checkout of the reviewed commit on a trusted operator machine. The
+[preflight](scripts/ops/migration_preflight.py) and [separate upgrade command](scripts/ops/apply_migrations.py)
+use the workspace CLI with an explicit database connection. Neither needs a
+CLI login, macOS Keychain approval or an API access token. Keep these settings
+out of Git, application environments, build arguments and stack settings.
+
+1. Set `EXPECTED_SUPABASE_PROJECT_REF` privately from the intended dashboard.
+   Verify that `supabase/.temp/project-ref` contains the same identifier.
+   You can create this ignored file independently of CLI login.
+2. Supply **one** database password source. Prefer `SUPABASE_DB_PASSWORD_FILE` set to
+   an absolute path outside the checkout, owned by you, mode `0400` or `0600`,
+   with a single UTF-8 line and no symlink. Alternatively, have a secret manager
+   inject `SUPABASE_DB_PASSWORD` for the Python command only. The file option
+   also keeps the password out of the operator process environment. Missing or
+   ambiguous credentials stop the check. Never put a password in a URL or argument.
+3. The default is the project's direct connection. For IPv4, verify
+   `supabase/.temp/pooler-url` against the dashboard's [shared session pooler](https://supabase.com/docs/guides/database/connecting-to-postgres).
+   Use the password-free PostgreSQL URI for the project's `postgres` user on
+   port 5432, database `postgres`, without query parameters. An invalid pooler
+   file blocks the command. Both routes verify the server name and certificate.
+   If required, set `SUPABASE_DB_CA_FILE` to the absolute path of the trusted
+   database CA certificate downloaded from the project.
+
+Each database command receives a temporary `PGPASSFILE` scoped to the exact host,
+port, database and account. The file has mode `0600` and is removed when the
+command exits. The CLI receives no password in its arguments or environment.
+
+Run the read-only check. It verifies the project, CLI pin, recorded history
+and proposed SQL filenames. Each CLI command has a 45-second deadline. Reports
+show only migration versions and counts.
 
 ```bash
 python3 -B scripts/ops/migration_preflight.py
@@ -263,22 +290,44 @@ python3 -B scripts/ops/migration_preflight.py
 Stop on any discrepancy or timeout. Verify access, the schema and an independent
 history export before retrying. Never switch to a global CLI, repair history or
 replay earlier SQL to clear this check. For an independently verified shorter
-history, set `REVIEWED_FIRST_MIGRATION` to the first recorded version for that
-invocation only. The check stages a temporary copy from that version onward and
+history, set `REVIEWED_FIRST_MIGRATION` to the first recorded version for both
+commands during this release only. Each stages a temporary copy from that version onward and
 requires a contiguous match. It cannot prove the contents of already applied SQL.
 
-For an existing full history, review the pending versions and follow the
-[backup and upgrade procedure](infra/terraform/README.md#backend-upgrade-and-rollback)
-before applying changes. For a new empty project, confirm the target and review
-a full dry run first. **Do not use this full-directory sequence on a shorter history.**
-Prepare a separate reviewed release directory containing only the matching suffix
-for that project and repeat the dry run there before any approved upgrade.
+If versions are pending, review the SQL and follow the
+[backup and upgrade procedure](infra/terraform/README.md#backend-upgrade-and-rollback).
+Keep a single operator in charge of schema changes. Only after backup and
+approval, use the same commit and settings and supply **all** approved 14-digit
+versions in order, separated by spaces. Skip this step if none are pending.
+
+```text
+python3 -B scripts/ops/apply_migrations.py --approved <version> [<version> ...]
+```
+
+The upgrade repeats preflight and requires the exact approved list. Each push
+gets only the next approved SQL file. Earlier filenames contain a statement
+that stops execution if the CLI attempts a replay. Later files are absent.
+After each push the operator tool verifies the applied filename, history and
+remaining plan. It never retries a write automatically.
+
+**Earlier steps can remain committed if a later step fails.** Stop on any
+discrepancy. Reconcile history and schema privately, run a fresh preflight
+and approve only the remaining versions before continuing. Clear temporary
+release settings when finished.
+
+#### Bootstrap a new empty project
+
+The existing-project guard requires a recorded baseline. Only for an independently
+confirmed **empty** project, use the linked CLI with its own login and check the
+full dry run. These manual bootstrap commands may prompt for credentials.
 
 ```bash
 pnpm run supabase db push --linked --dry-run --skip-vault
 # Only after review, backup and approval
 pnpm run supabase db push --linked --skip-vault
 ```
+
+#### Backend compatibility
 
 Apply all pending migrations through `20261226000001_email_retry_limits.sql` before
 the matching backend images. The API and worker check `backend_ready_20261226()` on startup. Payments with
@@ -329,6 +378,10 @@ curl http://localhost:3000/health
 # Run all checks
 pnpm type-check && pnpm lint && pnpm test
 ```
+
+Keep [health probes](docs/PORTAINER_DEPLOYMENT.md#health-diagnostics) below 30
+requests per minute per client IP per API instance. Inspect the JSON checks
+even on HTTP 200.
 
 ## 📦 Development
 

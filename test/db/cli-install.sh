@@ -19,10 +19,15 @@ unset DOCKER_CONTEXT
 export DOCKER_HOST=unix:///var/run/docker.sock
 image=postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
 password=$(openssl rand -hex 24)
+password+=':\fixture'
 cid=$(POSTGRES_PASSWORD="$password" docker run --rm -d -e POSTGRES_PASSWORD \
   --tmpfs /var/lib/postgresql/data -p 127.0.0.1::5432 "$image")
 address=$(docker port "$cid" 5432/tcp)
 [[ $address =~ ^127\.0\.0\.1:[0-9]+$ ]]
+printf '%s\n' "$password" > "$work/password"
+escaped=${password//\\/\\\\}
+printf '%s:postgres:postgres:%s\n' "$address" "${escaped//:/\\:}" > "$work/bootstrap.pgpass"
+unset password escaped
 for attempt in {1..60}; do
   if docker exec "$cid" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi
   if [[ $attempt == 60 ]]; then echo 'PostgreSQL failed to start' >&2; exit 1; fi
@@ -34,7 +39,7 @@ sql() {
 }
 push_migrations() (
   cd "$work"
-  env -i PATH="$PATH" HOME="$work" DO_NOT_TRACK=1 NO_COLOR=1 PGSSLMODE=disable PGPASSWORD="$password" \
+  env -i PATH="$PATH" HOME="$work" DO_NOT_TRACK=1 NO_COLOR=1 PGSSLMODE=disable PGPASSFILE="$work/bootstrap.pgpass" \
     "$cli" db push --db-url "postgresql://postgres@$address/postgres" --yes
 )
 
@@ -56,28 +61,22 @@ buyer=$(sql -c 'select to_jsonb(p) from public.profiles p')
 [[ $(sql -c "select to_regclass('public.checkout_conflicts') is null") == t ]]
 
 cp supabase/migrations/*.sql "$work/supabase/migrations/"
-check_preflight() (
-  cd "$work"
-  run_cli() {
-    env -i PATH="$PATH" HOME="$work" DO_NOT_TRACK=1 NO_COLOR=1 PGSSLMODE=disable PGPASSWORD="$password" \
-      "$cli" "$@" --db-url "postgresql://postgres@$address/postgres"
-  }
-  run_cli migration list > history 2>&1
-  run_cli db push --dry-run --skip-vault > plan 2>&1
-  python3 -B - "$OLDPWD/scripts/ops" "$1" <<'PYTHON'
-import sys
-from pathlib import Path
-sys.path.insert(0, sys.argv[1])
-from migration_preflight import check_history, check_plan
-files = sorted(Path('supabase/migrations').glob('*.sql'))
-pending = check_history(Path('history').read_text(), [p.name[:14] for p in files])
-assert len(pending) == int(sys.argv[2])
-check_plan(Path('plan').read_text(), [p.name for p in files if p.name[:14] in pending])
-PYTHON
-)
-check_preflight 2
-push_migrations
-check_preflight 0
+release_test() {
+  env -i PATH="$PATH" HOME="$work" SUPABASE_DB_PASSWORD_FILE="$work/password" \
+    python3 -B test/db/cli-preflight.py "$address" "$1"
+}
+release_test plaintext
+# Use a one-day local certificate. No external trust store or linked credentials.
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$work/server.key" -out "$work/server.crt" \
+  -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' -days 1 2>/dev/null
+docker exec -i "$cid" sh -ec 'umask 077; cat >/tmp/server.key; chown postgres /tmp/server.key' < "$work/server.key"
+docker exec -i "$cid" sh -ec 'cat >/tmp/server.crt' < "$work/server.crt"
+sql -c "alter system set ssl_cert_file='/tmp/server.crt'"
+sql -c "alter system set ssl_key_file='/tmp/server.key'"
+sql -c "alter system set ssl=on"
+sql -c 'select pg_reload_conf()' >/dev/null
+[[ $(sql -c 'show ssl') == on ]]
+release_test tls
 [[ $(sql -c "select last_error, email_attempts, email_suspended from public.notification_deliveries
   where idempotency_key='existing'") == 'preserved|0|f' ]]
 [[ $(sql -c 'set role service_role; select public.backend_ready_20261224() and public.backend_ready_20261225() and public.backend_ready_20261226()') == t ]]

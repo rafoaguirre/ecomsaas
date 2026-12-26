@@ -80,14 +80,33 @@ To reuse the storefront for anonymous browsing, follow the [public demo runbook]
 
 ## Health diagnostics
 
+Budget all monitors sharing one client IP together. Each API instance allows
+30 requests to `GET /health` per minute from that IP. A 15-second Docker interval
+uses four. Stagger other checks and honor `Retry-After-strict` (seconds) on HTTP 429. A rejected request performs no dependency checks. Never add forwarded IP
+headers to bypass a limit. The general strict limit remains 10 per minute
+and checkout creation remains at five. Each route, client and policy has an
+independent sliding window. Rejected retries do not extend an active block.
+
 The API checks one database row with a header-only request and pings Redis concurrently.
 Each check has a three-second deadline inside the five-second container probe.
+Concurrent requests share the in-progress checks. The next request starts fresh
+and HTTP responses carry `Cache-Control: no-store`.
 The API logs changes between healthy, failed and timed-out checks using dependency
 names only. The response still uses `ok`, `degraded` and optional Redis `disabled`.
 This stack requires both dependencies to be healthy. If Docker reports failures,
 compare probe timestamps with API transitions, HTTP status, restart count and
 resource pressure. A missing transition can mean the request never reached the
 controller. Check timeouts and rate limits before attributing a cause. Keep logs private.
+
+## Database operator access
+
+Follow the [existing-project instructions](../README.md#upgrade-an-existing-project)
+on a trusted operator machine. Prefer a private database password file. The
+read-only check and the separately approved upgrade use a temporary, scoped
+`PGPASSFILE` without a Keychain login. Keep these settings out of Portainer.
+Neither stack updates nor health probes run migrations. The upgrade checks
+history between individual writes. If a check fails, keep consumers paused
+and reconcile any committed versions before approving a new plan.
 
 ## Order email holds
 
