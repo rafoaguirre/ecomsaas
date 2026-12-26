@@ -21,13 +21,14 @@ IMAGE = 'registry.example.test/ecomsaas/worker@sha256:' + 'b' * 64
 IDENTITY = f'{WORKER} fixture worker {IMAGE} true start'.encode()
 
 
-def sample(missing=(), attention=0):
-    rows = [f'timestamp_seconds {NOW}', f'attention {attention}']
+def sample(missing=(), attention=0, *, now=NOW, database=None):
+    rows = [f'timestamp_seconds {now}', f'attention {attention}']
     for source, fields in ops.SOURCES.items():
         label = '{source="' + source + '"}'
         rows.append(f'available{label} {int(source not in missing)}')
         if source not in missing:
-            rows.extend(f'{field}{label} 0' for field in sorted(fields))
+            counts = database if source == 'database' and database else {}
+            rows.extend(f'{field}{label} {counts.get(field, 0)}' for field in sorted(fields))
     return ''.join('ecomsaas_operations_' + row + '\n' for row in rows).encode()
 
 

@@ -55,6 +55,6 @@ The [queue reader](../packages/infrastructure/src/queue/queue-health.ts) targets
 
 ## Connect an existing monitor
 
-For a command monitor use the JSON report and exit status above. For a private textfile reader follow the [collector and alert guide](../infra/monitoring/README.md). The [collector](../scripts/ops/collect_operations.py) verifies the deployed worker and validates each sample before replacing the previous file. Check collection success, availability and age independently of attention.
+For a command monitor use the JSON report and exit status above. For a private textfile reader follow the [collector and alert guide](../infra/monitoring/README.md). The [collector](../scripts/ops/collect_operations.py) verifies the deployed worker and validates each sample before replacing the previous file. Check collection success, availability and age independently of attention. A new payment review can block fulfillment while an unrelated warning is already open. Use the dedicated review alert and verify the underlying payment evidence.
 
 The worker command was verified manually on a private release. Scheduled collection and hosted alert delivery still require separate approval and verification. Preserve historical exceptions until provenance and recovery are established. A successful snapshot cannot prove inbox delivery or scheduler liveness.

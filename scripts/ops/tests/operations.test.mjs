@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { createServer as tcp } from 'node:net';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -133,4 +135,22 @@ test('the private collector accepts the worker format for all three statuses', a
       prometheus(result) + '\n'
     );
   }
+});
+
+test('the alert threshold follows the worker email failure retention policy', () => {
+  const worker = createRequire(new URL('../../../backends/worker/package.json', import.meta.url));
+  const { EMAIL_FAILURE_RETENTION } = worker('@ecomsaas/infrastructure/queue');
+  const rules = readFileSync(
+    new URL('../../../infra/monitoring/operations.rules.yml', import.meta.url),
+    'utf8'
+  );
+  const thresholds = [
+    ...rules.matchAll(
+      /^ +or ecomsaas_operations_failed_retained\{job="ecomsaas-operations",source="email"\} >= (\d+)$/gm
+    ),
+  ];
+  assert.deepEqual(
+    thresholds.map(([, value]) => Number(value)),
+    [EMAIL_FAILURE_RETENTION]
+  );
 });
