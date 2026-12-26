@@ -87,7 +87,10 @@ describe('EmailModule', () => {
     });
 
     expect(emailSender.send).toHaveBeenCalledTimes(1);
-    expect(emailSender.send).toHaveBeenCalledWith(expect.objectContaining({ subject: 'Hello' }));
+    expect(emailSender.send).toHaveBeenCalledWith(
+      expect.objectContaining({ subject: 'Hello' }),
+      expect.stringMatching(/^email\.send\/\d+\/j1$/)
+    );
   });
 
   it('should send order confirmation email', async () => {

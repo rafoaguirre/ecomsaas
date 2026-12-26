@@ -58,8 +58,8 @@ export interface EmailResult {
  * ```
  */
 export interface EmailSender {
-  /** Send a single email. */
-  send(message: EmailMessage): Promise<EmailResult>;
+  /** Reuse the same delivery key on retries of one logical message. */
+  send(message: EmailMessage, idempotencyKey?: string): Promise<EmailResult>;
 
   /** Send multiple emails (may batch internally). */
   sendBatch(messages: EmailMessage[]): Promise<EmailResult[]>;

@@ -1,7 +1,7 @@
 // Run via smoke-image.sh inside the disposable API container and its internal Docker network.
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { EmailError, EmailJobHandlers, EMAIL_JOBS } from '@ecomsaas/infrastructure/email';
+import { EmailJobHandlers, EMAIL_JOBS, ResendEmailSender } from '@ecomsaas/infrastructure/email';
 import { BullMQQueue } from '@ecomsaas/infrastructure/queue';
 
 const { REDIS_HOST: host, REDIS_PASSWORD: password, BULL_BOARD_PASSWORD: board } = process.env;
@@ -21,6 +21,7 @@ for (const path of ['/', '/api/queues', '/api/redis/stats']) {
 
 const queue = new BullMQQueue({ name: 'smoke-upgrade', connection: { host, password } });
 const raw = queue.getBullQueue();
+const originalFetch = globalThis.fetch;
 try {
   // Exercise the bundled parser via the supported scheduler API. App schedules still use Croner.
   const pattern = '15 4 1 * *';
@@ -46,21 +47,23 @@ try {
   assert.equal(await raw.getCompletedCount(), 1);
   assert.equal(await raw.getFailedCount(), 0);
   assert.equal(await queue.size(), 0);
-  // Use the published email and queue entry points together. A permanent
-  // rejection must stop retries even when the classes live in separate bundles.
-  let calls = 0;
+  // Exercise the bundled provider adapter through a real worker, using only synthetic replies.
+  const sender = new ResendEmailSender({
+    apiKey: 'fixture',
+    defaultFrom: { email: 'sender@example.test' },
+    baseUrl: 'https://provider.invalid',
+  });
   let failure;
+  let deliveries = 0;
   new EmailJobHandlers(
-    {
-      async send() {
-        calls++;
-        throw new EmailError(403);
-      },
-    },
+    sender,
     queue,
     {
       async claim() {
         return { status: 'claimed', leaseToken: 'fixture' };
+      },
+      async markDelivered() {
+        deliveries++;
       },
       async markFailed(input) {
         failure = input;
@@ -68,24 +71,40 @@ try {
     },
     { log() {} }
   ).register();
-  const id = await queue.add(EMAIL_JOBS.ORDER_STATUS_UPDATE, {
-    customerEmail: 'buyer@example.test',
-    customerName: 'Test',
-    orderRef: 'fixture',
-    previousStatus: 'NEW',
-    newStatus: 'PLACED',
-    idempotencyKey: 'fixture',
-  });
-  for (let i = 0; i < 150 && !(await raw.getFailedCount()); i++) await sleep(100);
-  const rejected = await raw.getJob(id);
-  assert.equal(await rejected.getState(), 'failed');
-  assert.equal(rejected.attemptsMade, 1);
-  assert.equal(rejected.failedReason, 'Job held for review');
-  assert.equal(rejected.opts.removeOnFail.count, 500);
-  assert.equal(calls, 1);
-  assert.equal(failure.suspendRetries, true);
-  assert.equal(failure.errorMessage, 'Email provider HTTP 403');
-  console.log('Protected dashboard, scheduling, deduplication, retry and email hold passed');
+  for (const [label, status, body, reason] of [
+    ['forbidden', 403, 'private detail', 'Email provider HTTP 403'],
+    ['malformed', 200, '{"id":', 'Delivery receipt uncertain'],
+    ['missing', 200, '{}', 'Delivery receipt uncertain'],
+  ]) {
+    failure = undefined;
+    const keys = [];
+    globalThis.fetch = async (_url, options) => {
+      keys.push(options.headers['Idempotency-Key']);
+      return new Response(body, { status });
+    };
+    const id = await queue.add(EMAIL_JOBS.ORDER_STATUS_UPDATE, {
+      customerEmail: 'buyer@example.test',
+      customerName: 'Test',
+      orderRef: 'fixture',
+      previousStatus: 'NEW',
+      newStatus: 'PLACED',
+      idempotencyKey: 'fixture-' + label,
+    });
+    const job = await raw.getJob(id);
+    for (let i = 0; i < 150 && (await job.getState()) !== 'failed'; i++) await sleep(100);
+    const rejected = await raw.getJob(id);
+    assert.equal(await rejected.getState(), 'failed');
+    assert.equal(rejected.attemptsMade, 1);
+    assert.equal(rejected.failedReason, 'Job held for review');
+    assert.equal(rejected.opts.removeOnFail.count, 500);
+    assert.equal(deliveries, 0);
+    assert.equal(keys.length, 1);
+    assert.match(keys[0], /^ecomsaas\/[a-f0-9]{64}$/);
+    assert.equal(failure.suspendRetries, true);
+    assert.equal(failure.errorMessage, reason);
+  }
+  console.log('Protected dashboard, scheduling, deduplication, retry and email holds passed');
 } finally {
+  globalThis.fetch = originalFetch;
   await queue.close();
 }

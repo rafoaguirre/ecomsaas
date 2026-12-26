@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type {
   EmailSender,
   EmailMessage,
@@ -20,10 +21,29 @@ export interface ResendEmailConfig {
   defaultFrom: EmailAddress;
   /** Resend API base URL (override for testing). @default 'https://api.resend.com' */
   baseUrl?: string;
+  /** Scope database-local event IDs when projects share a provider account. */
+  idempotencyScope?: string;
 }
 
-interface ResendSuccessResponse {
-  id: string;
+/** A request may have reached the provider without a usable receipt. */
+export class UncertainEmailDeliveryError extends Error {
+  constructor() {
+    super('Delivery receipt uncertain');
+    this.name = 'UncertainEmailDeliveryError';
+  }
+}
+
+function receipt(data: unknown): EmailResult {
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    !('id' in data) ||
+    typeof data.id !== 'string' ||
+    !/^[a-zA-Z0-9_-]+$/.test(data.id)
+  ) {
+    throw new UncertainEmailDeliveryError();
+  }
+  return { messageId: data.id };
 }
 
 /**
@@ -38,7 +58,7 @@ export class ResendEmailSender implements EmailSender {
     this.baseUrl = config.baseUrl ?? 'https://api.resend.com';
   }
 
-  async send(message: EmailMessage): Promise<EmailResult> {
+  async send(message: EmailMessage, idempotencyKey?: string): Promise<EmailResult> {
     const from = message.from ?? this.config.defaultFrom;
 
     const body: Record<string, unknown> = {
@@ -54,23 +74,7 @@ export class ResendEmailSender implements EmailSender {
       body.tags = message.tags.map((tag) => ({ name: tag, value: 'true' }));
     }
 
-    const response = await fetch(`${this.baseUrl}/emails`, {
-      method: 'POST',
-      signal: AbortSignal.timeout(10000),
-      headers: {
-        Authorization: `Bearer ${this.config.apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(body),
-    });
-
-    if (!response.ok) {
-      await response.body?.cancel().catch(() => {});
-      throw new EmailError(response.status);
-    }
-
-    const data = (await response.json()) as ResendSuccessResponse;
-    return { messageId: data.id };
+    return receipt(await this.post('/emails', body, idempotencyKey));
   }
 
   async sendBatch(messages: EmailMessage[]): Promise<EmailResult[]> {
@@ -86,23 +90,60 @@ export class ResendEmailSender implements EmailSender {
       ...(msg.tags?.length ? { tags: msg.tags.map((tag) => ({ name: tag, value: 'true' })) } : {}),
     }));
 
-    const response = await fetch(`${this.baseUrl}/emails/batch`, {
+    const result = await this.post('/emails/batch', batch);
+    if (
+      !result ||
+      typeof result !== 'object' ||
+      !('data' in result) ||
+      !Array.isArray(result.data) ||
+      result.data.length !== batch.length
+    ) {
+      throw new UncertainEmailDeliveryError();
+    }
+    return result.data.map(receipt);
+  }
+
+  private async post(path: string, payload: unknown, key?: string): Promise<unknown> {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${this.config.apiKey}`,
+      'Content-Type': 'application/json',
+    };
+    if (key) {
+      // Never put a project URL or raw delivery identifier in a provider header.
+      const scope = this.config.idempotencyScope?.replace(/\/+$/, '') ?? '';
+      const digest = createHash('sha256')
+        .update(JSON.stringify([scope, key]))
+        .digest('hex');
+      headers['Idempotency-Key'] = `ecomsaas/${digest}`;
+    }
+    const response = await fetch(`${this.baseUrl}${path}`, {
       method: 'POST',
+      redirect: 'error',
       signal: AbortSignal.timeout(10000),
-      headers: {
-        Authorization: `Bearer ${this.config.apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(batch),
+      headers,
+      body: JSON.stringify(payload),
+    }).catch(() => {
+      throw new UncertainEmailDeliveryError();
     });
 
+    if (response.status === 409) {
+      // Resend also uses 409 for changed payloads, which cannot be safely retried.
+      const conflict: unknown = await response.json().catch(() => null);
+      const concurrent =
+        !!conflict &&
+        typeof conflict === 'object' &&
+        'name' in conflict &&
+        conflict.name === 'concurrent_idempotent_requests';
+      throw new EmailError(response.status, concurrent);
+    }
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
       throw new EmailError(response.status);
     }
 
-    const data = (await response.json()) as { data: ResendSuccessResponse[] };
-    return data.data.map((d) => ({ messageId: d.id }));
+    return response.json().catch(() => {
+      throw new UncertainEmailDeliveryError();
+    });
   }
 
   private formatAddress(addr: EmailAddress): string {
@@ -118,7 +159,10 @@ export class ResendEmailSender implements EmailSender {
 }
 
 export class EmailError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly concurrentRequest = false
+  ) {
     super(`Resend API error (${status})`);
     this.name = 'EmailError';
   }
