@@ -503,12 +503,18 @@ low-stock notification lease. Provider ambiguity can still result in duplicate d
 
 [CancelCheckout](../packages/application/src/use-cases/orders/CancelCheckout.ts) coordinates a private buyer request with Stripe and the [service-only database operation](../supabase/migrations/20261223000001_buyer_cancellation.sql). A short order lock serializes each step. A durable cancellation claim excludes new payment approvals while Stripe is contacted. Buyer and worker finalization share one transaction that checks the order again, releases the recorded stock and saves the cancellation once. Reconciliation holds an unresolved payment for review if the provider order reference is absent or inconsistent. The [support procedure](STRIPE_SETUP.md#buyer-cancellation-and-support) covers lost responses.
 
-Apply all pending migrations through `20261226000001` before the updated backend images.
+Apply all pending migrations through `20261226000002` before the updated backend images.
 The hosted API and production workers using Supabase check the database contract at
 startup. A mismatched Stripe capture leaves the order in `REVIEW_REQUIRED` payment
 status and blocks fulfillment. Cleanup restores each product's recorded deduction
 once. Ambiguous legacy reservations require manual review. Low-stock scans use a
 stable cursor and continue processing other stores after a failed delivery.
+
+The [operations command](OPERATIONS.md) runs separately from worker startup. Its
+[database function](../supabase/migrations/20261226000002_operator_health.sql)
+uses caller privileges and returns counts only. Its [Redis reader](../packages/infrastructure/src/queue/queue-health.ts)
+takes bounded, read-only snapshots without constructing a producer or consumer.
+Monitoring has no dependency on the checkout request path or public health endpoint.
 
 Scale and Portainer use distinct `ecomsaas` email and `ecomsaas-automation`
 queues consumed by the persistent worker. Their API delegates with

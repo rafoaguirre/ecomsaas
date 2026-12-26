@@ -49,4 +49,8 @@ The [trace writer](../packages/infrastructure/src/tracing/CommerceTrace.ts) acce
 
 One time-limited, read-only lookup per nonempty claim batch maps existing outbox event IDs to internal order IDs. Delivery never waits for it. Existing message formats, retry limits and payment keys stay unchanged. One notification can have several dispatches. Records may be lost if a process exits or the output sink fails. Never use traces as a financial ledger.
 
-The first verification uses isolated fixtures. Inspect a private test checkout after the next approved release and check that both private sites and guest restrictions still hold. External telemetry export, dashboards, alerting and performance budgets remain M3 work.
+## Private verification
+
+An authenticated API checkout on a private test release linked reservation, resume and approval to one Stripe test payment. The listener confirmed the order. A signed replay left stock and payment records unchanged. Both order notifications reached separate worker jobs on their first attempt with a simulated sender. Normal worker settings were restored. A scheduled reconciliation completed with no eligible orders. Guest restrictions and both private access gates passed.
+
+This check covered the private API and worker. Signed-in browser checkout, reconciliation of an actual discrepancy and inbox delivery require separate evidence. Use the [operations report](OPERATIONS.md) for aggregate exceptions. Keep per-order traces restricted to authorized investigations.

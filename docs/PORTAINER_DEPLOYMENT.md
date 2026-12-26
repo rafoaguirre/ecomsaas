@@ -22,7 +22,7 @@ Keep host ports distinct. Only the storefront and vendor dashboard need HTTPS ro
 
 Set `STOREFRONT_URL` and `VENDOR_URL` in the stack to distinct, lowercase HTTPS origins without paths, credentials, trailing slashes or default ports. Use a different origin for Supabase. Both clients read settings at runtime and Compose derives API CORS from the two web URLs. When domains change, update proxy routes, Supabase redirect allowlists, stack variables and any probe allowlist, then redeploy the containers and reload open tabs. Reuse the same image digests.
 
-Prepare a separate Supabase test project. Use the [pinned workspace CLI](../README.md#database-setup) from the operator checkout. Apply migrations through at least `20261226000001` and confirm `select public.backend_ready_20261226();` returns true as the service role. Follow the [upgrade and rollback procedure](../infra/terraform/README.md#backend-upgrade-and-rollback) for existing data. Follow the [Supabase Auth runbook](SUPABASE_AUTH.md) to select a signing mode, allow both clients' email return URLs and update the installed Compose template before digest-only releases. The worker runs both queues and cron. Disable competing schedulers for the same database.
+Prepare a separate Supabase test project. Use the [pinned workspace CLI](../README.md#database-setup) from the operator checkout. Apply migrations through `20261226000002` and confirm `select public.backend_ready_20261226();` returns true as the service role. Follow the [upgrade and rollback procedure](../infra/terraform/README.md#backend-upgrade-and-rollback) for existing data. Follow the [Supabase Auth runbook](SUPABASE_AUTH.md) to select a signing mode, allow both clients' email return URLs and update the installed Compose template before digest-only releases. The worker runs both queues and cron. Disable competing schedulers for the same database.
 
 The [vendor inventory editor](PORTFOLIO_DEMO.md#manage-inventory) uses the existing catalog migration. Upgrade the API and vendor dashboard together. An older API rejects the new inventory comparison fields. Reload open editors and verify a stale save, a last-unit reservation and a hidden storefront link after the upgrade.
 
@@ -122,8 +122,14 @@ and reconcile any committed versions before approving a new plan.
 Use the [checkout troubleshooting guide](CHECKOUT_DIAGNOSTICS.md) to follow the private
 request ID through payment, webhook, reconciliation and order email records. The API
 and worker write structured records to standard output. No stack setting or external
-exporter is required. Verify a private test trace after upgrading. Keep the public
-storefront restricted to simulation and retain existing notification holds.
+exporter is required. Keep the public storefront restricted to simulation and
+retain existing notification holds.
+
+Run the [private operations check](OPERATIONS.md) from the worker console after
+the upgrade. Confirm all three sources report counts, compare payment and
+notification exceptions with the pre-release inventory and investigate unexpected
+changes. An existing hold can legitimately return attention. Monitoring stays
+off until an operator schedules collection.
 
 ## Order email holds
 
