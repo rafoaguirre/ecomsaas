@@ -2,9 +2,9 @@
 
 > **Version:** 1.0.0
 >
-> **Last updated** December 22, 2026
+> **Last updated** December 26, 2026
 >
-> [M1](M1_RELEASE_PROOF.md) verified checkout and fulfillment on the test deployment. Backup, restore and rollback were rehearsed in isolation. [Current work](IMPLEMENTATION_PLAN.md#active-delivery-milestones) covers guest storefront staging, checkout recovery and operational visibility. Live GCP validation and transactional email delivery remain separate tasks.
+> [M1](M1_RELEASE_PROOF.md) verified checkout and fulfillment on the test deployment. Backup, restore and rollback were rehearsed in isolation. [Current work](IMPLEMENTATION_PLAN.md#active-delivery-milestones) focuses on operational visibility after guest storefront and checkout recovery acceptance. Live GCP validation and transactional email delivery remain separate tasks.
 
 ## Overview
 
@@ -514,7 +514,9 @@ The [operations command](OPERATIONS.md) runs separately from worker startup. Its
 [database function](../supabase/migrations/20261226000002_operator_health.sql)
 uses caller privileges and returns counts only. Its [Redis reader](../packages/infrastructure/src/queue/queue-health.ts)
 takes bounded, read-only snapshots without constructing a producer or consumer.
-Monitoring has no dependency on the checkout request path or public health endpoint.
+The optional [host collector](../infra/monitoring/README.md) validates the worker output
+and publishes private textfiles. Monitoring has no dependency on the checkout
+request path or public health endpoint.
 
 Scale and Portainer use distinct `ecomsaas` email and `ecomsaas-automation`
 queues consumed by the persistent worker. Their API delegates with

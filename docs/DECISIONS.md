@@ -198,11 +198,11 @@ Use BullMQ 6 with the supported Bull Board 8 adapter. The [queue upgrade guide](
 
 ### Observability Platform
 
-- **Current roadmap default:** New Relic
-- Rationale: prior team familiarity lowers implementation risk and increases the chance of shipping meaningful APM, browser monitoring, worker instrumentation, and dashboards early
+- Use [private Prometheus rules](../infra/monitoring/README.md) first. The host can reuse the existing worker command without adding a public endpoint, application SDK or external account. This requires independent supervision of the collector and evaluator.
+- New Relic remains a candidate for APM and browser monitoring after cost and privacy review.
 - [Checkout diagnostics](CHECKOUT_DIAGNOSTICS.md) use a restricted JSON writer. The generic console tracer accepts arbitrary attributes and error text, so it is unsuitable for payment payloads. Keep request context in the API and report normalized outcomes across application boundaries.
 - Existing order and event identities support correlation without changing queue payloads. Display references can repeat between stores. A best-effort batch read links committed outbox events to internal orders independently of delivery.
-- A private checkout trace passed with simulated delivery. Start with [read-only aggregate metrics](OPERATIONS.md) in the existing worker image. New Relic integration, dashboards, alerts and performance baselines remain planned. Review account cost and data handling before enabling any export.
+- A private checkout trace passed with simulated delivery. Start with [read-only aggregate metrics](OPERATIONS.md) in the existing worker image. Hosted collection, dashboards, alert delivery and performance baselines remain planned. Review account cost and data handling before enabling any export.
 
 ### API Compatibility
 

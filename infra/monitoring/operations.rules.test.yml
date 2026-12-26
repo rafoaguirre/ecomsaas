@@ -1,0 +1,511 @@
+rule_files: [operations.rules.yml]
+evaluation_interval: 1m
+
+tests:
+  - name: Missing target including initial startup
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: OperationsMonitorMissing
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: critical }
+            exp_annotations: { summary: 'Check the private target, scheduler and collector files.' }
+
+  - name: Scrape failure, stale scheduler, clock skew and recovery
+    interval: 1m
+    input_series:
+      - series: 'up{job="ecomsaas-operations"}'
+        values: '0 1+0x18'
+      - series: 'ecomsaas_operations_collection_success{job="ecomsaas-operations"}'
+        values: '0 1+0x18'
+      - series: 'ecomsaas_operations_timestamp_seconds{job="ecomsaas-operations"}'
+        values: '0+0x15 960 1100 1080'
+      - series: 'ecomsaas_operations_available{job="ecomsaas-operations",source="database"}'
+        values: '1+0x18'
+      - series: 'ecomsaas_operations_available{job="ecomsaas-operations",source="automation"}'
+        values: '1+0x18'
+      - series: 'ecomsaas_operations_available{job="ecomsaas-operations",source="email"}'
+        values: '1+0x18'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: OperationsMonitorMissing
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: critical }
+            exp_annotations: { summary: 'Check the private target, scheduler and collector files.' }
+      - eval_time: 0m
+        alertname: OperationsCollectorFailed
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning }
+            exp_annotations:
+              { summary: 'The latest collection failed. Treat previous counts as historical.' }
+      - eval_time: 1m
+        alertname: OperationsMonitorMissing
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: OperationsCollectorFailed
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: OperationsSampleStale
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: OperationsSampleStale
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: critical }
+            exp_annotations: { summary: 'Check scheduler progress and clock synchronization.' }
+      - eval_time: 16m
+        alertname: OperationsSampleStale
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: OperationsSampleStale
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: critical }
+            exp_annotations: { summary: 'Check scheduler progress and clock synchronization.' }
+      - eval_time: 18m
+        alertname: OperationsSampleStale
+        exp_alerts: []
+
+  - name: A partial sample preserves independent findings
+    interval: 1m
+    input_series:
+      - series: 'up{job="ecomsaas-operations"}'
+        values: '1+0x30'
+      - series: 'ecomsaas_operations_collection_success{job="ecomsaas-operations"}'
+        values: '1+0x30'
+      - series: 'ecomsaas_operations_timestamp_seconds{job="ecomsaas-operations"}'
+        values: '0+0x4 300+0x4 600+0x4 900+0x4 1200+0x4 1500+0x4'
+      - series: 'ecomsaas_operations_available{job="ecomsaas-operations",source="email"}'
+        values: '0+0x10 1'
+      - series: 'ecomsaas_operations_attention{job="ecomsaas-operations"}'
+        values: '1+0x10 0'
+      - series: 'ecomsaas_operations_reconciliation_failed_hour{job="ecomsaas-operations",source="automation"}'
+        values: '1 0'
+      - series: 'ecomsaas_operations_failed_retained{job="ecomsaas-operations",source="email"}'
+        values: '_ _ _ _ _ _ _ _ _ _ _ 500 499'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: OperationsSourceUnavailable
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning, source: email }
+            exp_annotations:
+              { summary: 'Check the unavailable source and retain findings from other sources.' }
+      - eval_time: 9m
+        alertname: OperationsSourceOutage
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: OperationsSourceOutage
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: critical, source: email }
+            exp_annotations:
+              {
+                summary: 'Source unavailable for ten minutes. Verify connectivity and permissions.',
+              }
+      - eval_time: 10m
+        alertname: OperationsExceptions
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning }
+            exp_annotations:
+              { summary: 'Inspect outstanding payment, delivery and queue findings.' }
+      - eval_time: 11m
+        alertname: OperationsSourceUnavailable
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: OperationsSourceOutage
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: OperationsExceptions
+        exp_alerts: []
+      - eval_time: 0m
+        alertname: OperationsReconciliationFailed
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: critical, source: automation }
+            exp_annotations:
+              { summary: 'Check reconciliation dispatch and completion before intervening.' }
+      - eval_time: 1m
+        alertname: OperationsReconciliationFailed
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: OperationsInspectionLimited
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning, source: email }
+            exp_annotations: { summary: 'Check sampling limits and preserve retained failures.' }
+      - eval_time: 12m
+        alertname: OperationsInspectionLimited
+        exp_alerts: []
+
+  - name: Stable exceptions stay visible and new changes trigger separate alerts
+    interval: 1m
+    input_series:
+      - series: 'ecomsaas_operations_attention{job="ecomsaas-operations"}'
+        values: '1+0x11'
+      - series: 'ecomsaas_operations_paid_without_receipt{job="ecomsaas-operations",source="database"}'
+        values: '2+0x5 3+0x5'
+      - series: 'ecomsaas_operations_setup_unresolved{job="ecomsaas-operations",source="database"}'
+        values: '2+0x5 3+0x5'
+      - series: 'ecomsaas_operations_delivery_suspended{job="ecomsaas-operations",source="database"}'
+        values: '2+0x5 3+0x5'
+      - series: 'ecomsaas_operations_delivery_failed{job="ecomsaas-operations",source="database"}'
+        values: '2+0x5 3+0x5'
+      - series: 'ecomsaas_operations_delivery_exhausted{job="ecomsaas-operations",source="database"}'
+        values: '2+0x5 3+0x5'
+      - series: 'ecomsaas_operations_dispatch_exhausted{job="ecomsaas-operations",source="database"}'
+        values: '2+0x5 3+0x5'
+      - series: 'ecomsaas_operations_overdue{job="ecomsaas-operations",source="email"}'
+        values: '1 0'
+      - series: 'ecomsaas_operations_paused{job="ecomsaas-operations",source="automation"}'
+        values: '0 1 0'
+      - series: 'ecomsaas_operations_dispatch_overdue{job="ecomsaas-operations",source="database"}'
+        values: '0 0 1 0'
+      - series: 'ecomsaas_operations_failed_hour{job="ecomsaas-operations",source="email"}'
+        values: '0 0 0 1 0'
+      - series: 'ecomsaas_operations_truncated{job="ecomsaas-operations",source="automation"}'
+        values: '1 0'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: OperationsExceptions
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning }
+            exp_annotations:
+              { summary: 'Inspect outstanding payment, delivery and queue findings.' }
+      - eval_time: 5m
+        alertname: OperationsReceiptIncrease
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: OperationsReceiptIncrease
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: critical, source: database }
+            exp_annotations:
+              {
+                summary: 'Unmatched receipts increased. Verify provider evidence before fulfillment.',
+              }
+      - eval_time: 11m
+        alertname: OperationsReceiptIncrease
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: OperationsSetupIncrease
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: OperationsSetupIncrease
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning, source: database }
+            exp_annotations:
+              { summary: 'Unresolved setups increased. Check original payment attempts.' }
+      - eval_time: 11m
+        alertname: OperationsSetupIncrease
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: OperationsDeliveryIncrease
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: OperationsDeliveryIncrease
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning, source: database }
+            exp_annotations:
+              { summary: 'Review new holds, dispatches and provider evidence without replay.' }
+      - eval_time: 11m
+        alertname: OperationsDeliveryIncrease
+        exp_alerts: []
+      - eval_time: 0m
+        alertname: OperationsQueueImpaired
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning, source: email }
+            exp_annotations:
+              { summary: 'Inspect queue progress, recent failures and first due events.' }
+      - eval_time: 1m
+        alertname: OperationsQueueImpaired
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning, source: automation }
+            exp_annotations:
+              { summary: 'Inspect queue progress, recent failures and first due events.' }
+      - eval_time: 2m
+        alertname: OperationsQueueImpaired
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning, source: database }
+            exp_annotations:
+              { summary: 'Inspect queue progress, recent failures and first due events.' }
+      - eval_time: 3m
+        alertname: OperationsQueueImpaired
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning, source: email }
+            exp_annotations:
+              { summary: 'Inspect queue progress, recent failures and first due events.' }
+      - eval_time: 4m
+        alertname: OperationsQueueImpaired
+        exp_alerts: []
+      - eval_time: 0m
+        alertname: OperationsInspectionLimited
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning, source: automation }
+            exp_annotations: { summary: 'Check sampling limits and preserve retained failures.' }
+      - eval_time: 1m
+        alertname: OperationsInspectionLimited
+        exp_alerts: []
+
+  - name: One failed source followed by failed collections cannot confirm an outage
+    interval: 1m
+    input_series:
+      - series: 'up{job="ecomsaas-operations"}'
+        values: '1+0x26'
+      - series: 'ecomsaas_operations_collection_success{job="ecomsaas-operations"}'
+        # Failed at minutes 5 through 14. Fresh samples resume at minute 15.
+        values: '1+0x4 0+0x9 1+0x11'
+      - series: 'ecomsaas_operations_timestamp_seconds{job="ecomsaas-operations"}'
+        values: '0+0x14 900+0x4 1200+0x4 1500 1560'
+      - series: 'ecomsaas_operations_available{job="ecomsaas-operations",source="email"}'
+        values: '0+0x25 1'
+      - series: 'ecomsaas_operations_available{job="ecomsaas-operations",source="database"}'
+        values: '1+0x26'
+      - series: 'ecomsaas_operations_cancellation_claims{job="ecomsaas-operations",source="database"}'
+        values: '1+0x25 0'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: OperationsSourceUnavailable
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning, source: email }
+            exp_annotations:
+              { summary: 'Check the unavailable source and retain findings from other sources.' }
+      - eval_time: 5m
+        alertname: OperationsCollectorFailed
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning }
+            exp_annotations:
+              { summary: 'The latest collection failed. Treat previous counts as historical.' }
+      - eval_time: 10m
+        alertname: OperationsSourceOutage
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: OperationsCancellationPending
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: OperationsSourceOutage
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: OperationsCollectorFailed
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning }
+            exp_annotations:
+              { summary: 'The latest collection failed. Treat previous counts as historical.' }
+      - eval_time: 15m
+        alertname: OperationsCollectorFailed
+        exp_alerts: []
+      - eval_time: 24m
+        alertname: OperationsSourceOutage
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: OperationsSourceOutage
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: critical, source: email }
+            exp_annotations:
+              {
+                summary: 'Source unavailable for ten minutes. Verify connectivity and permissions.',
+              }
+      - eval_time: 25m
+        alertname: OperationsCancellationPending
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning, source: database }
+            exp_annotations:
+              { summary: 'Check persistent cancellation claims before releasing stock.' }
+      - eval_time: 26m
+        alertname: OperationsSourceOutage
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: OperationsCancellationPending
+        exp_alerts: []
+
+  - name: A stopped scheduler cannot escalate a retained reading even with success still set
+    interval: 1m
+    input_series:
+      - series: 'up{job="ecomsaas-operations"}'
+        values: '1+0x20'
+      - series: 'ecomsaas_operations_collection_success{job="ecomsaas-operations"}'
+        values: '1+0x20'
+      - series: 'ecomsaas_operations_timestamp_seconds{job="ecomsaas-operations"}'
+        values: '0+0x4 300+0x15'
+      - series: 'ecomsaas_operations_available{job="ecomsaas-operations",source="automation"}'
+        values: '0+0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OperationsSourceOutage
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: OperationsSourceOutage
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: OperationsSourceOutage
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: OperationsSampleStale
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: critical }
+            exp_annotations: { summary: 'Check scheduler progress and clock synchronization.' }
+
+  - name: A brief claim and an unavailable database both break cancellation persistence
+    interval: 1m
+    input_series:
+      - series: 'up{job="ecomsaas-operations"}'
+        values: '1+0x30'
+      - series: 'ecomsaas_operations_collection_success{job="ecomsaas-operations"}'
+        values: '1+0x30'
+      - series: 'ecomsaas_operations_timestamp_seconds{job="ecomsaas-operations"}'
+        values: '0+0x4 300+0x4 600+0x4 900+0x4 1200+0x4 1500+0x4'
+      - series: 'ecomsaas_operations_available{job="ecomsaas-operations",source="database"}'
+        values: '1+0x9 0+0x4 1+0x10'
+      - series: 'ecomsaas_operations_cancellation_claims{job="ecomsaas-operations",source="database"}'
+        values: '1+0x3 0 1+0x4 stale _ _ _ _ 1+0x10'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: OperationsCancellationPending
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: OperationsCancellationPending
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: OperationsCancellationPending
+        exp_alerts: []
+      - eval_time: 24m
+        alertname: OperationsCancellationPending
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: OperationsCancellationPending
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning, source: database }
+            exp_annotations:
+              { summary: 'Check persistent cancellation claims before releasing stock.' }
+
+  - name: New manual reviews are visible through standing attention and clear independently
+    interval: 1m
+    input_series:
+      - series: 'ecomsaas_operations_attention{job="ecomsaas-operations"}'
+        values: '1+0x20'
+      - series: 'ecomsaas_operations_payment_review{job="ecomsaas-operations",source="database"}'
+        values: '0+0x4 1+0x4 2+0x4 1+0x4 0'
+      - series: 'ecomsaas_operations_paid_without_receipt{job="ecomsaas-operations",source="database"}'
+        values: '1+0x20'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: OperationsExceptions
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning }
+            exp_annotations:
+              { summary: 'Inspect outstanding payment, delivery and queue findings.' }
+      - eval_time: 0m
+        alertname: OperationsPaymentReview
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: OperationsPaymentReview
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: critical, source: database }
+            exp_annotations:
+              { summary: 'Verify the payment amount, currency and order before fulfillment.' }
+      - eval_time: 5m
+        alertname: OperationsAdditionalReviews
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: OperationsAdditionalReviews
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: critical, source: database }
+            exp_annotations:
+              { summary: 'More payments need manual review while earlier cases remain open.' }
+      - eval_time: 15m
+        alertname: OperationsPaymentReview
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: critical, source: database }
+            exp_annotations:
+              { summary: 'Verify the payment amount, currency and order before fulfillment.' }
+      - eval_time: 15m
+        alertname: OperationsAdditionalReviews
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: OperationsPaymentReview
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: OperationsExceptions
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning }
+            exp_annotations:
+              { summary: 'Inspect outstanding payment, delivery and queue findings.' }
+
+  - name: Independent increases with existing failures and continued attention
+    interval: 1m
+    input_series:
+      - series: 'ecomsaas_operations_attention{job="ecomsaas-operations"}'
+        values: '1+0x10'
+      - series: 'ecomsaas_operations_payment_failed{job="ecomsaas-operations",source="database"}'
+        values: '1+0x4 2+0x4 1'
+      - series: 'ecomsaas_operations_payment_stale{job="ecomsaas-operations",source="database"}'
+        values: '1+0x4 2+0x4 1'
+      - series: 'ecomsaas_operations_delivery_expired{job="ecomsaas-operations",source="database"}'
+        values: '1+0x4 2+0x4 1'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: OperationsExceptions
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning }
+            exp_annotations:
+              { summary: 'Inspect outstanding payment, delivery and queue findings.' }
+      - eval_time: 0m
+        alertname: OperationsPaymentFailureIncrease
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: OperationsPaymentFailureIncrease
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning, source: database }
+            exp_annotations:
+              { summary: 'Check failed payments for declines and subsequent success.' }
+      - eval_time: 10m
+        alertname: OperationsPaymentFailureIncrease
+        exp_alerts: []
+      - eval_time: 0m
+        alertname: OperationsStalePaymentIncrease
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: OperationsStalePaymentIncrease
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning, source: database }
+            exp_annotations: { summary: 'Check aging payment intents and reservation evidence.' }
+      - eval_time: 10m
+        alertname: OperationsStalePaymentIncrease
+        exp_alerts: []
+      - eval_time: 0m
+        alertname: OperationsExpiredLeaseIncrease
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: OperationsExpiredLeaseIncrease
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning, source: database }
+            exp_annotations:
+              { summary: 'Check provider acceptance for expired leases before retrying.' }
+      - eval_time: 10m
+        alertname: OperationsExpiredLeaseIncrease
+        exp_alerts: []
+
+  - name: A missing series and a missed scrape interrupt the sustained outage
+    interval: 1m
+    input_series:
+      - series: 'up{job="ecomsaas-operations",instance="fixture"}'
+        values: '1+0x11 0 1+0x10'
+      - series: 'ecomsaas_operations_collection_success{job="ecomsaas-operations",instance="fixture"}'
+        values: '1+0x23'
+      - series: 'ecomsaas_operations_timestamp_seconds{job="ecomsaas-operations",instance="fixture"}'
+        values: '0+0x4 300+0x4 600+0x4 900+0x4 1200+0x4'
+      - series: 'ecomsaas_operations_available{job="ecomsaas-operations",instance="fixture",source="email"}'
+        values: '0+0x4 stale 0+0x17'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OperationsSourceOutage
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: OperationsSourceOutage
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: OperationsSourceOutage
+        exp_alerts: []
+      - eval_time: 23m
+        alertname: OperationsSourceOutage
+        exp_alerts:
+          - exp_labels:
+              { job: ecomsaas-operations, instance: fixture, severity: critical, source: email }
+            exp_annotations:
+              {
+                summary: 'Source unavailable for ten minutes. Verify connectivity and permissions.',
+              }
