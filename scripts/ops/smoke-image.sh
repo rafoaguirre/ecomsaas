@@ -107,7 +107,10 @@ else
   # rollout. A busy notification must remain delayed and resume without an API.
   if docker exec "$probe" node smoke-fixture.mjs submit &&
      docker restart "$name" >/dev/null &&
-     docker exec "$probe" node smoke-fixture.mjs verify; then exit 0; fi
+     docker exec "$probe" node smoke-fixture.mjs verify; then
+    docker exec -i "$probe" node --input-type=module < "$(dirname "${BASH_SOURCE[0]}")/fixtures/operations-smoke.mjs"
+    exit 0
+  fi
 fi
 
 docker logs "$name" >&2

@@ -9,3 +9,4 @@ export type {
 export { QueueError, InMemoryQueue, createQueue } from './Queue';
 export type { QueueOptions } from './Queue';
 export { BullMQQueue } from './BullMQQueue';
+export { readQueueHealth } from './queue-health';
