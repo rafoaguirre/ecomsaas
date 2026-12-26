@@ -20,7 +20,17 @@ language sql stable security invoker set search_path = pg_catalog as $$
           and state in ('PENDING','INITIATED','PROCESSING','FAILED','CANCELLED')
           and created_at <= now() - interval '5 minutes'),
       'payment_review', count(*) filter (where state = 'REVIEW_REQUIRED'),
-      'payment_failed', count(*) filter (where state = 'FAILED' and status = 'PLACED'),
+      -- A decline webhook can record a ledger row without changing the order
+      -- summary. Count the open order once, even after multiple declines.
+      'payment_failed', count(*) filter (
+        where status = 'PLACED' and (state = 'FAILED' or (
+          state in ('PENDING','INITIATED','PROCESSING') and exists (
+            select 1 from public.payments p
+            where p.order_id = o.id and p.store_id = o.store_id
+              and p.provider = 'stripe' and p.provider_payment_id = o.intent
+              and p.status = 'FAILED' and p.created_at >= now() - interval '1 hour'
+          )))),
+
       'payment_stale', count(*) filter (
         where status = 'PLACED' and intent is not null
           and state in ('PENDING','INITIATED','PROCESSING','FAILED','CANCELLED')

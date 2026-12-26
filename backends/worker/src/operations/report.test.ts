@@ -26,7 +26,7 @@ const queue = {
   delayed: 1,
   retries: 1,
   overdue: 0,
-  failed_retained: 500,
+  failed_retained: 499,
   failed_hour: 0,
   reconciliation_failed_hour: 0,
   truncated: 0,
@@ -47,7 +47,16 @@ describe('private operator report', () => {
       problems: [],
       counts: { database, email: queue, automation: queue },
     });
-    expect(prometheus(sample)).toContain('ecomsaas_operations_failed_retained{source="email"} 500');
+    expect(prometheus(sample)).toContain('ecomsaas_operations_failed_retained{source="email"} 499');
+  });
+
+  it('flags retention pressure before the next failed email can remove evidence', async () => {
+    const sample = await report({
+      ...readers,
+      automation: async () => ({ ...queue, failed_retained: 500 }),
+      email: async () => ({ ...queue, failed_retained: 500 }),
+    });
+    expect(sample).toMatchObject({ status: 'attention', problems: ['email.retention_limit'] });
   });
 
   it.each(

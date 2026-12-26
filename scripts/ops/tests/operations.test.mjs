@@ -94,5 +94,7 @@ test('the compiled check accepts real SQL counts and never forwards credentials 
   assert.equal(forwarded, false);
   assert.equal(reads, 3);
   assert.equal(await run(env, marker, [marker]), '');
+  assert.equal(await run({ ...env, DEBUG: 'ioredis:*' }, marker), '');
+  assert.equal(await run({ ...env, NODE_TLS_REJECT_UNAUTHORIZED: '0' }, marker), '');
   assert.equal(reads, 3);
 });

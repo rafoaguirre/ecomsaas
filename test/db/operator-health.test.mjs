@@ -37,6 +37,7 @@ test('only service access can read operator counts, without claiming work or ret
         ('cash','PLACED','CASH','PENDING',null,'5 days'),
         ('stale','PLACED','STRIPE','PROCESSING','attached','72 hours'),
         ('cancelled','CANCELLED','STRIPE','CANCELLED',null,'6 days'),
+        ('webhook','PLACED','STRIPE','PENDING','webhook','1 hour'),
         ('declined','PLACED','STRIPE','FAILED','declined','1 hour'),
         ('review','PLACED','STRIPE','REVIEW_REQUIRED','review','1 hour'),
         ('matched','CONFIRMED','STRIPE','PAID','matched','1 hour'),
@@ -47,6 +48,15 @@ test('only service access can read operator counts, without claiming work or ret
         select id,store_id,'stripe',reference_id,'STRIPE','PAID',250,
           case when reference_id='wrong' then 'USD' else 'CAD' end
         from public.orders where reference_id in ('matched','wrong');
+      -- Multiple failures for one open intent, an expired observation, a
+      -- different intent, and a resolved checkout must count as one.
+      insert into public.payments(order_id,store_id,provider,provider_payment_id,method,status,amount,currency,created_at)
+        select id,store_id,'stripe',v.intent,'STRIPE','FAILED',250,'CAD',now()-v.age::interval
+        from public.orders join (values
+          ('webhook','webhook','1 hour'),('webhook','webhook','1 minute'),
+          ('stale','attached','61 minutes'),('stale','other','1 minute'),
+          ('matched','matched','1 minute')
+        ) v(ref,intent,age) on orders.reference_id=v.ref;
       insert into public.stale_payment_cancellations select id from public.orders where reference_id='stale';
       update public.order_email_outbox e set
         dispatch_attempts=case when o.reference_id in ('fresh','stale','matched','wrong','cash') then 3 else 0 end,
@@ -70,7 +80,7 @@ test('only service access can read operator counts, without claiming work or ret
       setup_unresolved: 1,
       payment_review: 1,
       payment_stale: 1,
-      payment_failed: 1,
+      payment_failed: 2,
       cancellation_claims: 1,
       paid_without_receipt: 2,
       delivery_active: 1,
@@ -78,11 +88,11 @@ test('only service access can read operator counts, without claiming work or ret
       delivery_expired: 1,
       delivery_exhausted: 2,
       delivery_suspended: 1,
-      outbox_pending: 10,
+      outbox_pending: 11,
       outbox_parked: 1,
       outbox_sequenced: 1,
       dispatch_exhausted: 2,
-      dispatch_overdue: 3,
+      dispatch_overdue: 4,
     };
     assert.deepEqual(await report(), expected);
     await db.exec('commit; set role service_role; begin read only');

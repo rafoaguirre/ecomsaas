@@ -75,7 +75,7 @@ const worker = new Worker(
 );
 try {
   await Promise.all([worker.waitUntilReady(), email.waitUntilReady(), automation.waitUntilReady()]);
-  const redis = await email.client;
+  const redis = await email.getBackend().client;
   const missing = 'uninitialized-' + marker;
   assert.deepEqual((await check(2, [], missing)).missing, ['email']);
   assert.equal(await redis.exists('bull:' + missing + ':meta'), 0);

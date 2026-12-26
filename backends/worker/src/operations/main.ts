@@ -17,6 +17,17 @@ async function main() {
     console.error('Usage: node dist/operations.js [--prometheus]');
     return 2;
   }
+  // Low-level diagnostics can include Redis command arguments or HTTP headers.
+  // Decline to open connections when they could escape the report boundary.
+  if (
+    process.env.DEBUG ||
+    process.env.NODE_DEBUG ||
+    process.env.NODE_DEBUG_NATIVE ||
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0'
+  ) {
+    console.error('Operations check requires normal logging and TLS verification');
+    return 2;
+  }
   const result = await report({
     database: readDatabase,
     email: () => queue('email'),

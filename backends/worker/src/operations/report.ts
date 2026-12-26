@@ -1,3 +1,5 @@
+import { EMAIL_FAILURE_RETENTION } from '@ecomsaas/infrastructure/queue';
+
 // The database and queue adapters are untrusted inputs. Project only the fixed
 // metric names and integer counts. Never forward an error object or source body.
 const databaseFields = [
@@ -85,6 +87,8 @@ export async function report(read: Readers) {
       if (queue[key]) problems.push(source + '.' + key);
     }
   }
+  if (email && email.failed_retained >= EMAIL_FAILURE_RETENTION)
+    problems.push('email.retention_limit');
   const missing = (Object.keys(sources) as Source[]).filter((key) => !counts[key]);
   const status = missing.length ? 'unknown' : problems.length ? 'attention' : 'ok';
   return {
@@ -113,5 +117,5 @@ export function prometheus(result: Report) {
       lines.push('ecomsaas_operations_' + key + label + value);
     }
   }
-  return lines.join('\n');
+  return lines.sort().join('\n');
 }
