@@ -55,28 +55,6 @@ The [queue reader](../packages/infrastructure/src/queue/queue-health.ts) targets
 
 ## Connect an existing monitor
 
-Start with one sample every five minutes from a trusted host scheduler. Measure query cost before increasing frequency. Use the default JSON and process exit status for a command monitor. For an existing Prometheus textfile collector, set `WORKER_CONTAINER` to the verified worker container ID, `METRICS_DIR` to a private collector directory and `METRICS_GROUP` to its restricted reader group. Run the following with a single writer. Give the collector group read access without write privileges. Keep Docker access with the operator.
+For a command monitor use the JSON report and exit status above. For a private textfile reader follow the [collector and alert guide](../infra/monitoring/README.md). The [collector](../scripts/ops/collect_operations.py) verifies the deployed worker and validates each sample before replacing the previous file. Check collection success, availability and age independently of attention.
 
-```sh
-set -eu
-umask 077
-sample=$(mktemp "${METRICS_DIR:?}/.operations.XXXXXX")
-trap 'rm -f "$sample"' EXIT
-rc=0
-docker exec "${WORKER_CONTAINER:?}" node dist/operations.js --prometheus >"$sample" || rc=$?
-grep -q '^ecomsaas_operations_timestamp_seconds [0-9][0-9]*$' "$sample" || exit 2
-chgrp "${METRICS_GROUP:?}" "$sample"
-chmod 0640 "$sample"
-mv -f "$sample" "$METRICS_DIR/ecomsaas_operations.prom"
-exit "$rc"
-```
-
-Refresh the container ID after a release. Replace the metrics file atomically, including reports that mark a source unavailable. Monitor missing or stale samples independently so a stopped scheduler cannot leave a healthy result visible indefinitely. The following PromQL expressions assume a single target and a five-minute schedule.
-
-```promql
-absent(ecomsaas_operations_timestamp_seconds) or (time() - ecomsaas_operations_timestamp_seconds > 900)
-ecomsaas_operations_available == 0
-ecomsaas_operations_attention == 1
-```
-
-Prioritize changes and persistent problems over a single transient count. A successful snapshot does not prove inbox delivery or scheduler liveness. No collector, account, alert destination or scheduled job is installed by the release. Before enabling exports, review access, cost and retention. Rehearse alerts with disposable data.
+The worker command was verified manually on a private release. Scheduled collection and hosted alert delivery still require separate approval and verification. Preserve historical exceptions until provenance and recovery are established. A successful snapshot cannot prove inbox delivery or scheduler liveness.

@@ -1,0 +1,97 @@
+# One private target per rule group. Never attach business identifiers as labels.
+groups:
+  - name: ecomsaas-operations
+    interval: 1m
+    rules:
+      - alert: OperationsMonitorMissing
+        expr: |
+          absent(up{job="ecomsaas-operations"})
+          or count by (job) (up{job="ecomsaas-operations"}) != 1
+          or max by (job) (up{job="ecomsaas-operations"}) == 0
+          or absent(ecomsaas_operations_collection_success{job="ecomsaas-operations"})
+          or absent(ecomsaas_operations_timestamp_seconds{job="ecomsaas-operations"})
+          or absent(ecomsaas_operations_available{job="ecomsaas-operations"})
+          or count by (job) (ecomsaas_operations_available{job="ecomsaas-operations"}) != 3
+        labels: { severity: critical }
+        annotations: { summary: 'Check the private target, scheduler and collector files.' }
+
+      - alert: OperationsCollectorFailed
+        expr: ecomsaas_operations_collection_success{job="ecomsaas-operations"} == 0
+        labels: { severity: warning }
+        annotations:
+          { summary: 'The latest collection failed. Treat previous counts as historical.' }
+
+      - alert: OperationsSampleStale
+        expr: |
+          time() - ecomsaas_operations_timestamp_seconds{job="ecomsaas-operations"} >= 900
+          or ecomsaas_operations_timestamp_seconds{job="ecomsaas-operations"} > time() + 30
+        labels: { severity: critical }
+        annotations: { summary: 'Check scheduler progress and clock synchronization.' }
+
+      - alert: OperationsSourceUnavailable
+        expr: ecomsaas_operations_available{job="ecomsaas-operations"} == 0
+        labels: { severity: warning }
+        annotations:
+          { summary: 'Check the unavailable source and retain findings from other sources.' }
+
+      - alert: OperationsSourceOutage
+        expr: ecomsaas_operations_available{job="ecomsaas-operations"} == 0
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          { summary: 'Source unavailable for ten minutes. Verify connectivity and permissions.' }
+
+      - alert: OperationsExceptions
+        expr: ecomsaas_operations_attention{job="ecomsaas-operations"} == 1
+        labels: { severity: warning }
+        annotations: { summary: 'Inspect outstanding payment, delivery and queue findings.' }
+
+      - alert: OperationsReceiptIncrease
+        expr: |
+          ecomsaas_operations_paid_without_receipt{job="ecomsaas-operations"}
+          > ecomsaas_operations_paid_without_receipt{job="ecomsaas-operations"} offset 5m
+        labels: { severity: critical }
+        annotations:
+          { summary: 'Unmatched receipts increased. Verify provider evidence before fulfillment.' }
+
+      - alert: OperationsSetupIncrease
+        expr: |
+          ecomsaas_operations_setup_unresolved{job="ecomsaas-operations"}
+          > ecomsaas_operations_setup_unresolved{job="ecomsaas-operations"} offset 5m
+        labels: { severity: warning }
+        annotations: { summary: 'Unresolved setups increased. Check original payment attempts.' }
+
+      - alert: OperationsReconciliationFailed
+        expr: ecomsaas_operations_reconciliation_failed_hour{job="ecomsaas-operations",source="automation"} > 0
+        labels: { severity: critical }
+        annotations: { summary: 'Check reconciliation dispatch and completion before intervening.' }
+
+      - alert: OperationsDeliveryIncrease
+        expr: |
+          ecomsaas_operations_delivery_suspended{job="ecomsaas-operations"}
+          > ecomsaas_operations_delivery_suspended{job="ecomsaas-operations"} offset 5m
+          or ecomsaas_operations_delivery_failed{job="ecomsaas-operations"}
+          > ecomsaas_operations_delivery_failed{job="ecomsaas-operations"} offset 5m
+          or ecomsaas_operations_delivery_exhausted{job="ecomsaas-operations"}
+          > ecomsaas_operations_delivery_exhausted{job="ecomsaas-operations"} offset 5m
+          or ecomsaas_operations_dispatch_exhausted{job="ecomsaas-operations"}
+          > ecomsaas_operations_dispatch_exhausted{job="ecomsaas-operations"} offset 5m
+        labels: { severity: warning }
+        annotations:
+          { summary: 'Review new holds, dispatches and provider evidence without replay.' }
+
+      - alert: OperationsQueueImpaired
+        expr: |
+          ecomsaas_operations_paused{job="ecomsaas-operations"} == 1
+          or ecomsaas_operations_overdue{job="ecomsaas-operations"} > 0
+          or ecomsaas_operations_dispatch_overdue{job="ecomsaas-operations"} > 0
+          or ecomsaas_operations_failed_hour{job="ecomsaas-operations"} > 0
+        labels: { severity: warning }
+        annotations: { summary: 'Inspect queue progress, recent failures and first due events.' }
+
+      - alert: OperationsInspectionLimited
+        expr: |
+          ecomsaas_operations_truncated{job="ecomsaas-operations"} == 1
+          or ecomsaas_operations_failed_retained{job="ecomsaas-operations",source="email"} >= 500
+        labels: { severity: warning }
+        annotations: { summary: 'Check sampling limits and preserve retained failures.' }

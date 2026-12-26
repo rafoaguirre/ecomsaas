@@ -111,7 +111,7 @@ An untested scale deployment is described as a reference, without capacity claim
 
 ### M3 — Operational visibility and measured performance
 
-**Status** In progress. The selected test release passed health, recovery and operator access checks. The private API checkout trace passed with simulated email. Operator checks have isolated database and worker image coverage. Hosted monitoring, alerts, performance and security checks remain open.
+**Status** In progress. The selected test release passed health, recovery and operator access checks. The private API checkout trace passed with simulated email. Manual operator checks passed on a private release. Hosted monitoring, alerts, performance and security checks remain open.
 
 - [x] Bound concurrent [dependency probes](../backends/api/src/health/health.controller.ts) and report sanitized failure and recovery transitions.
 - [x] Give [health checks](PORTAINER_DEPLOYMENT.md#health-diagnostics) a separate per-client limit, share overlapping probes and verify [independent recovery](../backends/api/test/e2e/health.e2e.spec.ts) for health and checkout.
@@ -123,7 +123,9 @@ An untested scale deployment is described as a reference, without capacity claim
 - [x] Sanitize Redis error events and [verify worker startup](../scripts/ops/tests/worker-startup.test.mjs) against rejected and unresponsive connections. Defer consumption and scheduling until all enabled queues are ready.
 - [x] Verify a deployed [private API checkout](CHECKOUT_DIAGNOSTICS.md) through a Stripe test webhook, signed replay, queue and simulated delivery. Check normal worker readiness and scheduled reconciliation separately.
 - [x] Surface unresolved setup, payment exceptions, failed reconciliation jobs, expired leases, delivery failures, retries and backlog through [private operator checks](OPERATIONS.md). [SQL](../test/db/operator-health.test.mjs) and [worker image](../scripts/ops/fixtures/operations-smoke.mjs) regressions cover access, counts and preservation.
-- [ ] Verify the operator report in a private release. Connect the smallest useful Phase 11.1 monitoring integration within budget and verify missing and stale samples.
+- [x] Verify the aggregate operator report and all three sources manually on a private release.
+- [x] Add an opt-in [host collector and private rules](../infra/monitoring/README.md) with [synthetic alert checks](../scripts/ops/tests/test-monitoring.sh).
+- [ ] Enable approved collection within budget and verify hosted missing, stale and recovered samples.
 - [ ] Add a small dashboard for checkout errors/latency, webhook processing, and job/notification health; trigger at least one useful alert deliberately.
 - [ ] Establish reproducible checkout and order-list load baselines with stated dataset, concurrency, p95 latency, error rate, and database/provider-call counts. Set acceptance budgets from the intended demo workload before claiming scale.
 - [ ] Verify tenant isolation, sensitive endpoint rate limits, secret handling, and relevant frontend security headers for the active flows.
@@ -1286,7 +1288,7 @@ idle floor. No profile guarantees zero total installation cost.
 
 - [x] Standardize request and correlation IDs for the checkout API, reconciliation and queued order emails. See [checkout diagnostics](CHECKOUT_DIAGNOSTICS.md).
 - [x] Export aggregate operator counts and source availability for an optional [private textfile collector](OPERATIONS.md#connect-an-existing-monitor).
-- [ ] Add New Relic APM to NestJS API
+- [ ] Review export cost and privacy before enabling New Relic APM for the NestJS API
 - [ ] Add New Relic browser monitoring to both Next.js apps
 - [ ] Instrument worker lifecycle, job execution, retries, and failures
 - [ ] Document local/dev-safe configuration for observability tooling
@@ -1401,12 +1403,12 @@ Each phase should meet:
 
 ### Timeline Risks
 
-| Risk                         | Impact | Mitigation                                          |
-| ---------------------------- | ------ | --------------------------------------------------- |
-| Feature creep                | High   | Strict scope management, keep epics bounded         |
-| Underestimated AI complexity | Medium | Start with read-only tools, add writes after evals  |
-| Integration challenges       | Medium | Early proof-of-concepts, incremental rollout        |
-| Observability adoption drag  | Medium | Begin with New Relic core traces/dashboards, expand |
+| Risk                         | Impact | Mitigation                                         |
+| ---------------------------- | ------ | -------------------------------------------------- |
+| Feature creep                | High   | Strict scope management, keep epics bounded        |
+| Underestimated AI complexity | Medium | Start with read-only tools, add writes after evals |
+| Integration challenges       | Medium | Early proof-of-concepts, incremental rollout       |
+| Observability adoption drag  | Medium | Start with private traces and aggregate alerts     |
 
 ## Notes
 
@@ -1420,7 +1422,7 @@ Each phase should meet:
 ## Next Steps
 
 1. Keep account and payment flows behind Access. Repeat the [guest checks](PUBLIC_PORTFOLIO.md) after changes to public routes. Check the [vendor journey](PORTFOLIO_DEMO.md#check-vendor-onboarding) before inviting sellers.
-2. Verify the [operations report](OPERATIONS.md) in the next approved private release. Preserve notification holds. Repeat the [M2 checkout checks](STRIPE_SETUP.md#private-checkout-acceptance) after payment changes.
+2. Recheck the [operations report](OPERATIONS.md) after each approved upgrade. Preserve notification holds. Repeat the [M2 checkout checks](STRIPE_SETUP.md#private-checkout-acceptance) after payment changes.
 3. Connect private monitoring and exercise a failure alert. Measure performance before broad optimization or scale claims.
 4. Finish the M4 commerce demo and currency-correct metrics before introducing the bounded read-only copilot.
 5. Re-estimate at milestone boundaries. Pull additional Phase 8–11 work only after the active slice's exit criteria are met and its user value is explicit.

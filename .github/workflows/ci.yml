@@ -95,6 +95,8 @@ jobs:
           python3 -B -m unittest discover -s scripts/ops/tests -p 'test_*.py'
           bash scripts/ops/tests/test-clients.sh
           bash scripts/ops/tests/test-publish.sh
+      - name: Test private monitoring rules and isolated alert delivery
+        run: bash scripts/ops/tests/test-monitoring.sh
       - name: Smoke the private Redis configuration with disposable data
         run: bash scripts/ops/tests/smoke-portainer-redis.sh
       - name: Verify the private Stripe listener with an offline CLI stub

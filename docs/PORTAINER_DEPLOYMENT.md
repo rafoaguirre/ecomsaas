@@ -129,7 +129,8 @@ Run the [private operations check](OPERATIONS.md) from the worker console after
 the upgrade. Confirm all three sources report counts, compare payment and
 notification exceptions with the pre-release inventory and investigate unexpected
 changes. An existing hold can legitimately return attention. Monitoring stays
-off until an operator schedules collection.
+off until an operator schedules collection. If using the [private collector](../infra/monitoring/README.md),
+refresh its verified worker ID and image after every replacement or rollback.
 
 ## Order email holds
 
@@ -182,7 +183,9 @@ failed delivery reset only its `email_attempts` and `email_suspended`, then rese
 that event's `dispatch_attempts` and schedule `next_delivery`. A lost dispatch can
 have no delivery row. Escalate stale pending leases for reconciliation. Never
 reset sent rows, bulk replay, flush Redis or clear manual holds during an upgrade.
-Resume work and verify one receipt before allowing subsequent events. Keep the
+Before resuming, separately hold later events and check for queued copies. A
+successful receipt can immediately make the next event eligible for dispatch.
+Verify that receipt before authorizing any further delivery. Keep the
 migration on rollback. Older clients may report a held result as an invalid claim.
 
 ## Queue upgrade and rollback
