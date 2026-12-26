@@ -341,7 +341,7 @@ The API and worker use the [BullMQ 6 adapter](../packages/infrastructure/src/que
 
 **Architecture Pattern:**
 
-- Scale Scheduler calls the API automation producer. Portainer worker cron enqueues automation locally. Both workers can consume injected `ecomsaas` email jobs. The API polls the transactional order outbox every 30 seconds while active and after scheduled payment reconciliation. On request-based Cloud Run, allow for delays until the next scheduler invocation. Events remain eligible for retry until the delivery ledger records success.
+- Scale Scheduler calls the API automation producer. Portainer worker cron enqueues automation locally. Both workers can consume injected `ecomsaas` email jobs. The API polls the transactional order outbox every 30 seconds while active and after scheduled payment reconciliation. On request-based Cloud Run, allow for delays until the next scheduler invocation. Order events retry within [dispatch and lease limits](PORTAINER_DEPLOYMENT.md#order-email-holds). Held events preserve ordering.
 - Standalone `backends/worker/` process consumes jobs via BullMQ Worker
 - Worker can run as `consumer`, `scheduler`, or `all` via `WORKER_MODE`
 - Scheduler mode uses croner for periodic jobs (payment reconciliation hourly, low-stock alerts daily, stale order cleanup daily)
@@ -495,13 +495,13 @@ recorded the earlier migration versions.
 Notification leases carry ownership tokens and distinguish pending work from
 already delivered work. BullMQ defers busy jobs until the lease expires without
 consuming ordinary failure attempts. Scheduler retries extend beyond the
-low-stock notification lease. External mail delivery remains at-least-once.
+low-stock notification lease. Provider ambiguity can still result in duplicate delivery.
 
 [RecoverCheckout](../packages/application/src/use-cases/orders/RecoverCheckout.ts) checks an unpaid shipping correction against the buyer, stored purchase and attached Stripe intent. The [shipping migration](../supabase/migrations/20261225000001_checkout_shipping.sql) serializes new shipping checkouts for a buyer and store, comparing product quantities independently of the address. Corrections reuse the payment gate under the order lock. A changed fingerprint invalidates stale reviews and approvals. Existing rows need no backfill.
 
 [CancelCheckout](../packages/application/src/use-cases/orders/CancelCheckout.ts) coordinates a private buyer request with Stripe and the [service-only database operation](../supabase/migrations/20261223000001_buyer_cancellation.sql). A short order lock serializes each step. A durable cancellation claim excludes new payment approvals while Stripe is contacted. Buyer and worker finalization share one transaction that checks the order again, releases the recorded stock and saves the cancellation once. Reconciliation holds an unresolved payment for review if the provider order reference is absent or inconsistent. The [support procedure](STRIPE_SETUP.md#buyer-cancellation-and-support) covers lost responses.
 
-Apply all pending migrations through `20261225000001` before the updated backend images.
+Apply all pending migrations through `20261226000001` before the updated backend images.
 The hosted API and production workers using Supabase check the database contract at
 startup. A mismatched Stripe capture leaves the order in `REVIEW_REQUIRED` payment
 status and blocks fulfillment. Cleanup restores each product's recorded deduction
@@ -598,7 +598,7 @@ portainer.env.example           # Runtime settings for Compose or Portainer
 - PostgreSQL migration/recovery tests under `test/db` cover upgrade paths and supported notification contracts. The frozen earlier unversioned JSON client regression proves that it needs a patched v2 image before rollback.
 - CI starts actual API/worker container commands and exercises HTTP startup and Redis-backed work with synthetic external-service credentials.
 - Terraform checks initialize without a backend and validate all six stack layers. Delivery tests cover traffic promotion, digest verification, and rollback-pinned services.
-- The [M1 evidence](M1_RELEASE_PROOF.md) covers one deployed browser purchase and isolated recovery. The new tunnel, automatic test listener and interrupted checkout scenarios still need verification on the selected deployment.
+- The [M1 evidence](M1_RELEASE_PROOF.md) covers one deployed browser purchase and isolated recovery. See [guest and private verification](PUBLIC_PORTFOLIO.md#milestone-verification) and [M2 checkout acceptance](STRIPE_SETUP.md#private-checkout-acceptance).
 
 ### Current Deployment Pipeline
 

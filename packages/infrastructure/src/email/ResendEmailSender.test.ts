@@ -35,6 +35,7 @@ describe('ResendEmailSender', () => {
     const [url, init] = fetchSpy.mock.calls[0];
     expect(url).toBe('https://api.resend.com/emails');
     expect(init!.method).toBe('POST');
+    expect(init!.redirect).toBe('error');
     expect(init!.headers).toEqual({
       Authorization: 'Bearer re_test_key',
       'Content-Type': 'application/json',
@@ -93,6 +94,19 @@ describe('ResendEmailSender', () => {
     ).rejects.toThrow(EmailError);
   });
 
+  it('discards upstream details and retains only the status for retry classification', async () => {
+    fetchSpy.mockResolvedValue(
+      new Response(JSON.stringify({ message: 'private detail' }), { status: 403 })
+    );
+    await expect(
+      sender.send({ to: { email: 'buyer@example.test' }, subject: 'Test', html: '' })
+    ).rejects.toMatchObject({
+      name: 'EmailError',
+      status: 403,
+      message: 'Resend API error (403)',
+    });
+  });
+
   it('should handle non-JSON error responses', async () => {
     fetchSpy.mockResolvedValue(
       new Response('Internal Server Error', { status: 500, statusText: 'Internal Server Error' })
@@ -126,6 +140,19 @@ describe('ResendEmailSender', () => {
   });
 
   describe('sendBatch', () => {
+    it.each(['{"data":[{}]}', '{"data":[]}', '{"data":null}', 'not-json'])(
+      'rejects missing or unusable batch receipts (%s)',
+      async (body) => {
+        fetchSpy.mockResolvedValue(new Response(body));
+        await expect(
+          sender.sendBatch([{ to: { email: 'buyer@example.test' }, subject: 'Batch', html: '' }])
+        ).rejects.toMatchObject({
+          name: 'UncertainEmailDeliveryError',
+          message: 'Delivery receipt uncertain',
+        });
+      }
+    );
+
     it('should send batch request to /emails/batch', async () => {
       fetchSpy.mockResolvedValue(
         new Response(JSON.stringify({ data: [{ id: 'b_1' }, { id: 'b_2' }] }), { status: 200 })

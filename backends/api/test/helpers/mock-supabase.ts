@@ -61,6 +61,7 @@ export function createMockSupabaseClient(options: MockSupabaseOptions = {}) {
     gte: vi.fn().mockReturnThis(),
     lte: vi.fn().mockReturnThis(),
     limit: vi.fn().mockReturnThis(),
+    abortSignal: vi.fn().mockImplementation(() => Promise.resolve(queryResult)),
     range: vi.fn().mockReturnThis(),
     order: vi.fn().mockReturnThis(),
     returns: vi.fn().mockImplementation(() => Promise.resolve(queryResult)),

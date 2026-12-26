@@ -27,6 +27,7 @@ const logger = new Logger('EmailModule');
       useFactory: (config: ConfigService): EmailSender => {
         const { sender, mode } = createEmailSender({
           apiKey: config.get<string>('RESEND_API_KEY'),
+          idempotencyScope: config.get<string>('SUPABASE_URL'),
           fromEmail: config.get<string>('EMAIL_FROM') ?? 'noreply@ecomsaas.dev',
           fromName: config.get<string>('EMAIL_FROM_NAME') ?? 'EcomSaaS',
         });

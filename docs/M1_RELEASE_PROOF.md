@@ -36,4 +36,4 @@ Use isolated containers with no published ports, no default network route, no sh
 
 The recovery test used Docker Compose, local PostgREST and synthetic authentication. It covered image rollback while retaining the restored schema. Hosted database recovery and managed control-plane rollback remain untested. Transactional email delivery, retries and deduplication are deferred. Review queued test notifications before enabling a sender.
 
-The next milestone is [M2 checkout recovery](IMPLEMENTATION_PLAN.md#active-delivery-milestones).
+See the [active milestones](IMPLEMENTATION_PLAN.md#active-delivery-milestones) for subsequent checkout and operations work.

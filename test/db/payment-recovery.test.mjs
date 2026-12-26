@@ -1029,6 +1029,7 @@ describe('commerce and checkout recovery', () => {
     await db.exec(migration('20261223000001_buyer_cancellation.sql'));
     await db.exec(migration('20261224000001_catalog_integrity.sql'));
     await db.exec(migration('20261225000001_checkout_shipping.sql'));
+    await db.exec(migration('20261226000001_email_retry_limits.sql'));
   });
 
   const original = {
@@ -1043,6 +1044,72 @@ describe('commerce and checkout recovery', () => {
   };
   const replacement = { ...original, address: { ...original.address, street: '2 Sample Road' } };
   const revised = 'b'.repeat(64);
+  const relay = () =>
+    asRole('service_role', async () => (await db.query('select * from public.claim_order_emails()')).rows);
+  const lease = (key, channel = 'email.order-status-update') =>
+    asRole('service_role', async () => (await db.query(
+      'select public.claim_notification_delivery_v2($1,$2) as result', [channel, key]
+    )).rows[0].result);
+
+  test('lost dispatches stop, preserve order, and never wake a manual hold', async () => {
+    await db.exec(`insert into public.order_email_outbox(order_id,previous_status,new_status)
+      select order_id,'PLACED','PROCESSING' from public.order_email_outbox`);
+    const [first] = await relay();
+    for (let attempt = 2; attempt <= 3; attempt++) {
+      await db.exec('update public.order_email_outbox set next_delivery=now()');
+      assert.deepEqual(await relay(), [first]);
+    }
+    await db.exec('update public.order_email_outbox set next_delivery=now()');
+    assert.deepEqual(await relay(), []);
+    assert.deepEqual((await db.query('select dispatch_attempts from public.order_email_outbox order by event_id')).rows,
+      [{dispatch_attempts:3}, {dispatch_attempts:0}]);
+    await db.exec("update public.order_email_outbox set dispatch_attempts=0,next_delivery='infinity'");
+    assert.deepEqual(await relay(), []);
+  });
+
+  test('permanent failures fence queued duplicates and old clients without holding unrelated channels', async () => {
+    const [{idempotencyKey: key}] = await relay();
+    const owner = await lease(key);
+    await db.query("update public.notification_deliveries set status='failed',email_suspended=true where claim_token=$1",
+      [owner.leaseToken]);
+    await db.exec('update public.order_email_outbox set next_delivery=now()');
+    assert.deepEqual(await relay(), []);
+    assert.deepEqual(await lease(key), { status: 'held' });
+    assert.equal((await db.query("select public.claim_notification_delivery('email.order-status-update',$1) as ok",[key])).rows[0].ok, false);
+    for (let i=0; i<5; i++) {
+      const other = await lease(key,'low-stock');
+      assert.equal(other.status,'claimed');
+      await db.query("update public.notification_deliveries set status='failed' where claim_token=$1",[other.leaseToken]);
+    }
+    for (const role of ['anon','authenticated']) {
+      for (const rpc of ['backend_ready_20261226()', 'claim_order_emails()', "claim_notification_delivery_v2('x','y')"]) {
+        await assert.rejects(asRole(role, () => db.query('select public.'+rpc)), /permission denied/);
+      }
+    }
+  });
+
+  test('three leases survive retries, stale owners, crashed workers and sent cleanup', async () => {
+    const [{idempotencyKey: key}] = await relay();
+    const first = await lease(key);
+    assert.equal((await lease(key)).status, 'busy');
+    await db.exec("update public.notification_deliveries set status='failed'");
+    const second = await lease(key);
+    assert.notEqual(first.leaseToken, second.leaseToken);
+    await db.exec("update public.notification_deliveries set claimed_at=now()-interval '6 minutes'");
+    const third = await lease(key);
+    assert.equal(third.status,'claimed');
+    assert.equal((await lease(key)).status,'busy');
+    await db.exec("update public.notification_deliveries set claimed_at=now()-interval '6 minutes'");
+    assert.deepEqual(await lease(key), {status:'held'});
+    await db.exec("update public.order_email_outbox set next_delivery=now()");
+    assert.deepEqual(await relay(), []);
+    assert.equal((await db.query("update public.notification_deliveries set status='sent' where claim_token=$1",[second.leaseToken])).affectedRows,0);
+    await db.query("update public.notification_deliveries set status='sent' where claim_token=$1",[third.leaseToken]);
+    assert.deepEqual(await lease(key), {status:'already_sent'});
+    assert.deepEqual(await relay(), []);
+    assert.deepEqual((await db.query('select * from public.order_email_outbox')).rows, []);
+  });
+
   async function shippingCheckout() {
     const payload = await placementPayload();
     payload.order.fulfillment = { type: 'SHIPPING', ...original };

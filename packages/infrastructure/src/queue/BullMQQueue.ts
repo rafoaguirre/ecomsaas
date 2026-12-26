@@ -2,6 +2,7 @@ import {
   Queue as BullQueue,
   Worker,
   DelayedError,
+  UnrecoverableError,
   type ConnectionOptions,
   type JobsOptions,
 } from 'bullmq';
@@ -46,7 +47,9 @@ export class BullMQQueue implements Queue, JobDispatcher {
       throw new QueueError('Job name is required');
     }
 
-    const jobOptions: JobsOptions = {};
+    const jobOptions: JobsOptions = name.startsWith('email.')
+      ? { removeOnFail: { age: 7 * 24 * 3600, count: 500 } }
+      : {};
 
     if (options?.delay) {
       jobOptions.delay = options.delay;
@@ -93,6 +96,9 @@ export class BullMQQueue implements Queue, JobDispatcher {
         try {
           await handler(job);
         } catch (error) {
+          if (error instanceof Error && error.name === 'PermanentJobError') {
+            throw new UnrecoverableError('Job held for review');
+          }
           // Application subpath bundles can contain separate class instances;
           // recognize the typed retry signal without depending on instanceof.
           if (

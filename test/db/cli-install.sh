@@ -34,7 +34,7 @@ sql() {
 }
 push_migrations() (
   cd "$work"
-  env -i PATH="$PATH" HOME="$work" DO_NOT_TRACK=1 PGSSLMODE=disable PGPASSWORD="$password" \
+  env -i PATH="$PATH" HOME="$work" DO_NOT_TRACK=1 NO_COLOR=1 PGSSLMODE=disable PGPASSWORD="$password" \
     "$cli" db push --db-url "postgresql://postgres@$address/postgres" --yes
 )
 
@@ -49,13 +49,38 @@ for file in supabase/migrations/*.sql; do
 done
 push_migrations
 sql -c "insert into auth.users(email) values ('buyer@example.test')"
+sql -c "insert into public.notification_deliveries(channel,idempotency_key,status,last_error)
+  values ('email.order-confirmation','existing','failed','preserved')"
 buyer=$(sql -c 'select to_jsonb(p) from public.profiles p')
 [[ -n $buyer ]]
 [[ $(sql -c "select to_regclass('public.checkout_conflicts') is null") == t ]]
 
 cp supabase/migrations/*.sql "$work/supabase/migrations/"
+check_preflight() (
+  cd "$work"
+  run_cli() {
+    env -i PATH="$PATH" HOME="$work" DO_NOT_TRACK=1 NO_COLOR=1 PGSSLMODE=disable PGPASSWORD="$password" \
+      "$cli" "$@" --db-url "postgresql://postgres@$address/postgres"
+  }
+  run_cli migration list > history 2>&1
+  run_cli db push --dry-run --skip-vault > plan 2>&1
+  python3 -B - "$OLDPWD/scripts/ops" "$1" <<'PYTHON'
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from migration_preflight import check_history, check_plan
+files = sorted(Path('supabase/migrations').glob('*.sql'))
+pending = check_history(Path('history').read_text(), [p.name[:14] for p in files])
+assert len(pending) == int(sys.argv[2])
+check_plan(Path('plan').read_text(), [p.name for p in files if p.name[:14] in pending])
+PYTHON
+)
+check_preflight 2
 push_migrations
-[[ $(sql -c 'set role service_role; select public.backend_ready_20261224() and public.backend_ready_20261225()') == t ]]
+check_preflight 0
+[[ $(sql -c "select last_error, email_attempts, email_suspended from public.notification_deliveries
+  where idempotency_key='existing'") == 'preserved|0|f' ]]
+[[ $(sql -c 'set role service_role; select public.backend_ready_20261224() and public.backend_ready_20261225() and public.backend_ready_20261226()') == t ]]
 for role in anon authenticated; do
   [[ $(sql -c "select has_table_privilege('$role','public.checkout_conflicts','SELECT,INSERT,UPDATE,DELETE')") == f ]]
 done

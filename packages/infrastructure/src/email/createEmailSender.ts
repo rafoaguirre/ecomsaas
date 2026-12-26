@@ -6,6 +6,7 @@ export interface CreateEmailSenderOptions {
   readonly apiKey?: string;
   readonly fromEmail?: string;
   readonly fromName?: string;
+  readonly idempotencyScope?: string;
 }
 
 export interface CreatedEmailSender {
@@ -27,6 +28,7 @@ export function createEmailSender(options: CreateEmailSenderOptions): CreatedEma
   return {
     sender: new ResendEmailSender({
       apiKey: options.apiKey,
+      idempotencyScope: options.idempotencyScope,
       defaultFrom: { email: fromEmail, name: fromName },
     }),
     mode: 'resend',
