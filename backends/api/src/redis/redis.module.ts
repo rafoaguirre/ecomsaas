@@ -25,30 +25,29 @@ function resolveRedisConfig(config: ConfigService): RedisConfig | null {
   const redisTls = config.get<string>('REDIS_TLS');
   const redisCa = parseBase64Certificate(config.get<string>('REDIS_CA_CERT_BASE64'));
 
-  if (!url && !host) return null;
-
   if (url) {
     try {
       const parsed = parseRedisUrl(url);
       return { ...parsed, tls: parseBoolean(redisTls, parsed.tls ?? false), ca: redisCa };
-    } catch (error) {
-      logger.error((error as Error).message);
+    } catch {
+      logger.error('Invalid Redis URL configuration');
       return null;
     }
   }
 
+  if (!host) return null;
   const portRaw = config.get<string>('REDIS_PORT') ?? '6379';
   try {
     const port = parseRedisPort(portRaw);
     return {
-      host: host!,
+      host,
       port,
       password: password || undefined,
       tls: parseBoolean(redisTls, false),
       ca: redisCa,
     };
-  } catch (error) {
-    logger.error((error as Error).message);
+  } catch {
+    logger.error('Invalid Redis port configuration');
     return null;
   }
 }
@@ -102,11 +101,8 @@ const logger = new Logger('RedisModule');
           await cache.connect();
           logger.log('Redis cache connected');
           return cache;
-        } catch (error) {
-          logger.error(
-            'Redis cache connection failed — falling back to in-memory',
-            (error as Error).stack ?? String(error)
-          );
+        } catch {
+          logger.error('Redis cache connection failed — falling back to in-memory');
           return null;
         }
       },

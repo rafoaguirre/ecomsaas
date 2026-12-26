@@ -1,13 +1,18 @@
-import { Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { PublicServiceUnavailableException } from '../common/public-service-unavailable.exception';
 import { ConfigService } from '@nestjs/config';
-import { createRemoteJWKSet, customFetch, jwtVerify, type JWTVerifyOptions } from 'jose';
+import {
+  createRemoteJWKSet,
+  customFetch,
+  jwtVerify,
+  type JWTPayload,
+  type JWTVerifyOptions,
+} from 'jose';
 
 @Injectable()
 export class SupabaseTokenVerifier {
   private readonly options: JWTVerifyOptions;
-  private readonly verifySignature: (
-    token: string
-  ) => Promise<{ payload: import('jose').JWTPayload }>;
+  private readonly verifySignature: (token: string) => Promise<{ payload: JWTPayload }>;
 
   constructor(config: ConfigService) {
     const base = new URL(config.getOrThrow<string>('SUPABASE_URL'));
@@ -30,7 +35,7 @@ export class SupabaseTokenVerifier {
             if (response.status !== 200) throw new Error();
             return response;
           } catch {
-            throw new ServiceUnavailableException('Session verification temporarily unavailable');
+            throw new PublicServiceUnavailableException('session');
           }
         },
       });

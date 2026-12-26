@@ -24,7 +24,7 @@ describe('InMemoryQueue', () => {
       expect.objectContaining({
         name: 'email',
         data: { to: 'user@example.com' },
-        attempts: 1,
+        attempts: 0,
       })
     );
 

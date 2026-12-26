@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
+import { PublicServiceUnavailableException } from '../common/public-service-unavailable.exception';
 import { ConcurrencyError, DomainError, type Image } from '@ecomsaas/domain';
 import { encodeProductImage } from './product-image';
 
@@ -75,13 +76,13 @@ export async function prepareProductImage(
   const remaining = current.filter((_, i) => i !== index);
   if (!file) return { images: remaining };
 
-  if (!storage) throw new ServiceUnavailableException('Image uploads unavailable.');
+  if (!storage) throw new PublicServiceUnavailableException('imagesDisabled');
   const data = await encodeProductImage(file);
   const key = 'products/' + randomUUID() + '.webp';
   try {
     await storage.objects.put(key, data, { contentType: 'image/webp' });
   } catch {
-    throw new ServiceUnavailableException('Could not store the product image.');
+    throw new PublicServiceUnavailableException('imageStorage');
   }
 
   const image: Image = {

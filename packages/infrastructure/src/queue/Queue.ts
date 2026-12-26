@@ -7,6 +7,7 @@ export interface Job<T = unknown> {
   id: string;
   name: string;
   data: T;
+  /** Previously completed attempts, matching BullMQ attemptsMade. */
   attempts: number;
   timestamp: number;
 }
@@ -132,7 +133,6 @@ export class InMemoryQueue implements Queue, JobDispatcher {
     // Process inline if a handler is registered (no delay support in memory impl)
     const processor = this.processors.get(name);
     if (processor && !options?.delay) {
-      job.attempts++;
       await processor(job as Job).catch(() => {
         // In-memory: swallow errors, keep job for inspection
       });

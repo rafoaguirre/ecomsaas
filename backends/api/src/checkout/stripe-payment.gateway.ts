@@ -1,3 +1,5 @@
+import { traceOperation } from '@ecomsaas/infrastructure/tracing';
+import { requestId } from '../common/middleware/request-logger.middleware';
 import { readTestSigningSecret } from '../config/webhook-secret';
 import Stripe from 'stripe';
 import { Injectable } from '@nestjs/common';
@@ -91,7 +93,13 @@ export class StripePaymentGateway implements PaymentGateway, CheckoutCancellatio
   async readPaymentIntent(input: CreatePaymentIntentInput & { existingIntentId: string }) {
     if (!input.existingIntentId) return;
     try {
-      return this.payable(input, await this.stripe.paymentIntents.retrieve(input.existingIntentId));
+      return await traceOperation(
+        'payment.read',
+        { requestId: requestId(), order: input.orderId, intent: input.existingIntentId },
+        async () =>
+          this.payable(input, await this.stripe.paymentIntents.retrieve(input.existingIntentId)),
+        (result) => ({ outcome: result ? 'ready' : 'review' })
+      );
     } catch {
       // Never expose raw provider exceptions or create a replacement on lookup failure.
       return undefined;
@@ -99,6 +107,15 @@ export class StripePaymentGateway implements PaymentGateway, CheckoutCancellatio
   }
 
   async createPaymentIntent(input: CreatePaymentIntentInput): Promise<PaymentIntentResult> {
+    return traceOperation(
+      input.existingIntentId ? 'payment.read' : 'payment.create',
+      { requestId: requestId(), order: input.orderId, intent: input.existingIntentId },
+      () => this.prepareIntent(input),
+      (result) => ({ outcome: 'ready', intent: result.paymentIntentId })
+    );
+  }
+
+  private async prepareIntent(input: CreatePaymentIntentInput) {
     const paymentIntent = input.existingIntentId
       ? await this.stripe.paymentIntents.retrieve(input.existingIntentId)
       : await this.stripe.paymentIntents.create(

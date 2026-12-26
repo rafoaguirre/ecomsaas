@@ -4,6 +4,7 @@ import {
   DEFAULT_STALE_ORDER_MAX_AGE_HOURS,
 } from '@ecomsaas/application/ports';
 import type { Job } from '@ecomsaas/infrastructure/queue';
+import { traceReconciliation } from '@ecomsaas/infrastructure/tracing';
 import type { WorkerDeps } from './deps.js';
 
 /**
@@ -26,20 +27,20 @@ export interface PaymentReconciliationData {
  */
 export async function processPaymentReconciliation(
   job: Job<PaymentReconciliationData>,
-  { logger, paymentReconciliation }: WorkerDeps
+  { paymentReconciliation }: WorkerDeps
 ): Promise<void> {
-  const childLog = logger.child({ job: job.name, jobId: job.id });
-  childLog.info('Starting payment reconciliation', { triggeredAt: job.data.triggeredAt });
-
   if (!paymentReconciliation) {
     throw new Error('Payment reconciliation runner not configured');
   }
-
-  const result = await paymentReconciliation.execute({
-    triggeredAt: job.data.triggeredAt,
-  });
-
-  childLog.info('Payment reconciliation complete', { ...result });
+  try {
+    await traceReconciliation(paymentReconciliation, job.data.triggeredAt, {
+      reconciliationJob: job.id,
+      attemptNumber: job.attempts + 1,
+    });
+  } catch {
+    // BullMQ keeps the thrown error. Do not persist raw provider errors in failed jobs.
+    throw new Error('Payment reconciliation failed');
+  }
 }
 
 // ──────────────────────────────────────────────────

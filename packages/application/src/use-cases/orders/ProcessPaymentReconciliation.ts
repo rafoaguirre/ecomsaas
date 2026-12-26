@@ -7,6 +7,8 @@ import type {
 } from '../../ports';
 import { matchesUnfundedIntent, preparePaymentReceipt } from './paymentReceipt';
 
+type ReconciliationDecision = 'confirmed' | 'flagged' | 'updated' | 'skipped' | 'error';
+
 export interface ProcessPaymentReconciliationInput {
   readonly triggeredAt: string;
 }
@@ -30,7 +32,8 @@ export class ProcessPaymentReconciliation {
   ) {}
 
   async execute(
-    input: ProcessPaymentReconciliationInput
+    input: ProcessPaymentReconciliationInput,
+    onOrder?: (id: string, outcome: ReconciliationDecision) => void
   ): Promise<ProcessPaymentReconciliationResult> {
     const triggeredAt = new Date(input.triggeredAt);
     if (Number.isNaN(triggeredAt.valueOf())) {
@@ -55,6 +58,7 @@ export class ProcessPaymentReconciliation {
       cursor = key;
       ordersEvaluated += orders.length;
       for (const order of orders) {
+        let decision: ReconciliationDecision = 'skipped';
         try {
           const providerPaymentId = order.payment.providerPaymentId;
           if (!providerPaymentId || order.payment.provider !== this.gateway.provider) {
@@ -80,8 +84,10 @@ export class ProcessPaymentReconciliation {
             ((payment.state === 'pending' || payment.state === 'cancelled') &&
               !matchesUnfundedIntent(order, payment))
           ) {
-            if ((await this.store.holdUnverifiedPayment(order)) === 'saved') ordersFlagged += 1;
-            else ordersSkipped += 1;
+            if ((await this.store.holdUnverifiedPayment(order)) === 'saved') {
+              decision = 'flagged';
+              ordersFlagged += 1;
+            } else ordersSkipped += 1;
             continue;
           }
 
@@ -106,10 +112,13 @@ export class ProcessPaymentReconciliation {
               if (outcome === 'conflict') {
                 ordersSkipped += 1;
               } else if (receipt.payment.status === PaymentStatus.ReviewRequired) {
+                decision = 'flagged';
                 ordersFlagged += 1;
               } else if (order.status === OrderStatus.Placed) {
+                decision = 'confirmed';
                 ordersConfirmed += 1;
               } else {
+                decision = 'updated';
                 paymentStatusesUpdated += 1;
               }
               break;
@@ -136,6 +145,7 @@ export class ProcessPaymentReconciliation {
                 continue;
               }
 
+              decision = 'updated';
               paymentStatusesUpdated += 1;
               break;
             }
@@ -173,6 +183,7 @@ export class ProcessPaymentReconciliation {
                 continue;
               }
 
+              decision = 'flagged';
               ordersFlagged += 1;
               break;
             }
@@ -191,6 +202,7 @@ export class ProcessPaymentReconciliation {
                 ordersSkipped += 1;
                 continue;
               }
+              decision = 'updated';
               paymentStatusesUpdated += 1;
               break;
             }
@@ -200,8 +212,15 @@ export class ProcessPaymentReconciliation {
               break;
           }
         } catch (error) {
+          decision = 'error';
           const message = error instanceof Error ? error.message : String(error);
           failures.push(new Error(`Order ${order.id}: ${message}`, { cause: error }));
+        } finally {
+          try {
+            onOrder?.(order.id, decision);
+          } catch {
+            // Reporting cannot fail settled work or skip the next order.
+          }
         }
       }
 

@@ -1,4 +1,5 @@
 import { Cron } from 'croner';
+import { traceOperation } from '@ecomsaas/infrastructure/tracing';
 import type { WorkerDeps } from './deps.js';
 import {
   WORKER_JOBS,
@@ -45,12 +46,19 @@ export function startScheduler({ queue, logger }: WorkerDeps): () => void {
   for (const schedule of SCHEDULES) {
     const cronJob = new Cron(schedule.cron, { timezone: 'UTC' }, async () => {
       try {
+        if (schedule.name === WORKER_JOBS.PAYMENT_RECONCILIATION) {
+          await traceOperation(
+            'reconciliation.dispatch',
+            {},
+            () => queue.add(schedule.name, schedule.data()),
+            (reconciliationJob) => ({ outcome: 'queued', reconciliationJob })
+          );
+          return;
+        }
         const jobId = await queue.add(schedule.name, schedule.data());
         logger.info(`Scheduled job enqueued: ${schedule.name}`, { jobId });
-      } catch (error) {
-        logger.error(`Failed to enqueue scheduled job: ${schedule.name}`, error, {
-          cron: schedule.cron,
-        });
+      } catch {
+        logger.error(`Failed to enqueue scheduled job: ${schedule.name}`);
       }
     });
 

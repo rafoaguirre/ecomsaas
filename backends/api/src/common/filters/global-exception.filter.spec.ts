@@ -1,3 +1,4 @@
+import { PublicServiceUnavailableException } from '../public-service-unavailable.exception';
 import { ZodValidationPipe } from '../pipes/zod-validation.pipe';
 import { CreateStoreRequestSchema } from '@ecomsaas/validation/schemas';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -53,6 +54,31 @@ describe('GlobalExceptionFilter', () => {
     expect(json).toHaveBeenCalledWith(
       expect.objectContaining({ statusCode: 400, message: 'Bad Request' })
     );
+  });
+
+  it('omits query strings, provider errors and stacks for server failures', () => {
+    const { host, json } = createMockHost();
+    host.switchToHttp().getRequest().url = '/test?code=private-query';
+    filter.catch(new HttpException('private-error', 502), host);
+    expect(json.mock.calls[0]?.[0]).toMatchObject({
+      statusCode: 502,
+      path: '/test',
+      message: 'Internal server error',
+    });
+    expect(JSON.stringify(json.mock.calls)).not.toContain('private-');
+    expect(Logger.prototype.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['imagesDisabled', 'Image uploads unavailable.'],
+    ['imageStorage', 'Could not store the product image.'],
+    ['session', 'Session verification temporarily unavailable'],
+  ] as const)('preserves the reviewed %s message', (reason, message) => {
+    const { host, json } = createMockHost();
+    filter.catch(new PublicServiceUnavailableException(reason), host);
+    expect(json.mock.calls[0]?.[0]).toMatchObject({ statusCode: 503, message });
+    filter.catch(new HttpException('private-upstream', 503), host);
+    expect(JSON.stringify(json.mock.calls)).not.toContain('private-upstream');
   });
 
   it('maps NotFoundError to 404', () => {
@@ -121,7 +147,8 @@ describe('GlobalExceptionFilter', () => {
     const { host, json } = createMockHost();
     filter.catch(new Error('oops'), host);
 
-    const body = json.mock.calls[0]![0];
+    const body = json.mock.calls[0]?.[0];
+    expect(body).toBeDefined();
     expect(body.code).toBeUndefined();
     expect(body.details).toBeUndefined();
   });

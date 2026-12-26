@@ -100,25 +100,52 @@ function makeJob<T>(name: string, data: T): Job<T> {
 describe('processors', () => {
   describe('processPaymentReconciliation', () => {
     it('should delegate to the payment reconciliation runner', async () => {
-      const { deps, logger, paymentReconciliation } = createDeps();
+      const { deps, paymentReconciliation } = createDeps();
       const job = makeJob<PaymentReconciliationData>('cron.payment-reconciliation', {
         triggeredAt: '2026-04-15T00:00:00.000Z',
       });
-
-      await processPaymentReconciliation(job, deps);
-
-      expect(paymentReconciliation.execute).toHaveBeenCalledWith({
-        triggeredAt: '2026-04-15T00:00:00.000Z',
-      });
-      expect(logger.child).toHaveBeenCalledWith({ job: job.name, jobId: job.id });
-      expect(logger.info).toHaveBeenCalledWith(
-        'Starting payment reconciliation',
-        expect.objectContaining({ triggeredAt: '2026-04-15T00:00:00.000Z' })
-      );
-      expect(logger.info).toHaveBeenCalledWith(
-        'Payment reconciliation complete',
-        expect.objectContaining({ ordersConfirmed: 1, ordersFlagged: 1 })
-      );
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      try {
+        paymentReconciliation.execute.mockImplementationOnce(async (_, report) => {
+          report('fixture-order', 'confirmed');
+          return {
+            ordersEvaluated: 1,
+            ordersConfirmed: 1,
+            ordersFlagged: 0,
+            paymentStatusesUpdated: 0,
+            ordersSkipped: 0,
+          };
+        });
+        await processPaymentReconciliation(job, deps);
+        expect(paymentReconciliation.execute).toHaveBeenCalledWith(
+          { triggeredAt: job.data.triggeredAt },
+          expect.any(Function)
+        );
+        paymentReconciliation.execute.mockRejectedValueOnce(new Error('private provider failure'));
+        await expect(processPaymentReconciliation({ ...job, attempts: 1 }, deps)).rejects.toThrow(
+          'Payment reconciliation failed'
+        );
+        const events = log.mock.calls.map(([line]) => JSON.parse(line as string));
+        expect(events.map((e) => [e.stage, e.outcome, e.attemptNumber])).toEqual([
+          ['reconciliation.run', 'started', 1],
+          ['reconciliation.order', 'confirmed', 1],
+          ['reconciliation.run', 'ok', 1],
+          ['reconciliation.run', 'started', 2],
+          ['reconciliation.run', 'error', 2],
+        ]);
+        expect(events[2]).toMatchObject({
+          ordersEvaluated: 1,
+          ordersConfirmed: 1,
+          ordersFlagged: 0,
+          paymentStatusesUpdated: 0,
+          ordersSkipped: 0,
+        });
+        expect(events[0].reconciliationJob).toMatch(/^[a-f0-9]{32}$/);
+        expect(new Set(events.map((e) => e.reconciliationJob)).size).toBe(1);
+        expect(JSON.stringify(events)).not.toMatch(/test-1|fixture-order|private provider failure/);
+      } finally {
+        log.mockRestore();
+      }
     });
 
     it('should reject when the payment reconciliation runner is not configured', async () => {

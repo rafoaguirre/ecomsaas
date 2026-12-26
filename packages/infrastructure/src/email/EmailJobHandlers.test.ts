@@ -32,10 +32,15 @@ function setup(scope = 'https://db.example.test') {
     delivery,
     { log: vi.fn() }
   ).register();
-  async function run(id: string, name: string = EMAIL_JOBS.ORDER_STATUS_UPDATE, data = event) {
+  async function run(
+    id: string,
+    name: string = EMAIL_JOBS.ORDER_STATUS_UPDATE,
+    data = event,
+    attempts = 0
+  ) {
     const handler = handlers.get(name);
     if (!handler) throw new Error('Missing handler');
-    await handler({ id, name, data, attempts: 0, timestamp: 0 });
+    await handler({ id, name, data, attempts, timestamp: 0 });
   }
   return { run, delivery };
 }
@@ -65,6 +70,45 @@ describe('queued Resend order deliveries', () => {
       );
     }
   );
+
+  it('correlates retries, held deliveries, duplicate suppression and redispatch without recipient data', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const request = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('private-response', { status: 503 }))
+      .mockResolvedValueOnce(new Response('private-response', { status: 403 }));
+    const { run, delivery } = setup();
+    await expect(run('fixture-job')).rejects.toThrow('503');
+    await expect(
+      run('fixture-job', EMAIL_JOBS.ORDER_STATUS_UPDATE, event, 1)
+    ).rejects.toMatchObject({ name: 'PermanentJobError' });
+    delivery.claim
+      .mockResolvedValueOnce({ status: 'busy', retryAfterSeconds: 5 })
+      .mockResolvedValueOnce({ status: 'already_sent' });
+    await expect(run('second-job')).rejects.toMatchObject({
+      name: 'NotificationDeliveryBusyError',
+    });
+    await run('second-job');
+    const events = log.mock.calls
+      .map(([line]) => JSON.parse(line as string))
+      .filter((row) => row.outcome !== 'started');
+    expect(events.map((e) => [e.outcome, e.attemptNumber])).toEqual([
+      ['error', 1],
+      ['held', 2],
+      ['deferred', 1],
+      ['duplicate', 1],
+    ]);
+    expect(new Set(events.map((e) => e.emailJob)).size).toBe(2);
+    expect(new Set(events.map((e) => e.notification)).size).toBe(1);
+    expect(events[0].notification).toMatch(/^[a-f0-9]{32}$/);
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(
+      /fixture|private-response|Buyer|buyer@example|lease|second-job/
+    );
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(delivery.markFailed).toHaveBeenLastCalledWith(
+      expect.objectContaining({ suspendRetries: true })
+    );
+  });
 
   it('keeps the job terminal if the database cannot persist a hold', async () => {
     const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));

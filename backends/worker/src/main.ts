@@ -44,8 +44,6 @@ async function main(): Promise<void> {
   const logger = createLogger({ name: 'worker', level: config.logLevel });
   logger.info('Worker starting…');
   logger.info('Config resolved', {
-    redis: `${config.redis.host}:${config.redis.port}`,
-    queue: config.queueName,
     env: config.nodeEnv,
     mode: config.runtimeMode,
     paymentReconciliationEnabled: Boolean(config.supabase && config.stripe),
@@ -156,8 +154,8 @@ async function main(): Promise<void> {
       await queue.close();
       await emailQueue?.close();
       logger.info('Queue connections closed');
-    } catch (error) {
-      logger.error('Error closing queue', error);
+    } catch {
+      logger.error('Error closing queue');
     }
 
     process.exit(0);
@@ -169,9 +167,9 @@ async function main(): Promise<void> {
   logger.info('Worker ready');
 }
 
-main().catch((error) => {
+main().catch(() => {
   // Logger may not exist if config resolution failed
   const fallback = createLogger({ name: 'worker' });
-  fallback.fatal('Worker failed to start', error);
+  fallback.fatal('Worker failed to start. Check configuration and service readiness.');
   process.exit(1);
 });
