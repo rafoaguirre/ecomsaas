@@ -19,9 +19,32 @@ from test_collect_operations import ops
 ROOT = Path(__file__).resolve().parents[3]
 DASHBOARD = ROOT / 'infra/monitoring/grafana/dashboards/operations.json'
 SOURCE = 'ecomsaas-prometheus'
+COOKIE = 'ecomsaas_grafana_session'
 
 
-def check_config(compose, directory):
+def check_bootstrap(grafana, env, local):
+    # Exercise the real entrypoint guard with synthetic input, without starting Grafana.
+    shell, flags, script = grafana['entrypoint']
+    assert (shell, flags) == ('/bin/sh', '-ec')
+    guard, start, rest = script.partition('exec /run.sh')
+    assert start and not rest.strip() and '/run/secrets/grafana_admin' in guard
+    command = [shell, flags, guard.replace('/run/secrets/grafana_admin', '-')]
+    if not local:
+        command = ['docker', 'run', '--rm', '-i', '--network', 'none', '--read-only',
+                   '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
+                   '--entrypoint', shell, grafana['image'], *command[1:]]
+    valid = secrets.token_hex(16)
+    for value, accepted in [(valid, True), (valid + '\n', True), ('', False), (' ' * 32, False),
+                            (valid[:-1], False), (valid + '\nextra', False)]:
+        result = subprocess.run(command, input=value, env=env, text=True,
+                                stderr=None if accepted else subprocess.PIPE,
+                                stdout=subprocess.PIPE, timeout=120, check=False)
+        assert not result.stdout and result.returncode == (0 if accepted else 1)
+        if not accepted:
+            assert 'bootstrap secret' in result.stderr and valid[:-1] not in result.stderr
+
+
+def check_config(compose, directory, published):
     config = json.loads(compose('config', '--format', 'json'))
     services = config['services']
     assert set(services) == {'grafana', 'prometheus', 'alertmanager', 'reader'}
@@ -29,8 +52,11 @@ def check_config(compose, directory):
     assert not any(network.get('external') for network in config['networks'].values())
     assert not any(volume.get('external') for volume in config['volumes'].values())
     for name, service in services.items():
+        assert 0 < float(service['cpus']) <= 0.5
+        assert 0 < int(service['mem_limit']) <= 512 * 1024 * 1024
         assert service['read_only'] and not service.get('privileged')
         assert 'ALL' in service['cap_drop']
+        assert 'no-new-privileges:true' in service['security_opt']
         assert not service.get('network_mode')
         for mount in service.get('volumes', []):
             if mount['type'] == 'bind':
@@ -44,12 +70,17 @@ def check_config(compose, directory):
     grafana = services['grafana']
     port, = grafana['ports']
     assert port['host_ip'] == '127.0.0.1' and port['target'] == 3000
-    assert grafana['environment']['GF_AUTH_ANONYMOUS_ENABLED'] == 'false'
+    assert str(port['published']) == published
+    assert grafana['environment']['GF_AUTH_LOGIN_COOKIE_NAME'] == COOKIE
+    for setting in ('GF_AUTH_ANONYMOUS_ENABLED', 'GF_USERS_ALLOW_SIGN_UP',
+                    'GF_SNAPSHOTS_ENABLED', 'GF_SNAPSHOTS_EXTERNAL_ENABLED',
+                    'GF_PUBLIC_DASHBOARDS_ENABLED'):
+        assert grafana['environment'][setting] == 'false', setting
     assert 'GF_SECURITY_ADMIN_PASSWORD' not in grafana['environment']
     assert grafana['environment']['GF_SECURITY_ADMIN_PASSWORD__FILE'] == '/run/secrets/grafana_admin'
     mount, = services['reader']['volumes']
     assert mount['source'] == str(directory) and not mount['bind'].get('create_host_path')
-    print('Monitoring project isolation and mount checks passed')
+    return grafana
 
 
 def dashboard_queries():
@@ -108,6 +139,11 @@ def verify(compose, password, queries):
         assert error.code in (401, 403)
     else:
         raise AssertionError('Unexpected anonymous dashboard access')
+    # Check effective settings, not just variables passed to the image.
+    settings = get('/api/admin/settings')
+    assert settings['auth']['login_cookie_name'] == COOKIE
+    assert settings['snapshots']['enabled'] == settings['snapshots']['external_enabled'] == 'false'
+    assert settings['public_dashboards']['enabled'] == 'false'
     for expr in queries:
         assert query(expr), expr
     assert not query('node_uname_info{job="ecomsaas-operations"}')
@@ -143,8 +179,7 @@ def main():
         secret.chmod(0o444)
         env = dict(PATH=os.environ['PATH'], HOME=os.environ['HOME'],
                    DOCKER_HOST='unix:///var/run/docker.sock', METRICS_DIR=str(directory),
-                   METRICS_GID=str(directory.stat().st_gid), MONITORING_ADMIN_FILE=str(secret),
-                   MONITORING_GRAFANA_PORT='0')
+                   METRICS_GID=str(directory.stat().st_gid), MONITORING_ADMIN_FILE=str(secret))
         project = 'operations-test-' + secrets.token_hex(10)
 
         def compose(*args):
@@ -153,7 +188,12 @@ def main():
                  '-f', 'docker-compose.monitoring.yml', *args],
                 env=env, cwd=ROOT, text=True)
 
-        check_config(compose, directory)
+        # Render the documented default separately. Never bind it in a test.
+        grafana = check_config(compose, directory, '3301')
+        env['MONITORING_GRAFANA_PORT'] = '0'
+        check_config(compose, directory, '0')
+        check_bootstrap(grafana, env, local=bool(sys.argv[1:]))
+        print('Monitoring project isolation, bootstrap and port checks passed')
         if sys.argv[1:]:
             return
         try:

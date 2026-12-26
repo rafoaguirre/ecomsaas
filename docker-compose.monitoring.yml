@@ -19,6 +19,8 @@ services:
   reader:
     <<: *private
     image: prom/node-exporter:v1.13.1
+    cpus: 0.25
+    mem_limit: 128m
     user: '65534:65534'
     group_add:
       - '${METRICS_GID:?Set the numeric reader group}'
@@ -37,6 +39,8 @@ services:
   prometheus:
     <<: *private
     image: prom/prometheus:v3.13.7
+    cpus: 0.50
+    mem_limit: 512m
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -50,6 +54,8 @@ services:
   alertmanager:
     <<: *private
     image: prom/alertmanager:v0.35.1
+    cpus: 0.25
+    mem_limit: 128m
     command:
       - --config.file=/etc/alertmanager/alertmanager.yml
       - --storage.path=/alertmanager
@@ -61,18 +67,23 @@ services:
   grafana:
     <<: *private
     image: grafana/grafana:13.4.1
+    cpus: 0.50
+    mem_limit: 512m
     networks: [metrics, console]
     ports:
       - target: 3000
-        published: '${MONITORING_GRAFANA_PORT:-3300}'
+        published: '${MONITORING_GRAFANA_PORT:-3301}'
         host_ip: 127.0.0.1
-    # Reject missing, unreadable or empty bootstrap secrets before starting Grafana.
+    # One non-whitespace line. Never echo the password or place it in an argument.
     entrypoint:
       - /bin/sh
       - -ec
       - |
-        grep -Eq '[^[:space:]]{24}' /run/secrets/grafana_admin || {
-          echo 'Provide a readable Grafana bootstrap secret (24+ characters).' >&2
+        LC_ALL=C awk '
+          NR > 1 || length < 32 || /[[:space:]]/ { exit 1 }
+          END { if (NR == 0) exit 1 }
+        ' /run/secrets/grafana_admin || {
+          echo 'Provide a readable single-line Grafana bootstrap secret (32+ characters).' >&2
           exit 1
         }
         exec /run.sh
@@ -80,7 +91,11 @@ services:
     environment:
       GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin
       GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_AUTH_LOGIN_COOKIE_NAME: ecomsaas_grafana_session
       GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_SNAPSHOTS_ENABLED: 'false'
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: 'false'
+      GF_PUBLIC_DASHBOARDS_ENABLED: 'false'
       GF_ANALYTICS_REPORTING_ENABLED: 'false'
       GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'

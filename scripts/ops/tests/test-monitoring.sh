@@ -7,7 +7,15 @@ unset DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH
 export DOCKER_HOST=unix:///var/run/docker.sock
 isolated=(--rm --read-only --cap-drop ALL --security-opt no-new-privileges
           --tmpfs /tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777)
-prometheus=prom/prometheus:v3.5.0
+# Resolve only the image references. No operator inputs or Compose resources.
+monitoring_image() {
+  METRICS_DIR=/metrics METRICS_GID=65534 MONITORING_ADMIN_FILE=/unused \
+    docker compose --env-file /dev/null -p operations-fixture \
+      -f docker-compose.monitoring.yml config --images "$1"
+}
+prometheus=$(monitoring_image prometheus)
+alertmanager=$(monitoring_image alertmanager)
+reader=$(monitoring_image reader)
 promtool() {
   docker run "${isolated[@]}" --network none -v "$PWD/infra/monitoring:/rules:ro" \
     -w /rules --entrypoint /bin/promtool "$prometheus" "$@"
@@ -66,12 +74,12 @@ YAML
 sed 's/^    interval: 1m$/    interval: 1s/' infra/monitoring/operations.rules.yml >"$tmp/rules.yml"
 chmod 644 "$tmp"/*.yml
 manager=$(docker run -d "${isolated[@]}" --network none \
-  -v "$tmp/alertmanager.yml:/fixture.yml:ro" prom/alertmanager:v0.28.1 --config.file=/fixture.yml \
+  -v "$tmp/alertmanager.yml:/fixture.yml:ro" "$alertmanager" --config.file=/fixture.yml \
   --cluster.listen-address= --storage.path=/tmp/data --web.listen-address=127.0.0.1:9093)
 local_net=(--network "container:$manager")
 operator="$(id -u):$(id -g)"
 exporter=$(docker run -d "${isolated[@]}" "${local_net[@]}" --user "$operator" \
-  -v "$tmp/metrics:/metrics:ro" prom/node-exporter:v1.9.1 --web.listen-address=127.0.0.1:9100 \
+  -v "$tmp/metrics:/metrics:ro" "$reader" --web.listen-address=127.0.0.1:9100 \
   --collector.disable-defaults --collector.textfile --collector.textfile.directory=/metrics)
 evaluator=$(docker run -d "${isolated[@]}" "${local_net[@]}" \
   -v "$tmp/prometheus.yml:/fixture.yml:ro" -v "$tmp/rules.yml:/operations.rules.yml:ro" \

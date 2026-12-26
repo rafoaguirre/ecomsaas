@@ -15,20 +15,20 @@ host and keep its output private because counts cover all tenants.
 ## Standalone project
 
 1. Follow [Before enabling](README.md#before-enabling) through the manual collection. Check worker identity against the release receipt and confirm group readability. Use a dedicated numeric reader group, not a privileged group. Verify user namespace mappings on the host.
-2. Use Docker Engine 28+ and Compose v2 or later on a trusted Linux host. Use a clean operator shell with the local engine selected. Keep secrets and metrics outside the repository. Supply an independently generated random Grafana bootstrap password of at least 32 characters, such as 32 random bytes encoded as hex, in a protected file readable by Grafana (container UID 472). A file-backed Compose secret retains host permissions. Restrict the parent directory and verify effective access. Do not reuse application credentials.
+2. Use Docker Engine 28+ and Compose v2 or later on a trusted Linux host. Use a clean operator shell with the local engine selected. Keep secrets and metrics outside the repository. Supply an independently generated random Grafana bootstrap password on one line with at least 32 non-whitespace characters, such as 32 random bytes encoded as hex, in a protected file readable by Grafana (container UID 472). A file-backed Compose secret retains host permissions. Restrict the parent directory and verify effective access. Do not reuse application credentials.
 3. From the reviewed repository root, replace the examples below with approved absolute paths and a free loopback port. Check for an existing project with the same name first. Do not combine this file with any application Compose file. Keep the same project name and variables for subsequent commands.
 
 ```sh
 export METRICS_DIR=/srv/example/metrics
 export METRICS_GID="$(stat -c '%g' "$METRICS_DIR")"
 export MONITORING_ADMIN_FILE=/srv/example/secrets/grafana-admin
-export MONITORING_GRAFANA_PORT=3300
+export MONITORING_GRAFANA_PORT=3301
 
 docker compose --env-file /dev/null -p ecomsaas-monitoring -f docker-compose.monitoring.yml config -q
 docker compose --env-file /dev/null -p ecomsaas-monitoring -f docker-compose.monitoring.yml up -d
 ```
 
-4. Access Grafana on host loopback via an approved private tunnel. Sign in as `admin` with the bootstrap password. Changing the file does not rotate the password in an existing Grafana database. Use Grafana's account management for rotation. Grant only authorized operators access. Verify that unauthenticated users cannot read the dashboard.
+4. Access Grafana on host loopback via an approved private tunnel. The default port leaves 3300 available for an existing Grafana. The dedicated `ecomsaas_grafana_session` cookie avoids overwriting its login. Browsers share cookies across ports, so use separate hostnames or separate browser profiles for isolation. Sign in as `admin` with the bootstrap password. Changing the file does not rotate the password in an existing Grafana database. Use Grafana's account management for rotation. Grant only authorized operators access. Verify that unauthenticated users cannot read the dashboard.
 5. Open **EcomSaaS → EcomSaaS · Operational health**. Check the time, collection success, all three sources and counts against a manual report. After approval, schedule collection every five minutes with a 45-second timeout. Observe several intervals and check load and storage before expanding retention.
 
 Only Grafana publishes a port, bound to IPv4 loopback. Prometheus, the reader and
@@ -36,10 +36,19 @@ Alertmanager stay on an internal network. No application network, database crede
 or Docker socket is mounted. The three project volumes persist across recreation.
 Prometheus targets seven days and 1 GB of retained blocks. Budget additional disk
 for the write-ahead log, active data, Grafana, Alertmanager and container logs.
+Snapshots and public dashboards are disabled. The console bridge allows outbound
+traffic. Enforce any required egress restrictions at the host.
+
+Check headroom before starting on a shared host. Grafana and Prometheus each have
+a 0.5 CPU and 512 MiB ceiling. The reader and Alertmanager each have a 0.25 CPU
+and 128 MiB ceiling. These are starting limits for one target. During rehearsal,
+record peak memory, throttling, restarts, rule delays and impact on other services.
+Review the budget before increasing limits or scheduling hosted collection.
 
 ## Existing installation
 
 - Inventory reader mounts, target labels, datasource permissions, rules and receivers before editing anything. Back up the affected configuration. If only Grafana is available, first arrange a private Prometheus evaluator and a textfile reader. A log or trace datasource cannot evaluate these queries.
+- Before ingesting any data, review every remote-write destination, federated scrape and alert route, including earlier matching and fallback receivers. Exclude `job="ecomsaas-operations"` from unapproved exports, including derived series and alerts. Check snapshot and public sharing permissions. Verify the exclusions with synthetic samples and a test alert before enabling the collector. If isolation cannot be verified, use the standalone project.
 - Use only the collector directory, mounted read-only. Adding a mount may recreate a reader. Plan that change separately if the reader serves other workloads. Keep the reader endpoint private. Never attach monitoring to the application network for this purpose.
 - Merge the single `ecomsaas-operations` scrape job from [prometheus.yml](prometheus/prometheus.yml), replacing the target with the private reader address. Keep the metric filter and one-minute interval on this job. Preserve other jobs and global settings. Exclude these metrics from any overlapping general-purpose scrape. Load [operations.rules.yml](operations.rules.yml) once. Use one target per evaluator as the rules assume one environment.
 - Add [operations.json](grafana/dashboards/operations.json) using a restricted Prometheus datasource. Its UID is `ecomsaas-prometheus` in the reference project. For another UID, map all panel datasource references in the imported copy. Check for UID and folder conflicts first. A dashboard folder alone does not restrict who can query a datasource.
@@ -57,7 +66,7 @@ for missing data, standing warnings and new incidents. A retained sample can app
 unchanged when collection fails. Unknown values and gaps are not zeroes.
 
 Run these checks in a disposable development or CI environment with Python 3.12 and Docker.
-The first command only renders the project and checks the dashboard contract.
+The first command checks both port configurations, the bootstrap guard and the dashboard contract without starting containers.
 The second exercises the rules and isolated firing and resolved webhooks.
 The third uses a random Compose project, synthetic metrics, an ephemeral loopback port
 and a temporary password to test the actual dashboard, queries and Alertmanager.
