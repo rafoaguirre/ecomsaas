@@ -98,6 +98,15 @@ compare probe timestamps with API transitions, HTTP status, restart count and
 resource pressure. A missing transition can mean the request never reached the
 controller. Check timeouts and rate limits before attributing a cause. Keep logs private.
 
+The worker waits up to ten seconds for all enabled queue connections before
+starting consumers and schedules or reporting `Worker ready`. If a connection
+fails to become ready, it allows up to one second for cleanup and exits with
+an error. Check Redis health, network access and matching credentials privately.
+The cache, queue producers and consumers each report a fixed Redis error at
+most once per minute per instance. Never paste raw connection errors into
+support tickets. Readiness describes startup only. Check queue progress after
+an interruption.
+
 ## Database operator access
 
 Follow the [existing-project instructions](../README.md#upgrade-an-existing-project)

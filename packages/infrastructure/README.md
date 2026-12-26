@@ -178,6 +178,13 @@ queue.process<{ userId: string }>('send-welcome-email', async (job) => {
 await queue.add('send-welcome-email', { userId: '123' }, { delay: 5000 });
 ```
 
+The standalone worker sets `deferProcessing: true` on each queue. After registering
+all handlers, it calls `BullMQQueue.startTogether(queues)` once. This checks the
+producer and any consumer's regular and blocking connections before starting work.
+A scheduler can start with only a producer. The default inline behavior is unchanged.
+Redis error listeners emit fixed, rate-limited messages without passing through
+client errors or command arguments.
+
 ### Database
 
 Database abstraction with transactions:

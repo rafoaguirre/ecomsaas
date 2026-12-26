@@ -58,18 +58,16 @@ async function main(): Promise<void> {
     await requireBackendSchema(supabase);
   }
 
-  // 5. Create BullMQ queue (producer + consumer on same Redis)
-  const queue = new BullMQQueue({
-    name: config.queueName,
-    connection: {
-      host: config.redis.host,
-      port: config.redis.port,
-      password: config.redis.password,
-      db: config.redis.db,
-      username: config.redis.username,
-      ...(config.redis.tls ? { tls: config.redis.ca ? { ca: config.redis.ca } : {} } : {}),
-    },
-  });
+  // Defer all consumers until both automation and email are connected.
+  const connection = {
+    host: config.redis.host,
+    port: config.redis.port,
+    password: config.redis.password,
+    db: config.redis.db,
+    username: config.redis.username,
+    ...(config.redis.tls ? { tls: config.redis.ca ? { ca: config.redis.ca } : {} } : {}),
+  };
+  const queue = new BullMQQueue({ name: config.queueName, connection, deferProcessing: true });
 
   const paymentReconciliation = createPaymentReconciliationJobRunner(config, logger);
   const lowStockAlerts = createLowStockAlertJobRunner(config, logger);
@@ -92,17 +90,7 @@ async function main(): Promise<void> {
       if (emailQueueName === config.queueName) {
         throw new Error('EMAIL_QUEUE_NAME must differ from the automation QUEUE_NAME');
       }
-      emailQueue = new BullMQQueue({
-        name: emailQueueName,
-        connection: {
-          host: config.redis.host,
-          port: config.redis.port,
-          password: config.redis.password,
-          db: config.redis.db,
-          username: config.redis.username,
-          ...(config.redis.tls ? { tls: config.redis.ca ? { ca: config.redis.ca } : {} } : {}),
-        },
-      });
+      emailQueue = new BullMQQueue({ name: emailQueueName, connection, deferProcessing: true });
       const { sender } = createEmailSender({
         ...config.email,
         idempotencyScope: config.supabase?.url,
@@ -122,7 +110,10 @@ async function main(): Promise<void> {
     queue.process<StaleOrderCleanupData>(WORKER_JOBS.STALE_ORDER_CLEANUP, async (job) =>
       processStaleOrderCleanup(job, deps)
     );
+  }
 
+  await BullMQQueue.startTogether(emailQueue ? [queue, emailQueue] : [queue]);
+  if (config.consumer.enabled) {
     logger.info('Job processors registered');
   } else {
     logger.info('Job processors disabled for scheduler-only runtime');

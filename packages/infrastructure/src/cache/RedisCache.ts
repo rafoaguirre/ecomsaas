@@ -1,3 +1,4 @@
+import { redisErrorReporter } from '../redis-errors';
 import Redis from 'ioredis';
 import type { Cache } from './Cache';
 import { CacheError } from './Cache';
@@ -44,6 +45,7 @@ export class RedisCache implements Cache {
         lazyConnect: true,
       });
     }
+    this.client.on('error', redisErrorReporter('cache'));
   }
 
   /** Connect to Redis. Call once before using the cache. */
