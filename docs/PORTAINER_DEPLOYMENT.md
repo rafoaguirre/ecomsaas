@@ -84,7 +84,8 @@ Budget all monitors sharing one client IP together. Each API instance allows
 30 requests to `GET /health` per minute from that IP. A 15-second Docker interval
 uses four. Stagger other checks and honor `Retry-After-strict` (seconds) on HTTP 429. A rejected request performs no dependency checks. Never add forwarded IP
 headers to bypass a limit. The general strict limit remains 10 per minute
-and checkout creation remains at five.
+and checkout creation remains at five. Each route, client and policy has an
+independent sliding window. Rejected retries do not extend an active block.
 
 The API checks one database row with a header-only request and pings Redis concurrently.
 Each check has a three-second deadline inside the five-second container probe.
@@ -100,11 +101,12 @@ controller. Check timeouts and rate limits before attributing a cause. Keep logs
 ## Database operator access
 
 Follow the [existing-project instructions](../README.md#upgrade-an-existing-project)
-on a trusted operator machine. Supply a private database password file or inject
-the database password for the command. The read-only check and the separately
-approved upgrade verify the same target without a Keychain login. Keep the
-password and certificate settings out of Portainer. Neither stack updates nor
-health probes run migrations. If access or history checks fail, stop the release.
+on a trusted operator machine. Prefer a private database password file. The
+read-only check and the separately approved upgrade use a temporary, scoped
+`PGPASSFILE` without a Keychain login. Keep these settings out of Portainer.
+Neither stack updates nor health probes run migrations. The upgrade checks
+history between individual writes. If a check fails, keep consumers paused
+and reconcile any committed versions before approving a new plan.
 
 ## Order email holds
 

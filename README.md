@@ -261,11 +261,12 @@ out of Git, application environments, build arguments and stack settings.
 1. Set `EXPECTED_SUPABASE_PROJECT_REF` privately from the intended dashboard.
    Verify that `supabase/.temp/project-ref` contains the same identifier.
    You can create this ignored file independently of CLI login.
-2. Supply **one** database password source. Set `SUPABASE_DB_PASSWORD_FILE` to
+2. Supply **one** database password source. Prefer `SUPABASE_DB_PASSWORD_FILE` set to
    an absolute path outside the checkout, owned by you, mode `0400` or `0600`,
    with a single UTF-8 line and no symlink. Alternatively, have a secret manager
-   inject `SUPABASE_DB_PASSWORD` for that command. Missing or ambiguous credentials
-   stop the check. Never put a password in a URL or command argument.
+   inject `SUPABASE_DB_PASSWORD` for the Python command only. The file option
+   also keeps the password out of the operator process environment. Missing or
+   ambiguous credentials stop the check. Never put a password in a URL or argument.
 3. The default is the project's direct connection. For IPv4, verify
    `supabase/.temp/pooler-url` against the dashboard's [shared session pooler](https://supabase.com/docs/guides/database/connecting-to-postgres).
    Use the password-free PostgreSQL URI for the project's `postgres` user on
@@ -273,6 +274,10 @@ out of Git, application environments, build arguments and stack settings.
    file blocks the command. Both routes verify the server name and certificate.
    If required, set `SUPABASE_DB_CA_FILE` to the absolute path of the trusted
    database CA certificate downloaded from the project.
+
+Each database command receives a temporary `PGPASSFILE` scoped to the exact host,
+port, database and account. The file has mode `0600` and is removed when the
+command exits. The CLI receives no password in its arguments or environment.
 
 Run the read-only check. It verifies the project, CLI pin, recorded history
 and proposed SQL filenames. Each CLI command has a 45-second deadline. Reports
@@ -299,9 +304,16 @@ versions in order, separated by spaces. Skip this step if none are pending.
 python3 -B scripts/ops/apply_migrations.py --approved <version> [<version> ...]
 ```
 
-The upgrade repeats preflight, requires an exact match, makes one push and
-checks history again. If the outcome is uncertain, stop and reconcile history
-privately before retrying. Clear temporary release settings when finished.
+The upgrade repeats preflight and requires the exact approved list. Each push
+gets only the next approved SQL file. Earlier filenames contain a statement
+that stops execution if the CLI attempts a replay. Later files are absent.
+After each push the operator tool verifies the applied filename, history and
+remaining plan. It never retries a write automatically.
+
+**Earlier steps can remain committed if a later step fails.** Stop on any
+discrepancy. Reconcile history and schema privately, run a fresh preflight
+and approve only the remaining versions before continuing. Clear temporary
+release settings when finished.
 
 #### Bootstrap a new empty project
 

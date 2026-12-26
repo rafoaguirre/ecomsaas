@@ -114,10 +114,10 @@ An untested scale deployment is described as a reference, without capacity claim
 **Status** In progress. The first changes below have local regression coverage. Deployment verification, tracing and operational dashboards remain open.
 
 - [x] Bound concurrent [dependency probes](../backends/api/src/health/health.controller.ts) and report sanitized failure and recovery transitions.
-- [x] Give [health checks](PORTAINER_DEPLOYMENT.md#health-diagnostics) a separate per-client limit and share overlapping dependency checks while preserving the checkout limit.
+- [x] Give [health checks](PORTAINER_DEPLOYMENT.md#health-diagnostics) a separate per-client limit, share overlapping probes and verify [independent recovery](../backends/api/test/e2e/health.e2e.spec.ts) for health and checkout.
 - [x] Limit [order email claims and redispatch](../supabase/migrations/20261226000001_email_retry_limits.sql), [hold uncertain receipts and reuse provider keys](../packages/infrastructure/src/email/EmailJobHandlers.test.ts). Document [failed-job retention and recovery](PORTAINER_DEPLOYMENT.md#order-email-holds).
 - [x] Check [linked migration history](../README.md#database-setup) and detect container replacement or restart during [release preparation](../scripts/ops/release_portainer.py), even when the container ID stays the same.
-- [x] Exercise [noninteractive database access](../README.md#upgrade-an-existing-project) and an explicitly approved upgrade with a disposable TLS database.
+- [x] Exercise [noninteractive database access](../README.md#upgrade-an-existing-project) with restricted password files and [reject stale migration approvals](../test/db/cli-preflight.py) on a disposable TLS database.
 - [ ] Verify the operator's new connection on the selected project with a read-only preflight. Rehearse with backups, review held deliveries and verify overlapping health checks during the next approved release.
 
 - [ ] Carry request, checkout-attempt, order, and job correlation IDs across API, provider/webhook, queue, and worker paths without logging credentials or payment secrets.
