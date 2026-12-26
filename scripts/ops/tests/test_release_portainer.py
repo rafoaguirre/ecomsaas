@@ -44,6 +44,13 @@ class Simulator:
         self.extra = {}
         self.body = BODY
         self.unhealthy = set()
+        self.services = ['api', 'worker', 'redis', 'storefront', 'vendor', 'stripe', 'cloudflared']
+        self.inspections = {
+            service: dict(Id=str(i) * 64, RestartCount=0,
+                          State=dict(Status='running', StartedAt='2026-01-01T00:00:00.123456789Z'),
+                          Config={'Env': ['private-inspection-data']})
+            for i, service in enumerate(self.services)
+        }
         self.tunnel = False
         self.protected = set()
         self.probes = []
@@ -98,14 +105,15 @@ class Simulator:
             return [dict(Id=str(i) * 64, State='running', ImageID=DIG, Status='Up (unhealthy)' if s in self.unhealthy else 'Up (healthy)',
                          Labels={'com.ecomsaas.release': self.env[r.TAG],
                             'com.docker.compose.service': s, 'com.docker.compose.project': 'testing'})
-                    for i, s in enumerate(['api', 'worker', 'redis', 'storefront', 'vendor', 'stripe'] + (['cloudflared'] if self.tunnel else []))]
+                    for i, s in enumerate(self.services) if s != 'cloudflared' or self.tunnel]
         if '/images/' in path:
             digest = self.digest if self.env[r.TAG] == NEW else SAVED['API_DIGEST']
             return dict(RepoDigests=[f'{REG}/ecomsaas/{s}@{digest}' for s in r.SERVICES])
         if '/logs?' in path:
             return self.logs
-        if path.endswith('/json'):
-            return {'RestartCount': 0}
+        if '/containers/' in path and path.endswith('/json'):
+            cid = path.split('/')[-2]
+            return self.inspections[self.services[int(cid[0])]]
         raise AssertionError(path)
 
 
@@ -170,6 +178,70 @@ class ReleaseTests(unittest.TestCase):
                 patch.object(r, 'publish', return_value=self.rec), self.assertRaisesRegex(r.Stop, 'identity'):
             r.main()
         self.assertFalse(self.fake.puts)
+
+    def test_worker_restart_during_publication_aborts_before_stack_write(self):
+        def restart(*args):
+            self.fake.inspections['worker']['RestartCount'] = 3
+            return self.rec
+
+        with patch.object(r, 'publish', side_effect=restart), self.assertRaisesRegex(r.Stop, 'changed'):
+            r.main()
+        self.assertFalse(self.fake.puts)
+        self.assertNotIn('private-inspection-data', self.output.getvalue())
+
+    def test_same_id_and_restart_count_but_new_start_time_stops_update(self):
+        def restart(*args):
+            # A manual restart can retain the counter. Preserve sub-microsecond precision.
+            self.fake.inspections['redis']['State']['StartedAt'] = '2026-01-01T00:00:00.123456790Z'
+            return self.rec
+
+        with patch.object(r, 'publish', side_effect=restart), self.assertRaisesRegex(r.Stop, 'changed'):
+            r.main()
+        self.assertFalse(self.fake.puts)
+
+    def test_each_expected_service_including_tunnel_contributes_to_stability(self):
+        self.fake.tunnel = True
+        self.fake.env.update(r.release_vars(self.rec))
+        target = r.Portainer()
+        baseline = target.sample(self.rec, True, startup=False)
+        self.assertEqual(set(baseline), set(self.fake.services))
+        self.assertNotIn('private-inspection-data', repr(baseline))
+        for service, detail in self.fake.inspections.items():
+            with self.subTest(service=service), patch.dict(detail, RestartCount=1):
+                self.assertNotEqual(baseline, target.sample(self.rec, True, startup=False))
+
+    def test_invalid_inspection_stops_before_publishing(self):
+        for bad in (dict(RestartCount=None), dict(RestartCount=True), dict(RestartCount=-1),
+                    dict(Id='f' * 64), dict(State={'Status': 'running'}),
+                    dict(State={'Status': 'running', 'Health': None}),
+                    dict(State={'Status': 'running', 'StartedAt': 'private-inspection-data'})):
+            with self.subTest(detail=bad), patch.dict(self.fake.inspections['api'], bad), \
+                    patch.object(r, 'publish') as publish, self.assertRaises(r.Stop) as error:
+                r.main()
+            publish.assert_not_called()
+            self.assertNotIn('private-inspection-data', str(error.exception))
+        self.assertFalse(self.fake.puts)
+
+    def test_inspection_catches_change_after_healthy_container_list(self):
+        state = self.fake.inspections['api']['State']
+        for bad in (dict(Status='restarting'), dict(Health={'Status': 'unhealthy'})):
+            with self.subTest(state=bad), patch.dict(state, bad), \
+                    patch.object(r, 'publish') as publish, self.assertRaises(r.Stop):
+                r.main()
+            publish.assert_not_called()
+        self.assertFalse(self.fake.puts)
+
+    def test_stable_historical_restart_does_not_prevent_a_release(self):
+        self.fake.inspections['storefront']['RestartCount'] = 2
+        with patch.object(r, 'publish', return_value=self.rec):
+            r.main()
+        self.assertEqual(len(self.fake.puts), 1)
+
+    def test_worker_restarts_still_fail_new_release_verification(self):
+        self.fake.env.update(r.release_vars(self.rec))
+        self.fake.inspections['worker']['RestartCount'] = 1
+        with self.assertRaisesRegex(r.Stop, 'Worker has restarted'):
+            r.Portainer().sample(self.rec)
 
     def test_one_change_waits_for_status_and_checks_worker_redis_and_api(self):
         with patch.object(r, 'publish', return_value=self.rec):
