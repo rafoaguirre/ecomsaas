@@ -2,7 +2,9 @@
 # Only synthetic inputs. No published ports, Docker socket mounts or external routes.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-isolated=(--rm --read-only --cap-drop ALL --security-opt no-new-privileges)
+# Promtool creates a temporary time-series database for each scenario.
+isolated=(--rm --read-only --cap-drop ALL --security-opt no-new-privileges
+          --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777)
 promtool() {
   docker run "${isolated[@]}" --network none -v "$PWD/infra/monitoring:/rules:ro" \
     -w /rules --entrypoint /bin/promtool prom/prometheus:v3.5.0 "$@"
@@ -32,7 +34,7 @@ receivers:
         send_resolved: true
 YAML
 chmod 644 "$config"
-manager=$(docker run -d "${isolated[@]}" --network none --tmpfs /tmp \
+manager=$(docker run -d "${isolated[@]}" --network none \
   -v "$config:/fixture.yml:ro" prom/alertmanager:v0.28.1 --config.file=/fixture.yml \
   --cluster.listen-address= --storage.path=/tmp/data --web.listen-address=127.0.0.1:9093)
 docker run -i "${isolated[@]}" --network "container:$manager" python:3.12-alpine \
