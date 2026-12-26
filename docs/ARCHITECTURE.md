@@ -515,7 +515,10 @@ The [operations command](OPERATIONS.md) runs separately from worker startup. Its
 uses caller privileges and returns counts only. Its [Redis reader](../packages/infrastructure/src/queue/queue-health.ts)
 takes bounded, read-only snapshots without constructing a producer or consumer.
 The optional [host collector](../infra/monitoring/README.md) validates the worker output
-and publishes private textfiles. Monitoring has no dependency on the checkout
+and publishes private textfiles. The [monitoring project](../infra/monitoring/STACK.md)
+runs separately and reads only those files. Prometheus evaluates alerts once.
+Grafana queries Prometheus and Alertmanager groups notifications. Existing monitoring
+installations can reuse the same rules and dashboard. Monitoring has no dependency on the checkout
 request path or public health endpoint.
 
 Scale and Portainer use distinct `ecomsaas` email and `ecomsaas-automation`

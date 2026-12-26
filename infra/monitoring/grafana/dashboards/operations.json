@@ -1,0 +1,1049 @@
+{
+  "uid": "ecomsaas-operations",
+  "title": "EcomSaaS · Operational health",
+  "description": "Private aggregate counts. Check collection and sample age before acting. A gap is unknown, never zero.",
+  "tags": ["ecomsaas", "operations"],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "editable": false,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "01   /   Collection and source health",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Collection",
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "description": "If collection fails, all remaining counts describe the last successful read.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_collection_success{job=\"ecomsaas-operations\"}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Unknown",
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "red"
+              },
+              {
+                "value": 1,
+                "color": "green"
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Down"
+                },
+                "1": {
+                  "text": "Up"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Sample age",
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "description": "Check the scheduler at 15 minutes. Negative values indicate clock skew.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "time() - ecomsaas_operations_timestamp_seconds{job=\"ecomsaas-operations\"}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Unknown",
+          "unit": "s",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "red"
+              },
+              {
+                "value": -30,
+                "color": "green"
+              },
+              {
+                "value": 360,
+                "color": "orange"
+              },
+              {
+                "value": 900,
+                "color": "red"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Database",
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "description": "Availability at the last worker sample. Check collection and age first.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_available{job=\"ecomsaas-operations\",source=\"database\"}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Unknown",
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "red"
+              },
+              {
+                "value": 1,
+                "color": "green"
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Down"
+                },
+                "1": {
+                  "text": "Up"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Email queue",
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "description": "Availability at the last worker sample. Check collection and age first.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_available{job=\"ecomsaas-operations\",source=\"email\"}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Unknown",
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "red"
+              },
+              {
+                "value": 1,
+                "color": "green"
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Down"
+                },
+                "1": {
+                  "text": "Up"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Automation queue",
+      "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "description": "Availability at the last worker sample. Check collection and age first.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_available{job=\"ecomsaas-operations\",source=\"automation\"}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Unknown",
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "red"
+              },
+              {
+                "value": 1,
+                "color": "green"
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Down"
+                },
+                "1": {
+                  "text": "Up"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Worker findings",
+      "gridPos": {
+        "x": 20,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "description": "Clear only covers available sources. Missing readings are unknown.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_attention{job=\"ecomsaas-operations\"}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Unknown",
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 1,
+                "color": "orange"
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Clear"
+                },
+                "1": {
+                  "text": "Review"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "row",
+      "title": "02   /   Payments",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Fulfillment risks",
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Verify payment evidence before fulfillment. Counts can overlap.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_payment_review{job=\"ecomsaas-operations\",source=\"database\"}",
+          "legendFormat": "Manual review",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ecomsaas_operations_paid_without_receipt{job=\"ecomsaas-operations\",source=\"database\"}",
+          "legendFormat": "Missing receipt",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "C",
+          "expr": "ecomsaas_operations_setup_unresolved{job=\"ecomsaas-operations\",source=\"database\"}",
+          "legendFormat": "Unresolved setup",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 7,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": ["last", "max"]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Payment progress",
+      "gridPos": {
+        "x": 12,
+        "y": 6,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Look for later success after a decline. A claim can be transient.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_payment_failed{job=\"ecomsaas-operations\",source=\"database\"}",
+          "legendFormat": "Failed",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ecomsaas_operations_payment_stale{job=\"ecomsaas-operations\",source=\"database\"}",
+          "legendFormat": "Stale",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "C",
+          "expr": "ecomsaas_operations_cancellation_claims{job=\"ecomsaas-operations\",source=\"database\"}",
+          "legendFormat": "Cancellation claims",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 7,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": ["last", "max"]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "row",
+      "title": "03   /   Order notifications",
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Delivery leases and holds",
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Suspensions can overlap failures. Check provider receipts before retrying.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_delivery_active{job=\"ecomsaas-operations\",source=\"database\"}",
+          "legendFormat": "Active",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ecomsaas_operations_delivery_expired{job=\"ecomsaas-operations\",source=\"database\"}",
+          "legendFormat": "Expired",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "C",
+          "expr": "ecomsaas_operations_delivery_failed{job=\"ecomsaas-operations\",source=\"database\"}",
+          "legendFormat": "Failed",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "D",
+          "expr": "ecomsaas_operations_delivery_suspended{job=\"ecomsaas-operations\",source=\"database\"}",
+          "legendFormat": "Suspended",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "E",
+          "expr": "ecomsaas_operations_delivery_exhausted{job=\"ecomsaas-operations\",source=\"database\"}",
+          "legendFormat": "Exhausted",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 7,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": ["last", "max"]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Outbox progress",
+      "gridPos": {
+        "x": 12,
+        "y": 15,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Pending includes held and sequenced events. Compare due dispatches separately.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_outbox_pending{job=\"ecomsaas-operations\",source=\"database\"}",
+          "legendFormat": "Pending",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ecomsaas_operations_outbox_parked{job=\"ecomsaas-operations\",source=\"database\"}",
+          "legendFormat": "Parked",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "C",
+          "expr": "ecomsaas_operations_outbox_sequenced{job=\"ecomsaas-operations\",source=\"database\"}",
+          "legendFormat": "Sequenced",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "D",
+          "expr": "ecomsaas_operations_dispatch_overdue{job=\"ecomsaas-operations\",source=\"database\"}",
+          "legendFormat": "Overdue",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "E",
+          "expr": "ecomsaas_operations_dispatch_exhausted{job=\"ecomsaas-operations\",source=\"database\"}",
+          "legendFormat": "Exhausted",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 7,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": ["last", "max"]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "row",
+      "title": "04   /   Queue activity",
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Email jobs",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Retry counts overlap job states. A future delay can be normal.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_waiting{job=\"ecomsaas-operations\",source=\"email\"}",
+          "legendFormat": "Waiting",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ecomsaas_operations_active{job=\"ecomsaas-operations\",source=\"email\"}",
+          "legendFormat": "Active",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "C",
+          "expr": "ecomsaas_operations_delayed{job=\"ecomsaas-operations\",source=\"email\"}",
+          "legendFormat": "Delayed",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "D",
+          "expr": "ecomsaas_operations_retries{job=\"ecomsaas-operations\",source=\"email\"}",
+          "legendFormat": "Retries",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "E",
+          "expr": "ecomsaas_operations_overdue{job=\"ecomsaas-operations\",source=\"email\"}",
+          "legendFormat": "Overdue",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 7,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": ["last", "max"]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Automation jobs",
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Retry counts overlap job states. A future delay can be normal.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_waiting{job=\"ecomsaas-operations\",source=\"automation\"}",
+          "legendFormat": "Waiting",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ecomsaas_operations_active{job=\"ecomsaas-operations\",source=\"automation\"}",
+          "legendFormat": "Active",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "C",
+          "expr": "ecomsaas_operations_delayed{job=\"ecomsaas-operations\",source=\"automation\"}",
+          "legendFormat": "Delayed",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "D",
+          "expr": "ecomsaas_operations_retries{job=\"ecomsaas-operations\",source=\"automation\"}",
+          "legendFormat": "Retries",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "E",
+          "expr": "ecomsaas_operations_overdue{job=\"ecomsaas-operations\",source=\"automation\"}",
+          "legendFormat": "Overdue",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 7,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": ["last", "max"]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 17,
+      "type": "row",
+      "title": "05   /   Failures and reconciliation",
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Retained failures",
+      "gridPos": {
+        "x": 0,
+        "y": 33,
+        "w": 12,
+        "h": 8
+      },
+      "description": "A full retention window can obscure older failures. The last hour includes only retained jobs.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_failed_retained{job=\"ecomsaas-operations\"}",
+          "legendFormat": "Retained · {{source}}",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ecomsaas_operations_failed_hour{job=\"ecomsaas-operations\"}",
+          "legendFormat": "Last hour · {{source}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 7,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": ["last", "max"]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Reconciliation and inspection",
+      "gridPos": {
+        "x": 12,
+        "y": 33,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Reconciliation failures cover the last hour. Paused and limited inspection are flags (1 = yes).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_reconciliation_failed_hour{job=\"ecomsaas-operations\"}",
+          "legendFormat": "Reconciliation · {{source}}",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ecomsaas_operations_paused{job=\"ecomsaas-operations\"}",
+          "legendFormat": "Paused · {{source}}",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "C",
+          "expr": "ecomsaas_operations_truncated{job=\"ecomsaas-operations\"}",
+          "legendFormat": "Limited inspection · {{source}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 7,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": ["last", "max"]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    }
+  ]
+}

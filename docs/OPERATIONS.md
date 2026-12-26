@@ -57,4 +57,6 @@ The [queue reader](../packages/infrastructure/src/queue/queue-health.ts) targets
 
 For a command monitor use the JSON report and exit status above. For a private textfile reader follow the [collector and alert guide](../infra/monitoring/README.md). The [collector](../scripts/ops/collect_operations.py) verifies the deployed worker and validates each sample before replacing the previous file. Check collection success, availability and age independently of attention. A new payment review can block fulfillment while an unrelated warning is already open. Use the dedicated review alert and verify the underlying payment evidence.
 
+See the [standalone and shared monitoring options](../infra/monitoring/STACK.md) for the dashboard, restricted access and alert routing.
+
 The worker command was verified manually on a private release. Scheduled collection and hosted alert delivery still require separate approval and verification. Preserve historical exceptions until provenance and recovery are established. A successful snapshot cannot prove inbox delivery or scheduler liveness.

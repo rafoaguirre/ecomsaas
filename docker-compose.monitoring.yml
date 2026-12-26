@@ -1,0 +1,105 @@
+# Separate Compose project. Never combine with the application Compose files.
+name: ecomsaas-monitoring
+
+x-private: &private
+  restart: unless-stopped
+  networks: [metrics]
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs:
+    - /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777
+  logging:
+    driver: local
+    options:
+      max-size: 5m
+      max-file: '2'
+
+services:
+  reader:
+    <<: *private
+    image: prom/node-exporter:v1.13.1
+    user: '65534:65534'
+    group_add:
+      - '${METRICS_GID:?Set the numeric reader group}'
+    command:
+      - --collector.disable-defaults
+      - --collector.textfile
+      - --collector.textfile.directory=/metrics
+    volumes:
+      - type: bind
+        source: ${METRICS_DIR:?Set the dedicated collector directory}
+        target: /metrics
+        read_only: true
+        bind:
+          create_host_path: false
+
+  prometheus:
+    <<: *private
+    image: prom/prometheus:v3.13.7
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./infra/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/monitoring/operations.rules.yml:/etc/prometheus/operations.rules.yml:ro
+      - history:/prometheus
+
+  alertmanager:
+    <<: *private
+    image: prom/alertmanager:v0.35.1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=
+    volumes:
+      - ./infra/monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alerts:/alertmanager
+
+  grafana:
+    <<: *private
+    image: grafana/grafana:13.4.1
+    networks: [metrics, console]
+    ports:
+      - target: 3000
+        published: '${MONITORING_GRAFANA_PORT:-3300}'
+        host_ip: 127.0.0.1
+    # Reject missing, unreadable or empty bootstrap secrets before starting Grafana.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        grep -Eq '[^[:space:]]{24}' /run/secrets/grafana_admin || {
+          echo 'Provide a readable Grafana bootstrap secret (24+ characters).' >&2
+          exit 1
+        }
+        exec /run.sh
+    secrets: [grafana_admin]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+    volumes:
+      - ./infra/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/monitoring/grafana/dashboards:/etc/ecomsaas/dashboards:ro
+      - dashboards:/var/lib/grafana
+
+networks:
+  metrics:
+    internal: true
+  console: {}
+
+volumes:
+  history: {}
+  alerts: {}
+  dashboards: {}
+
+secrets:
+  grafana_admin:
+    file: ${MONITORING_ADMIN_FILE:?Set the Grafana password file outside the checkout}

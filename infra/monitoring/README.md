@@ -2,6 +2,8 @@
 
 This optional integration reads the existing [worker report](../../docs/OPERATIONS.md). It needs no application change, new listener, public route or database credential on the host. Nothing installs a schedule or sends alerts on deployment.
 
+The [monitoring stack guide](STACK.md) covers the separate Compose project and reusing existing services. Use the same rules and dashboard in both cases.
+
 ## Before enabling
 
 1. Obtain approval for the scheduler, monitoring access, query cost, retention and alert destination. Use one trusted Linux operator with Python 3.12+, a trusted executable path and the local Docker CLI. Docker access is privileged. Keep it away from the reader and dashboard.
