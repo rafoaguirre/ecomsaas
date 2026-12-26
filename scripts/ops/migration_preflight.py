@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Check a linked Supabase migration plan without applying changes or printing CLI output."""
+"""Check an existing project's migration plan without applying changes or printing CLI output."""
+from contextlib import contextmanager
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
 import re
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -23,21 +26,82 @@ def require(valid, reason):
         raise Stop(reason)
 
 
-def run_cli(folder, args, timeout=45):
-    # No ambient database URL, binary override, debug flags, proxy or stack credentials.
-    allowed = ('PATH', 'HOME', 'SUPABASE_ACCESS_TOKEN', 'SUPABASE_DB_PASSWORD')
-    env = {key: os.environ[key] for key in allowed if key in os.environ}
-    env.update(DO_NOT_TRACK='1', NO_COLOR='1')
+@dataclass(frozen=True, repr=False)
+class Database:
+    url: str
+    password: str
+
+
+def database_password():
+    password = os.environ.get('SUPABASE_DB_PASSWORD')
+    filename = os.environ.get('SUPABASE_DB_PASSWORD_FILE')
+    require((password is None) != (filename is None),
+            'Supply exactly one of SUPABASE_DB_PASSWORD or SUPABASE_DB_PASSWORD_FILE.')
+    if filename is not None:
+        path = Path(filename)
+        require(path.is_absolute() and not path.resolve().is_relative_to(ROOT.resolve()),
+                'Use an absolute password file path outside the checkout.')
+        # Validate the opened file, before reading it. Never follow the final symlink.
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                meta = os.fstat(fd)
+                require(stat.S_ISREG(meta.st_mode) and meta.st_uid == os.getuid()
+                        and stat.S_IMODE(meta.st_mode) in (0o400, 0o600) and meta.st_size <= 4096,
+                        'Use an owner-only regular password file with mode 0400 or 0600.')
+                password = os.read(fd, 4097).decode('utf-8').removesuffix('\n').removesuffix('\r')
+            finally:
+                os.close(fd)
+        except (OSError, UnicodeError):
+            raise Stop('Cannot read the private database password file.') from None
+    require(password and password.strip() and len(password) <= 4096
+            and not any(char in password for char in '\r\n\0'),
+            'A single nonempty database password is required. No login was attempted.')
+    return password
+
+
+def database_for(ref):
+    # Only accept the provider's password-free session pooler for this exact link.
+    # Reconstruct the URI so no options, credentials or alternate hosts can be supplied.
+    pooler = ROOT / 'supabase/.temp/pooler-url'
+    require(not pooler.is_symlink(), 'Invalid pooler file.')
+    if pooler.exists():
+        require(pooler.is_file(), 'Invalid pooler file.')
+        match = re.fullmatch(
+            rf'postgresql://postgres\.{ref}@(aws-[0-9]+-[a-z0-9]+(?:-[a-z0-9]+)*'
+            r'\.pooler\.supabase\.com):5432/postgres\n?', pooler.read_text())
+        require(match, 'Verify the password-free session pooler and project link.')
+        endpoint = f'postgres.{ref}@{match[1]}'
+    else:
+        endpoint = f'postgres@db.{ref}.supabase.co'
+    return Database(f'postgresql://{endpoint}:5432/postgres?sslmode=verify-full', database_password())
+
+
+def run_cli(folder, args, timeout=45, *, database=None):
+    # An explicit database target avoids the CLI's linked-login and Keychain paths.
+    env = dict(PATH=os.environ['PATH'], HOME=str(folder), DO_NOT_TRACK='1', NO_COLOR='1')
+    if database is not None:
+        args = [*args, '--db-url', database.url]
+        env['PGPASSWORD'] = database.password
+        if 'SUPABASE_DB_CA_FILE' in os.environ:
+            ca = Path(os.environ['SUPABASE_DB_CA_FILE'])
+            require(ca.is_absolute() and ca.is_file(), 'Use an absolute database CA file path.')
+            env['PGSSLROOTCERT'] = str(ca)
     with subprocess.Popen([CLI, *args], cwd=folder, env=env, start_new_session=True,
                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT) as child:
         try:
             output, _ = child.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
+        except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
             # The workspace executable starts a native child. Stop both.
-            os.killpg(child.pid, signal.SIGKILL)
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
             child.communicate()
-            raise Stop('Pinned CLI timed out. Verify linked access before retrying.') from None
+            if isinstance(error, KeyboardInterrupt):
+                raise Stop('Pinned CLI interrupted. Verify history before retrying.') from None
+            raise Stop('Pinned CLI timed out. Verify database access before retrying.') from None
         require(child.returncode == 0, 'Pinned CLI failed. Check installation, access and history.')
         return output.decode('utf-8')
 
@@ -62,9 +126,10 @@ def check_history(output, versions):
 
 
 def check_plan(output, pending):
-    listed = re.findall(r'^\s*•\s+(\S+)\s*$', output, re.MULTILINE)
-    require('DRY RUN:' in output and listed == pending and
-            ('Would push these migrations:' if pending else 'Remote database is up to date.') in output,
+    listed = [line.strip() for line in output.splitlines() if line.strip().startswith('•')]
+    require('DRY RUN:' in output and listed == [f'• {name}' for name in pending] and
+            ('Would push these migrations:' in output) == bool(pending) and
+            ('Remote database is up to date.' in output) == (not pending),
             'Dry run disagrees with migration history. Inspect privately.')
 
 
@@ -78,49 +143,85 @@ def require_clean_inputs():
             'Use a clean checkout of the reviewed migrations, config and CLI pin.')
 
 
-def preflight():
+@dataclass(frozen=True)
+class MigrationPlan:
+    folder: Path
+    database: Database
+    files: list[Path]
+    excluded: int = 0
+
+    def pending(self):
+        history = run_cli(self.folder, ['migration', 'list'], database=self.database)
+        pending = check_history(history, [file.name[:14] for file in self.files])
+        plan = run_cli(self.folder, ['db', 'push', '--dry-run', '--skip-vault'], database=self.database)
+        check_plan(plan, [file.name for file in self.files if file.name[:14] in pending])
+        require_clean_inputs()
+        stage = self.folder / 'supabase'
+        directory = stage / 'migrations'
+        require(not directory.is_symlink() and sorted(p.name for p in directory.iterdir()) ==
+                [file.name for file in self.files], 'Staged migration list changed.')
+        for file in [ROOT / 'supabase/config.toml', *self.files]:
+            copy = self.folder / file.relative_to(ROOT)
+            require(not copy.is_symlink() and copy.is_file() and copy.read_bytes() == file.read_bytes(),
+                    'Staged inputs changed. Review the plan again.')
+        return pending
+
+
+@contextmanager
+def reviewed_plan():
     ref = os.environ.get('EXPECTED_SUPABASE_PROJECT_REF', '')
-    require(re.fullmatch('[a-z0-9]{20}', ref) and
-            (ROOT / 'supabase/.temp/project-ref').read_text().strip() == ref,
+    link = ROOT / 'supabase/.temp/project-ref'
+    require(re.fullmatch('[a-z0-9]{20}', ref) and not link.parent.is_symlink()
+            and not link.is_symlink() and link.is_file() and link.read_text().strip() == ref,
             'Confirm EXPECTED_SUPABASE_PROJECT_REF and the local project link.')
     require_clean_inputs()
+    config = ROOT / 'supabase/config.toml'
+    require(config.is_file() and not config.is_symlink(), 'Invalid migration configuration.')
     files = sorted(MIGRATIONS.glob('*.sql'))
     versions = [file.name[:14] for file in files]
     require(files and not MIGRATIONS.is_symlink() and len(set(versions)) == len(files) and
-            all(re.fullmatch(r'[0-9]{14}_[a-z0-9_]+\.sql', file.name) and not file.is_symlink()
+            all(re.fullmatch(r'[0-9]{14}_[a-z0-9_]+\.sql', file.name) and file.is_file() and not file.is_symlink()
                 for file in files), 'Invalid or duplicate migration names.')
     baseline = os.environ.get('REVIEWED_FIRST_MIGRATION', versions[0])
     require(baseline in versions, 'Unknown first migration.')
     start = versions.index(baseline)
-    # Use an isolated link and only the reviewed suffix. Never modify the operator checkout.
+    database = database_for(ref)
+    # Stage only the reviewed suffix. No CLI login, linked metadata or password files.
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / 'supabase'
-        (root / '.temp').mkdir(parents=True)
-        (root / '.temp/project-ref').write_text(ref)
-        (root / 'migrations').mkdir()
-        (root / 'config.toml').write_bytes((ROOT / 'supabase/config.toml').read_bytes())
+        (root / 'migrations').mkdir(parents=True)
+        (root / 'config.toml').write_bytes(config.read_bytes())
         for file in files[start:]:
             (root / 'migrations' / file.name).write_bytes(file.read_bytes())
         pin = json.loads((ROOT / 'tools/db/package.json').read_text())['devDependencies']['supabase']
         require(run_cli(tmp, ['--version']).splitlines()[0].strip() == pin,
                 'CLI version differs from the workspace pin.')
-        history = run_cli(tmp, ['migration', 'list', '--linked'])
-        pending = check_history(history, versions[start:])
-        plan = run_cli(tmp, ['db', 'push', '--linked', '--dry-run', '--skip-vault'])
-        check_plan(plan, [file.name for file in files if file.name[:14] in pending])
-        require_clean_inputs()
-        print(f'Validated {len(files)-start-len(pending)} recorded versions. Excluded {start} earlier files.')
+        yield MigrationPlan(Path(tmp), database, files[start:], start)
+
+
+def preflight():
+    with reviewed_plan() as plan:
+        pending = plan.pending()
+        print(f'Validated {len(plan.files)-len(pending)} recorded versions. Excluded {plan.excluded} earlier files.')
         if pending:
             print('Pending versions: ' + ', '.join(pending))
         else:
             print('No pending migrations.')
 
 
-if __name__ == '__main__':
+def main():
+    require(len(sys.argv) == 1, 'This check takes no arguments.')
+    preflight()
+
+
+def safe_main(action):
     try:
-        require(len(sys.argv) == 1, 'This check takes no arguments.')
-        preflight()
+        action()
     except Stop as error:
         sys.exit(str(error))
-    except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
+    except (OSError, ValueError, KeyError, IndexError, RuntimeError, subprocess.SubprocessError):
         sys.exit('Cannot verify the linked project. Check the pin, link and workspace files.')
+
+
+if __name__ == '__main__':
+    safe_main(main)

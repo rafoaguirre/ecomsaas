@@ -56,28 +56,22 @@ buyer=$(sql -c 'select to_jsonb(p) from public.profiles p')
 [[ $(sql -c "select to_regclass('public.checkout_conflicts') is null") == t ]]
 
 cp supabase/migrations/*.sql "$work/supabase/migrations/"
-check_preflight() (
-  cd "$work"
-  run_cli() {
-    env -i PATH="$PATH" HOME="$work" DO_NOT_TRACK=1 NO_COLOR=1 PGSSLMODE=disable PGPASSWORD="$password" \
-      "$cli" "$@" --db-url "postgresql://postgres@$address/postgres"
-  }
-  run_cli migration list > history 2>&1
-  run_cli db push --dry-run --skip-vault > plan 2>&1
-  python3 -B - "$OLDPWD/scripts/ops" "$1" <<'PYTHON'
-import sys
-from pathlib import Path
-sys.path.insert(0, sys.argv[1])
-from migration_preflight import check_history, check_plan
-files = sorted(Path('supabase/migrations').glob('*.sql'))
-pending = check_history(Path('history').read_text(), [p.name[:14] for p in files])
-assert len(pending) == int(sys.argv[2])
-check_plan(Path('plan').read_text(), [p.name for p in files if p.name[:14] in pending])
-PYTHON
-)
-check_preflight 2
-push_migrations
-check_preflight 0
+release_test() {
+  env -i PATH="$PATH" HOME="$work" SUPABASE_DB_PASSWORD="$password" \
+    python3 -B test/db/cli-preflight.py "$address" "$1"
+}
+release_test plaintext
+# Use a one-day local certificate. No external trust store or linked credentials.
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$work/server.key" -out "$work/server.crt" \
+  -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' -days 1 2>/dev/null
+docker exec -i "$cid" sh -ec 'umask 077; cat >/tmp/server.key; chown postgres /tmp/server.key' < "$work/server.key"
+docker exec -i "$cid" sh -ec 'cat >/tmp/server.crt' < "$work/server.crt"
+sql -c "alter system set ssl_cert_file='/tmp/server.crt'"
+sql -c "alter system set ssl_key_file='/tmp/server.key'"
+sql -c "alter system set ssl=on"
+sql -c 'select pg_reload_conf()' >/dev/null
+[[ $(sql -c 'show ssl') == on ]]
+release_test tls
 [[ $(sql -c "select last_error, email_attempts, email_suspended from public.notification_deliveries
   where idempotency_key='existing'") == 'preserved|0|f' ]]
 [[ $(sql -c 'set role service_role; select public.backend_ready_20261224() and public.backend_ready_20261225() and public.backend_ready_20261226()') == t ]]
