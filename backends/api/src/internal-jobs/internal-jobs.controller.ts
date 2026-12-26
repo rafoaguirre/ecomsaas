@@ -1,3 +1,5 @@
+import { traceOperation, traceReconciliation } from '@ecomsaas/infrastructure/tracing';
+import { requestId } from '../common/middleware/request-logger.middleware';
 import { OrderEmailRelay } from '../email/order-email-relay';
 import { Controller, Inject, Optional, Logger, Post, UseGuards } from '@nestjs/common';
 import type { JobDispatcher } from '@ecomsaas/application/ports';
@@ -36,16 +38,19 @@ export class InternalJobsController {
   @Post('payment-reconciliation')
   async runPaymentReconciliation() {
     const triggeredAt = new Date().toISOString();
-    this.logger.log(`Internal job triggered: payment-reconciliation at ${triggeredAt}`);
-
-    const result = this.automationQueue
+    const links = { requestId: requestId() };
+    const dispatcher = this.automationQueue;
+    const result = dispatcher
       ? {
           queued: true,
-          ...(await this.automationQueue.dispatch(WORKER_JOBS.PAYMENT_RECONCILIATION, {
-            triggeredAt,
-          })),
+          ...(await traceOperation(
+            'reconciliation.dispatch',
+            links,
+            () => dispatcher.dispatch(WORKER_JOBS.PAYMENT_RECONCILIATION, { triggeredAt }),
+            (receipt) => ({ outcome: 'queued', reconciliationJob: receipt.jobId })
+          )),
         }
-      : await this.paymentReconciliation.execute({ triggeredAt });
+      : await traceReconciliation(this.paymentReconciliation, triggeredAt, links);
     // Process receipts first, then relay any committed transitions.
     await this.emailRelay?.flush();
     return {

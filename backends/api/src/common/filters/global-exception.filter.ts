@@ -1,11 +1,5 @@
-import {
-  ExceptionFilter,
-  Catch,
-  ArgumentsHost,
-  HttpException,
-  HttpStatus,
-  Logger,
-} from '@nestjs/common';
+import { ExceptionFilter, Catch, ArgumentsHost, HttpException, HttpStatus } from '@nestjs/common';
+import { PublicServiceUnavailableException } from '../public-service-unavailable.exception';
 import { FieldValidationException } from '../pipes/zod-validation.pipe';
 import { DomainError } from '@ecomsaas/domain';
 import type { Request, Response } from 'express';
@@ -42,8 +36,6 @@ function isDomainError(error: unknown): error is DomainError {
  */
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
-  private readonly logger = new Logger(GlobalExceptionFilter.name);
-
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
@@ -70,11 +62,13 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       details = exception.details;
     }
 
+    // The request middleware records the status and opaque ID. Exception messages,
+    // stack traces and URLs can contain sensitive upstream and customer data.
     if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
-      this.logger.error(
-        `${request.method} ${request.url} → ${String(status)}`,
-        exception instanceof Error ? exception.stack : undefined
-      );
+      if (!(exception instanceof PublicServiceUnavailableException))
+        message = 'Internal server error';
+      details = undefined;
+      code = undefined;
     }
 
     response.status(status).json({
@@ -83,7 +77,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       ...(code && { code }),
       ...(details && { details }),
       timestamp: new Date().toISOString(),
-      path: request.url,
+      path: request.url.split(/[?#]/, 1)[0],
     });
   }
 }

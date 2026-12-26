@@ -4,15 +4,12 @@ import type { Queue } from '@ecomsaas/infrastructure/queue';
 import type {
   ProcessLowStockAlertsInput,
   ProcessLowStockAlertsResult,
-  ProcessPaymentReconciliationInput,
-  ProcessPaymentReconciliationResult,
+  ProcessPaymentReconciliation,
   ProcessStaleOrderCleanupInput,
   ProcessStaleOrderCleanupResult,
 } from '@ecomsaas/application/use-cases';
 
-export interface PaymentReconciliationJobRunner {
-  execute(input: ProcessPaymentReconciliationInput): Promise<ProcessPaymentReconciliationResult>;
-}
+export type PaymentReconciliationJobRunner = Pick<ProcessPaymentReconciliation, 'execute'>;
 
 export interface LowStockAlertJobRunner {
   execute(input: ProcessLowStockAlertsInput): Promise<ProcessLowStockAlertsResult>;

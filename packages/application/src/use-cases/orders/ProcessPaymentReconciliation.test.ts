@@ -128,6 +128,22 @@ describe('ProcessPaymentReconciliation', () => {
     expect(store.savePaymentOutcome).toHaveBeenCalledOnce();
   });
 
+  it('isolates per-order diagnostics from payment decisions and aggregate retries', async () => {
+    const report = vi.fn(() => {
+      throw new Error('reporting unavailable');
+    });
+    vi.mocked(store.savePaymentOutcome).mockRejectedValueOnce(new Error('ledger offline'));
+    await expect(useCase.execute({ triggeredAt }, report)).rejects.toThrow('ledger offline');
+    expect(await useCase.execute({ triggeredAt }, report)).toMatchObject({ ordersConfirmed: 1 });
+    vi.mocked(store.savePaymentOutcome).mockResolvedValue('conflict');
+    expect(await useCase.execute({ triggeredAt }, report)).toMatchObject({ ordersSkipped: 1 });
+    expect(report.mock.calls).toEqual([
+      ['order-1', 'error'],
+      ['order-1', 'confirmed'],
+      ['order-1', 'skipped'],
+    ]);
+  });
+
   it('retries an aborted outcome with the same observation key', async () => {
     vi.mocked(store.savePaymentOutcome).mockRejectedValueOnce(
       new Error('ledger transaction failed')

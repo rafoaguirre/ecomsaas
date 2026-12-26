@@ -4,7 +4,8 @@ import type {
   NotificationDeliveryStore,
 } from '@ecomsaas/application/ports';
 import { NotificationDeliveryBusyError } from '@ecomsaas/application/ports';
-import type { JobConsumerRegistry } from '../queue';
+import type { JobConsumerRegistry, Job } from '../queue';
+import { traceCommerce } from '../tracing/CommerceTrace';
 import { PermanentJobError } from '../queue/PermanentJobError';
 import { EmailError, UncertainEmailDeliveryError } from './ResendEmailSender';
 import { emailTemplates } from './templates';
@@ -59,15 +60,13 @@ export class EmailJobHandlers {
 
     // Order confirmation handler
     this.queue.process<OrderConfirmationJobData>(EMAIL_JOBS.ORDER_CONFIRMATION, async (job) => {
-      await this.sendIdempotentEmail({
+      await this.deliver(job, {
         channel: EMAIL_JOBS.ORDER_CONFIRMATION,
         idempotencyKey: job.data.idempotencyKey,
         metadata: {
           orderRef: job.data.orderRef,
           recipientEmail: job.data.customerEmail,
         },
-        onDuplicate: () => this.logger.log('Skipping duplicate order confirmation'),
-        onSuccess: () => this.logger.log('Order confirmation sent'),
         message: () => {
           const html = emailTemplates.orderConfirmation({
             customerName: job.data.customerName,
@@ -89,7 +88,7 @@ export class EmailJobHandlers {
 
     // Order status update handler
     this.queue.process<OrderStatusUpdateJobData>(EMAIL_JOBS.ORDER_STATUS_UPDATE, async (job) => {
-      await this.sendIdempotentEmail({
+      await this.deliver(job, {
         channel: EMAIL_JOBS.ORDER_STATUS_UPDATE,
         idempotencyKey: job.data.idempotencyKey,
         metadata: {
@@ -97,8 +96,6 @@ export class EmailJobHandlers {
           recipientEmail: job.data.customerEmail,
           nextStatus: job.data.newStatus,
         },
-        onDuplicate: () => this.logger.log('Skipping duplicate status update'),
-        onSuccess: () => this.logger.log('Order status email sent'),
         message: () => {
           const html = emailTemplates.orderStatusUpdate({
             customerName: job.data.customerName,
@@ -122,14 +119,33 @@ export class EmailJobHandlers {
     this.logger.log('Email job handlers registered');
   }
 
-  private async sendIdempotentEmail(input: {
-    channel: string;
-    idempotencyKey: string;
-    metadata?: Record<string, unknown>;
-    onDuplicate: () => void;
-    onSuccess: () => void;
-    message: () => EmailMessage;
-  }): Promise<void> {
+  private async deliver(job: Job, input: OrderEmail): Promise<void> {
+    const links = {
+      notification: input.idempotencyKey,
+      emailJob: job.id,
+      attemptNumber: job.attempts + 1,
+    };
+    traceCommerce('notification.delivery', 'started', links);
+    try {
+      const outcome = await this.sendIdempotentEmail(input);
+      traceCommerce('notification.delivery', outcome, links);
+    } catch (error) {
+      // A separate bundle can own the delivery store. Match the same retry
+      // signals as the queue, without retaining the exception in the trace.
+      const outcome =
+        error instanceof Error && error.name === 'PermanentJobError'
+          ? error.message === 'Delivery hold could not be recorded'
+            ? 'hold_failed'
+            : 'held'
+          : error instanceof Error && error.name === 'NotificationDeliveryBusyError'
+            ? 'deferred'
+            : 'error';
+      traceCommerce('notification.delivery', outcome, links);
+      throw error;
+    }
+  }
+
+  private async sendIdempotentEmail(input: OrderEmail): Promise<'duplicate' | 'sent'> {
     const claimed = await this.deliveryStore.claim({
       channel: input.channel,
       idempotencyKey: input.idempotencyKey,
@@ -141,8 +157,7 @@ export class EmailJobHandlers {
       throw new NotificationDeliveryBusyError(claimed.retryAfterSeconds);
     }
     if (claimed.status === 'already_sent') {
-      input.onDuplicate();
-      return;
+      return 'duplicate';
     }
 
     let accepted = false;
@@ -176,8 +191,15 @@ export class EmailJobHandlers {
       }
       throw failure;
     }
-    input.onSuccess();
+    return 'sent';
   }
+}
+
+interface OrderEmail {
+  channel: string;
+  idempotencyKey: string;
+  metadata: Record<string, unknown>;
+  message: () => EmailMessage;
 }
 
 function deliveryFailure(error: unknown): Error {

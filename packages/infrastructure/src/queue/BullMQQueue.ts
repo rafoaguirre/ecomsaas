@@ -1,3 +1,4 @@
+import { redisErrorReporter } from '../redis-errors';
 import {
   Queue as BullQueue,
   Worker,
@@ -23,12 +24,17 @@ export class BullMQQueue implements Queue, JobDispatcher {
   private worker: Worker | null = null;
   private readonly connection: ConnectionOptions;
   private readonly queueName: string;
+  private readonly deferProcessing: boolean;
+  private readonly reportConsumerError = redisErrorReporter('consumer');
 
   constructor(options: {
     name: string;
     connection: ConnectionOptions;
     defaultJobOptions?: JobsOptions;
+    /** Require startTogether before consuming. Inline consumers start immediately by default. */
+    deferProcessing?: boolean;
   }) {
+    this.deferProcessing = options.deferProcessing ?? false;
     this.queueName = options.name;
     this.connection = options.connection;
     this.queue = new BullQueue(options.name, {
@@ -40,6 +46,7 @@ export class BullMQQueue implements Queue, JobDispatcher {
         removeOnFail: { count: 5000 },
       },
     });
+    this.queue.on('error', redisErrorReporter('producer'));
   }
 
   async add<T = unknown>(name: string, data: T, options?: JobOptions): Promise<string> {
@@ -119,8 +126,46 @@ export class BullMQQueue implements Queue, JobDispatcher {
           throw error;
         }
       },
-      { connection: this.connection }
+      { connection: this.connection, autorun: !this.deferProcessing }
     );
+    this.worker.on('error', this.reportConsumerError);
+  }
+
+  /**
+   * Start deferred consumers as a group. Register all processors first.
+   * A partial connection must not claim work while another queue is unavailable.
+   */
+  static async startTogether(queues: readonly BullMQQueue[]): Promise<void> {
+    try {
+      const clients = await within(
+        10_000,
+        Promise.all(queues.map((queue) => queue.readyClients()))
+      );
+      // A connection that was ready earlier may have dropped during the wait.
+      if (clients.flat().some((client) => client.status !== 'ready')) {
+        throw new QueueError('Redis connection lost during startup');
+      }
+    } catch {
+      // A broken socket must not stall shutdown past the startup deadline.
+      const closing = queues.flatMap(({ queue, worker }) => [worker?.close(true), queue.close()]);
+      await within(1_000, Promise.allSettled(closing)).catch(() => {});
+      throw new QueueError('Redis queue startup failed');
+    }
+
+    for (const queue of queues) {
+      if (queue.worker) void queue.worker.run().catch(queue.reportConsumerError);
+    }
+  }
+
+  private async readyClients() {
+    if (!this.deferProcessing) throw new QueueError('Expected deferred queue startup');
+    await Promise.all([this.queue.waitUntilReady(), this.worker?.waitUntilReady()]);
+    const producer = this.queue.getBackend().client;
+    if (!this.worker) return [await producer];
+    const consumer = this.worker.getBackend();
+    const blocking = consumer.blockingClient;
+    if (!blocking) throw new QueueError('Missing blocking connection');
+    return Promise.all([producer, consumer.client, blocking]);
   }
 
   async size(): Promise<number> {
@@ -145,5 +190,17 @@ export class BullMQQueue implements Queue, JobDispatcher {
   async dispatch<TPayload>(jobName: string, payload: TPayload): Promise<JobDispatchReceipt> {
     const jobId = await this.add(jobName, payload);
     return { jobId };
+  }
+}
+
+async function within<T>(milliseconds: number, work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new QueueError('Redis deadline exceeded')), milliseconds);
+    });
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
   }
 }

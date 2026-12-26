@@ -16,10 +16,14 @@ it.each([
   ['POST', 'stores/shop/checkout/order/recover'],
 ])('forwards only buyer credentials and JSON for %s %s', async (method, path) => {
   vi.stubEnv('INTERNAL_API_URL', 'http://api:3000');
+  const requestId = crypto.randomUUID();
   const fetcher = vi
     .fn()
     .mockResolvedValue(
-      Response.json({ ok: true }, { status: 201, headers: { 'set-cookie': 'private' } })
+      Response.json(
+        { ok: true },
+        { status: 201, headers: { 'set-cookie': 'private', 'x-request-id': requestId } }
+      )
     );
   vi.stubGlobal('fetch', fetcher);
   const route = method === 'GET' ? GET : POST;
@@ -29,6 +33,7 @@ it.each([
       headers: {
         authorization: auth,
         cookie: 'private',
+        'x-request-id': crypto.randomUUID(),
         'cf-access-client-secret': 'private',
         'content-type': 'application/json',
       },
@@ -36,13 +41,31 @@ it.each([
     })
   );
   expect(res.status).toBe(201);
+  expect(res.headers.get('x-request-id')).toBe(requestId);
   expect(res.headers.get('set-cookie')).toBeNull();
   expect(res.headers.get('cache-control')).toContain('no-store');
-  const [url, opts] = fetcher.mock.calls[0]!;
+  const call = fetcher.mock.calls[0];
+  if (!call) throw new Error('Expected the private route to call the API');
+  const [url, opts] = call;
   expect(url).toBe('http://api:3000/api/v1/' + path);
   expect(opts.headers).toEqual({ authorization: auth, 'content-type': 'application/json' });
   expect(opts.redirect).toBe('error');
   if (method === 'POST') expect(await new Response(opts.body).text()).toBe('{}');
+});
+
+it('drops invalid upstream request IDs even on a failed lookup', async () => {
+  vi.stubEnv('INTERNAL_API_URL', 'http://api:3000');
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValue(
+        Response.json({}, { status: 500, headers: { 'x-request-id': 'private-fixture' } })
+      )
+  );
+  const res = await GET(new Request(host + 'orders/fixture', { headers: { authorization: auth } }));
+  expect(res.status).toBe(500);
+  expect(res.headers.get('x-request-id')).toBeNull();
 });
 
 it('refuses webhook, admin, arbitrary and unauthenticated paths locally', async () => {

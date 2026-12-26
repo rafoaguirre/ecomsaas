@@ -200,8 +200,9 @@ Use BullMQ 6 with the supported Bull Board 8 adapter. The [queue upgrade guide](
 
 - **Current roadmap default:** New Relic
 - Rationale: prior team familiarity lowers implementation risk and increases the chance of shipping meaningful APM, browser monitoring, worker instrumentation, and dashboards early
-- M3 starts with request/job correlation and visibility into checkout, recovery, and notification failures, then verifies a small set of useful alerts and latency baselines.
-- The shared tracing package currently provides console/no-op implementations. New Relic APM/browser/worker instrumentation and dashboards remain planned, with account cost and configuration checked before adoption.
+- [Checkout diagnostics](CHECKOUT_DIAGNOSTICS.md) use a restricted JSON writer. The generic console tracer accepts arbitrary attributes and error text, so it is unsuitable for payment payloads. Keep request context in the API and report normalized outcomes across application boundaries.
+- Existing order and event identities support correlation without changing queue payloads. Display references can repeat between stores. A best-effort batch read links committed outbox events to internal orders independently of delivery.
+- Inspect a private deployment trace before adding an exporter. New Relic integration, dashboards, alerts and performance baselines remain planned. Review account cost and data handling before enabling any export.
 
 ### API Compatibility
 
@@ -242,7 +243,7 @@ packages/
     ├── queue/           # JobQueue interface + BullMQ adapter (in-memory fallback)
     ├── database/        # Supabase client factory + SQL interface/stub
     ├── storage/         # S3-compatible and in-memory adapters
-    └── tracing/         # Console/no-op tracing; exporter integration planned
+    └── tracing/         # Commerce events and generic tracers
 ```
 
 ## Public portfolio boundary

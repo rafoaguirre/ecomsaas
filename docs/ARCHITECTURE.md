@@ -351,6 +351,8 @@ The API and worker use the [BullMQ 6 adapter](../packages/infrastructure/src/que
 - Bull Board admin dashboard at `/admin/queues` (HTTP Basic Auth required, disabled without a password)
 - Worker has graceful shutdown on SIGTERM/SIGINT, Docker Compose service with Redis health dependency
 
+**Checkout diagnostics.** The API owns the request context and issues an opaque response ID to the private storefront. Application use cases return payment outcomes or report per-order reconciliation decisions. The API and worker translate these into [restricted JSON records](CHECKOUT_DIAGNOSTICS.md). They correlate verified events, orders and jobs using existing identifiers. The domain and application packages have no dependency on HTTP context, logging transports or a monitoring vendor.
+
 ### 7. Monorepo with Turborepo
 
 **Decision:** Single repository for entire platform

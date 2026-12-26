@@ -75,7 +75,7 @@ export async function createTestApp(options: CreateTestAppOptions = {}): Promise
   }
 
   const moduleRef = await builder.compile();
-  const app = moduleRef.createNestApplication();
+  const app = moduleRef.createNestApplication({ rawBody: true });
   await app.init();
 
   return {

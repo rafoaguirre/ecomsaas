@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException, Inject, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, NotFoundException, Inject, Injectable } from '@nestjs/common';
 import {
   PlaceOrder,
   ConfirmOrder,
@@ -30,6 +30,8 @@ import type {
 } from '@ecomsaas/contracts';
 import { FulfillmentType, PaymentMethod } from '@ecomsaas/domain';
 import { createHash } from 'node:crypto';
+import { traceCommerce, traceOperation } from '@ecomsaas/infrastructure/tracing';
+import { requestId } from '../common/middleware/request-logger.middleware';
 
 import type { AuthUser } from '../auth/types/auth-user';
 import { ORDER_REPOSITORY } from '../orders/order.tokens';
@@ -71,8 +73,6 @@ function orderIdForAttempt(buyerId: string, storeId: string, attemptId: string) 
 }
 @Injectable()
 export class CheckoutService {
-  private readonly logger = new Logger(CheckoutService.name);
-
   constructor(
     @Inject(PlaceOrder) private readonly placeOrder: PlaceOrder,
     @Inject(ConfirmOrder) private readonly confirmOrder: ConfirmOrder,
@@ -94,12 +94,18 @@ export class CheckoutService {
     orderId: string,
     user: AuthUser
   ): Promise<CheckoutCancellationResponse> {
-    return new CancelCheckout(this.paymentRepository, this.paymentGateway).execute({
-      ...body,
-      userId: user.id,
-      storeId: storeId.toLowerCase(),
-      orderId: orderId.toLowerCase(),
-    });
+    return traceOperation(
+      'checkout.cancel',
+      { requestId: requestId() },
+      () =>
+        new CancelCheckout(this.paymentRepository, this.paymentGateway).execute({
+          ...body,
+          userId: user.id,
+          storeId: storeId.toLowerCase(),
+          orderId: orderId.toLowerCase(),
+        }),
+      (result) => ({ outcome: result.kind, order: orderId.toLowerCase() })
+    );
   }
 
   async recover(
@@ -108,18 +114,24 @@ export class CheckoutService {
     orderId: string,
     user: AuthUser
   ): Promise<CheckoutRecoveryResponse> {
-    return new RecoverCheckout(
-      this.orderRepository,
-      this.paymentGateway,
-      this.paymentRepository,
-      this.idGen,
-      shippingFingerprint
-    ).execute({
-      ...body,
-      userId: user.id,
-      storeId: storeId.toLowerCase(),
-      orderId: orderId.toLowerCase(),
-    });
+    return traceOperation(
+      'checkout.recover',
+      { requestId: requestId() },
+      () =>
+        new RecoverCheckout(
+          this.orderRepository,
+          this.paymentGateway,
+          this.paymentRepository,
+          this.idGen,
+          shippingFingerprint
+        ).execute({
+          ...body,
+          userId: user.id,
+          storeId: storeId.toLowerCase(),
+          orderId: orderId.toLowerCase(),
+        }),
+      (result) => ({ outcome: result.kind, order: orderId.toLowerCase() })
+    );
   }
 
   async findAttempt(
@@ -129,21 +141,31 @@ export class CheckoutService {
   ): Promise<CheckoutAttemptResponse> {
     storeId = storeId.toLowerCase();
     const placement = orderIdForAttempt(user.id, storeId, attemptId);
-    const order = await this.orderRepository.findById(placement);
-    const conflict = order.isErr()
-      ? await this.orderRepository.findCheckoutConflict(placement, user.id, storeId)
-      : undefined;
-    const id = conflict ?? placement;
-    const found = conflict ? await this.orderRepository.findById(conflict) : order;
-    if (
-      found.isErr() ||
-      found.value.id !== id ||
-      found.value.userId !== user.id ||
-      found.value.storeId !== storeId ||
-      found.value.metadata.paymentSetup !== 'started'
-    )
-      throw new NotFoundException('Checkout attempt not found');
-    return conflict ? { conflictOrderId: id } : { orderId: id };
+    return traceOperation(
+      'checkout.lookup',
+      { requestId: requestId(), attempt: placement },
+      async () => {
+        const order = await this.orderRepository.findById(placement);
+        const conflict = order.isErr()
+          ? await this.orderRepository.findCheckoutConflict(placement, user.id, storeId)
+          : undefined;
+        const id = conflict ?? placement;
+        const found = conflict ? await this.orderRepository.findById(conflict) : order;
+        if (
+          found.isErr() ||
+          found.value.id !== id ||
+          found.value.userId !== user.id ||
+          found.value.storeId !== storeId ||
+          found.value.metadata.paymentSetup !== 'started'
+        )
+          throw new NotFoundException('Checkout attempt not found');
+        return conflict ? { conflictOrderId: id } : { orderId: id };
+      },
+      (result) =>
+        'conflictOrderId' in result
+          ? { outcome: 'conflict', order: result.conflictOrderId }
+          : { outcome: 'found', order: result.orderId }
+    );
   }
 
   /**
@@ -162,28 +184,39 @@ export class CheckoutService {
     storeId = storeId.toLowerCase();
     const checkoutId = orderIdForAttempt(user.id, storeId, attemptId);
     const fingerprint = purchaseFingerprint(purchase);
-    const session = await new StartCheckout(
-      this.placeOrder,
-      this.orderRepository,
-      this.paymentGateway,
-      this.paymentRepository
-    ).execute({
-      checkoutId,
-      resumeOrderId,
-      fingerprint,
-      storeId,
-      userId: user.id,
-      items: body.items,
-      paymentMethod: body.payment.method,
-      metadata: body.metadata,
-      notes: body.notes,
-      fulfillment: {
-        ...body.fulfillment,
-        scheduledFor: body.fulfillment.scheduledFor
-          ? new Date(body.fulfillment.scheduledFor)
-          : undefined,
-      },
-    });
+    // The placement ID is derived from buyer, store and attempt, not from the
+    // caller's attempt UUID alone. It also joins failed setup to a later retry.
+    const session = await traceOperation(
+      resumeOrderId ? 'checkout.resume' : 'checkout.create',
+      { requestId: requestId(), attempt: checkoutId, order: checkoutId },
+      () =>
+        new StartCheckout(
+          this.placeOrder,
+          this.orderRepository,
+          this.paymentGateway,
+          this.paymentRepository
+        ).execute({
+          checkoutId,
+          resumeOrderId,
+          fingerprint,
+          storeId,
+          userId: user.id,
+          items: body.items,
+          paymentMethod: body.payment.method,
+          metadata: body.metadata,
+          notes: body.notes,
+          fulfillment: {
+            ...body.fulfillment,
+            scheduledFor: body.fulfillment.scheduledFor
+              ? new Date(body.fulfillment.scheduledFor)
+              : undefined,
+          },
+        }),
+      (result) => ({
+        outcome: 'paid' in result && result.paid ? 'paid' : 'ready',
+        intent: result.paymentIntentId,
+      })
+    );
     return {
       ...session,
       clientSecret: (session.providerData as Record<string, unknown>).clientSecret as
@@ -196,15 +229,28 @@ export class CheckoutService {
    * Handle provider webhook events using normalized PaymentEvent.
    */
   async handleWebhookEvent(payload: Uint8Array, signature: string): Promise<void> {
-    const event = this.paymentGateway.parseWebhookEvent(payload, signature);
-
-    await new HandlePaymentEvent(
+    const links = { requestId: requestId() };
+    let event;
+    try {
+      event = this.paymentGateway.parseWebhookEvent(payload, signature);
+    } catch (error) {
+      traceCommerce('payment.webhook', 'rejected', links);
+      throw error;
+    }
+    const payment =
+      event.kind === 'Unknown' ? {} : { order: event.orderId, intent: event.providerPaymentId };
+    const handler = new HandlePaymentEvent(
       this.confirmOrder,
       this.orderRepository,
       this.paymentRepository,
       this.webhookEventLog,
-      this.idGen,
-      this.logger
-    ).execute(event);
+      this.idGen
+    );
+    await traceOperation(
+      'payment.webhook',
+      { ...links, ...payment, webhook: event.providerEventId },
+      () => handler.execute(event),
+      (outcome) => ({ outcome })
+    );
   }
 }

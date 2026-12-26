@@ -111,17 +111,17 @@ An untested scale deployment is described as a reference, without capacity claim
 
 ### M3 — Operational visibility and measured performance
 
-**Status** In progress. The first changes below have local regression coverage. Deployment verification, tracing and operational dashboards remain open.
+**Status** In progress. The selected test release passed health, recovery and operator access checks. The first checkout trace has isolated coverage. Verify it in a private release before closing that step. Operator visibility, alerts, performance and security checks remain open.
 
 - [x] Bound concurrent [dependency probes](../backends/api/src/health/health.controller.ts) and report sanitized failure and recovery transitions.
 - [x] Give [health checks](PORTAINER_DEPLOYMENT.md#health-diagnostics) a separate per-client limit, share overlapping probes and verify [independent recovery](../backends/api/test/e2e/health.e2e.spec.ts) for health and checkout.
 - [x] Limit [order email claims and redispatch](../supabase/migrations/20261226000001_email_retry_limits.sql), [hold uncertain receipts and reuse provider keys](../packages/infrastructure/src/email/EmailJobHandlers.test.ts). Document [failed-job retention and recovery](PORTAINER_DEPLOYMENT.md#order-email-holds).
 - [x] Check [linked migration history](../README.md#database-setup) and detect container replacement or restart during [release preparation](../scripts/ops/release_portainer.py), even when the container ID stays the same.
 - [x] Exercise [noninteractive database access](../README.md#upgrade-an-existing-project) with restricted password files and [reject stale migration approvals](../test/db/cli-preflight.py) on a disposable TLS database.
-- [ ] Verify the operator's new connection on the selected project with a read-only preflight. Rehearse with backups, review held deliveries and verify overlapping health checks during the next approved release.
-
-- [ ] Carry request, checkout-attempt, order, and job correlation IDs across API, provider/webhook, queue, and worker paths without logging credentials or payment secrets.
-- [ ] Implement the smallest useful subset of Phase 11.1 telemetry and inspect a checkout trace end-to-end. Choose/configure the telemetry backend within the environment's budget.
+- [x] Repeat the pinned read-only preflight without interactive login. The test release verified backup checksums, an offline restore, unchanged held deliveries, independent Docker health checks and recovery after a rate-limited burst.
+- [x] Link requests, scoped attempts, orders, payment decisions, verified webhooks and background jobs with [restricted structured traces](CHECKOUT_DIAGNOSTICS.md). The [isolated checkout test](../backends/api/test/e2e/commerce-trace.e2e.spec.ts) covers concurrent buyers, matching store-local references, signature rejection, replay and delivery.
+- [x] Sanitize Redis error events and [verify worker startup](../scripts/ops/tests/worker-startup.test.mjs) against rejected and unresponsive connections. Defer consumption and scheduling until all enabled queues are ready.
+- [ ] Inspect the trace from a deployed private checkout through webhook, queue and worker. Select and configure the smallest useful Phase 11.1 monitoring integration within budget.
 - [ ] Surface unresolved payment setup, reconciliation failures, expired notification leases, email delivery failures, and queue retries/backlog to an operator with a remediation runbook.
 - [ ] Add a small dashboard for checkout errors/latency, webhook processing, and job/notification health; trigger at least one useful alert deliberately.
 - [ ] Establish reproducible checkout and order-list load baselines with stated dataset, concurrency, p95 latency, error rate, and database/provider-call counts. Set acceptance budgets from the intended demo workload before claiming scale.
@@ -143,7 +143,7 @@ follow-up work. Expand instrumentation only when it answers an operational quest
 - [x] Verify test vendor signup through the first listing, including a fresh confirmation email, sign-out, duplicate slug correction, a second setup tab and returning-vendor routing. Replay checks covered lost responses.
 - [x] Add [inventory controls](PORTFOLIO_DEMO.md#manage-inventory) and protect stock edits against reservations and releases. Cover direct links to hidden catalog entries and retryable failures with local browser checks.
 - [x] Preserve vendor drafts on failed saves. [Browser tests](../test/browser/inventory-retry.test.mjs) cover rejected creates and edits, zero stock on retry and the reload requirement after a conflict.
-- [ ] Repeat the [inventory and hidden-link checks](PORTFOLIO_DEMO.md#check-vendor-onboarding) in the next private test release.
+- [x] Verify [inventory and hidden links](PORTFOLIO_DEMO.md#check-vendor-onboarding) in a private release. The dashboard and buyer pages reflected the final reservation, stale edits, one cancellation release, and missing-page recovery after hiding the listing and store.
 - [ ] Before onboarding real sellers, approve the public business address policy. The public store API and invoice include the full address. If only locality should be public, revise the public contract, mapper and database read policies, then verify invoices separately.
 - [ ] Obtain approved Privacy Policy and Terms of Service content or destinations. Restore the footer links and verify both while signed out.
 
@@ -324,7 +324,7 @@ for a particular release candidate.
 
 **Goal:** Provide shared adapters and runtime utilities consumed by API and worker through application ports.
 
-**Status:** Foundation and the Redis, BullMQ, Supabase client, S3-compatible storage, email, and secrets adapters are implemented. Tracing remains console/noop pending M3 instrumentation.
+**Status:** Foundation and the Redis, BullMQ, Supabase client, S3-compatible storage, email, and secrets adapters are implemented. Checkout and related jobs emit structured diagnostics. External monitoring remains planned.
 
 **Deliverables:**
 
@@ -336,7 +336,7 @@ for a particular release candidate.
 - [x] `packages/infrastructure/queue/` — Queue interface with in-memory reference implementation
 - [x] `packages/infrastructure/database/` — Database interface with stub reference implementation
 - [x] `packages/infrastructure/storage/` — Object storage interface with in-memory reference implementation
-- [x] `packages/infrastructure/tracing/` — Tracer interface with console/noop reference implementations
+- [x] [Tracing](../packages/infrastructure/src/tracing/) includes a restricted commerce event writer and generic console and no-op adapters.
 - [x] Adapter tests and documentation (README + JSDoc)
 
 **Current adapter evidence and remaining work:**
@@ -345,7 +345,7 @@ for a particular release candidate.
 - Supabase repositories use `createSupabaseClient`; the generic SQL `Database` interface remains a stub/reference implementation. Migrations are SQL files applied with the Supabase CLI.
 - S3-compatible object storage is implemented; the [vendor editor](../clients/vendor/src/app/dashboard/products/image-field.tsx) uses it through the API when enabled.
 - API/worker secrets preload and local environment loading are implemented.
-- The tracing package exports console/noop implementations; provider-backed tracing and request/job correlation remain M3 work.
+- [Checkout diagnostics](CHECKOUT_DIAGNOSTICS.md) use local JSON output. Provider-backed monitoring and private release verification remain M3 work.
 
 **Dependencies:** None (independent of other sub-phases)
 
@@ -1283,7 +1283,7 @@ idle floor. No profile guarantees zero total installation cost.
 
 **Deliverables:**
 
-- [ ] Standardize request and correlation IDs across API, worker, and queued jobs
+- [x] Standardize request and correlation IDs for the checkout API, reconciliation and queued order emails. See [checkout diagnostics](CHECKOUT_DIAGNOSTICS.md).
 - [ ] Add New Relic APM to NestJS API
 - [ ] Add New Relic browser monitoring to both Next.js apps
 - [ ] Instrument worker lifecycle, job execution, retries, and failures
@@ -1418,7 +1418,7 @@ Each phase should meet:
 ## Next Steps
 
 1. Keep account and payment flows behind Access. Repeat the [guest checks](PUBLIC_PORTFOLIO.md) after changes to public routes. Check the [vendor journey](PORTFOLIO_DEMO.md#check-vendor-onboarding) before inviting sellers.
-2. Verify the M3 release checks and notification holds in an approved test upgrade. Repeat the [M2 checkout checks](STRIPE_SETUP.md#private-checkout-acceptance) after payment changes.
-3. Trace one checkout across the API, webhook and worker. Exercise a failure alert. Measure performance before broad optimization or scale claims.
+2. Inspect a [checkout trace](CHECKOUT_DIAGNOSTICS.md) in the next approved private release. Preserve notification holds. Repeat the [M2 checkout checks](STRIPE_SETUP.md#private-checkout-acceptance) after payment changes.
+3. Surface unresolved payments and job failures. Exercise a failure alert. Measure performance before broad optimization or scale claims.
 4. Finish the M4 commerce demo and currency-correct metrics before introducing the bounded read-only copilot.
 5. Re-estimate at milestone boundaries. Pull additional Phase 8–11 work only after the active slice's exit criteria are met and its user value is explicit.

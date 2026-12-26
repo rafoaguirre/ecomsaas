@@ -30,9 +30,17 @@ async function forward(request: Request) {
     const response = await fetch(serverApiOrigin() + pathname, options);
     if (!response.headers.get('content-type')?.startsWith('application/json'))
       return new Response(null, { status: 502 });
+    // Only return an API-generated, well-formed support reference to the buyer.
+    const id = response.headers.get('x-request-id');
+    const headers = new Headers({
+      'Content-Type': 'application/json',
+      'Cache-Control': 'private, no-store',
+    });
+    if (id && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id))
+      headers.set('X-Request-Id', id);
     return new Response(response.body, {
       status: response.status,
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' },
+      headers,
     });
   } catch {
     return new Response(null, { status: 502 });

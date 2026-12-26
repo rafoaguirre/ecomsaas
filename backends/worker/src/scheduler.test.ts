@@ -76,7 +76,10 @@ describe('startScheduler', () => {
     await vi.advanceTimersByTimeAsync(2000);
 
     expect(queue.add).toHaveBeenCalled();
-    expect(logger.error).toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      'Failed to enqueue scheduled job: cron.payment-reconciliation'
+    );
+    expect(JSON.stringify(logger.error.mock.calls)).not.toContain('Redis down');
 
     stop();
   });

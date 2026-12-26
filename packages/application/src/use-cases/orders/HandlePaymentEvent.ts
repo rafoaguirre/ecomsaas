@@ -14,29 +14,20 @@ export class HandlePaymentEvent {
     private readonly orderRepository: Pick<OrderRepository, 'findById'>,
     private readonly paymentRepository: Pick<PaymentRepository, 'record'>,
     private readonly webhookEventLog: WebhookEventLog,
-    private readonly idGen: IdGenerator,
-    private readonly logger: {
-      log(message: string): void;
-      warn(message: string): void;
-      debug(message: string): void;
-    }
+    private readonly idGen: IdGenerator
   ) {}
 
-  async execute(event: PaymentEvent): Promise<void> {
-    // Durable idempotency: skip already-processed events
+  async execute(
+    event: PaymentEvent
+  ): Promise<'duplicate' | 'review' | 'confirmed' | 'failed' | 'pending' | 'ignored'> {
     if (await this.webhookEventLog.isDuplicate(event.provider, event.providerEventId)) {
-      this.logger.log(`Duplicate webhook event skipped: ${event.kind} (${event.providerEventId})`);
-      return;
+      return 'duplicate';
     }
-
-    this.logger.log(`Payment event: ${event.kind} (${event.providerEventId})`);
+    let outcome: 'review' | 'confirmed' | 'failed' | 'pending' | 'ignored' = 'ignored';
 
     switch (event.kind) {
       case 'PaymentConfirmed': {
-        if (!event.orderId) {
-          this.logger.warn('PaymentConfirmed without orderId');
-          break;
-        }
+        if (!event.orderId) break;
 
         const result = await this.confirmOrder.execute({
           orderId: event.orderId,
@@ -52,11 +43,8 @@ export class HandlePaymentEvent {
           throw new Error(`Failed to confirm order ${event.orderId}: ${result.error.message}`);
         }
 
-        if (result.value.payment.status === PaymentStatus.ReviewRequired) {
-          this.logger.warn(`Payment review required for order ${event.orderId}`);
-        } else {
-          this.logger.log(`Order ${event.orderId} confirmed via webhook`);
-        }
+        outcome =
+          result.value.payment.status === PaymentStatus.ReviewRequired ? 'review' : 'confirmed';
         break;
       }
 
@@ -90,23 +78,19 @@ export class HandlePaymentEvent {
 
           const recordResult = await this.paymentRepository.record(failedPayment);
           if (recordResult.isErr()) throw recordResult.error;
-          this.logger.warn(`Payment failed for order ${event.orderId}`);
+          outcome = 'failed';
         }
         break;
       }
-
       case 'PaymentPending':
-        this.logger.log(
-          `Payment pending for order ${event.orderId ?? 'unknown'} (${event.providerPaymentId})`
-        );
+        outcome = 'pending';
         break;
-
       case 'Unknown':
-        this.logger.debug(`Unhandled provider event type: ${event.rawType}`);
         break;
     }
 
     // Record event only after successful processing
     await this.webhookEventLog.record(event.provider, event.providerEventId, event.kind);
+    return outcome;
   }
 }
