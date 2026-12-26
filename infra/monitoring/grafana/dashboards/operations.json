@@ -1,7 +1,7 @@
 {
   "uid": "ecomsaas-operations",
   "title": "EcomSaaS · Operational health",
-  "description": "Private aggregate counts. Check collection and sample age before acting. A gap is unknown, never zero.",
+  "description": "Private aggregate counts. Findings and history use one-minute evaluations. A gap is unknown, never zero.",
   "tags": ["ecomsaas", "operations"],
   "timezone": "utc",
   "schemaVersion": 39,
@@ -35,7 +35,7 @@
         "w": 4,
         "h": 4
       },
-      "description": "If collection fails, all remaining counts describe the last successful read.",
+      "description": "Result of the last collection attempt. Check sample age separately for a stopped scheduler.",
       "datasource": {
         "type": "prometheus",
         "uid": "ecomsaas-prometheus"
@@ -74,10 +74,10 @@
               "type": "value",
               "options": {
                 "0": {
-                  "text": "Down"
+                  "text": "Failed"
                 },
                 "1": {
-                  "text": "Up"
+                  "text": "Success"
                 }
               }
             }
@@ -105,7 +105,7 @@
         "w": 4,
         "h": 4
       },
-      "description": "Check the scheduler at 15 minutes. Negative values indicate clock skew.",
+      "description": "Findings and history require an age from −30 through 360 seconds. Check the scheduler at 15 minutes.",
       "datasource": {
         "type": "prometheus",
         "uid": "ecomsaas-prometheus"
@@ -138,7 +138,7 @@
                 "color": "green"
               },
               {
-                "value": 360,
+                "value": 361,
                 "color": "orange"
               },
               {
@@ -170,7 +170,7 @@
         "w": 4,
         "h": 4
       },
-      "description": "Availability at the last worker sample. Check collection and age first.",
+      "description": "Source availability for a fresh collection. A missing reading is unknown.",
       "datasource": {
         "type": "prometheus",
         "uid": "ecomsaas-prometheus"
@@ -178,7 +178,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ecomsaas_operations_available{job=\"ecomsaas-operations\",source=\"database\"}",
+          "expr": "ecomsaas_operations_available{job=\"ecomsaas-operations\",source=\"database\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "instant": true,
           "range": false
         }
@@ -240,7 +240,7 @@
         "w": 4,
         "h": 4
       },
-      "description": "Availability at the last worker sample. Check collection and age first.",
+      "description": "Source availability for a fresh collection. A missing reading is unknown.",
       "datasource": {
         "type": "prometheus",
         "uid": "ecomsaas-prometheus"
@@ -248,7 +248,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ecomsaas_operations_available{job=\"ecomsaas-operations\",source=\"email\"}",
+          "expr": "ecomsaas_operations_available{job=\"ecomsaas-operations\",source=\"email\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "instant": true,
           "range": false
         }
@@ -310,7 +310,7 @@
         "w": 4,
         "h": 4
       },
-      "description": "Availability at the last worker sample. Check collection and age first.",
+      "description": "Source availability for a fresh collection. A missing reading is unknown.",
       "datasource": {
         "type": "prometheus",
         "uid": "ecomsaas-prometheus"
@@ -318,7 +318,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ecomsaas_operations_available{job=\"ecomsaas-operations\",source=\"automation\"}",
+          "expr": "ecomsaas_operations_available{job=\"ecomsaas-operations\",source=\"automation\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "instant": true,
           "range": false
         }
@@ -380,7 +380,7 @@
         "w": 4,
         "h": 4
       },
-      "description": "Clear only covers available sources. Missing readings are unknown.",
+      "description": "Clear requires one successful fresh target and all three sources. Review includes findings from partial reads. Last review is retained evidence from a previous sample.",
       "datasource": {
         "type": "prometheus",
         "uid": "ecomsaas-prometheus"
@@ -388,7 +388,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ecomsaas_operations_attention{job=\"ecomsaas-operations\"}",
+          "expr": "ecomsaas:operations_worker_status{job=\"ecomsaas-operations\"}",
           "instant": true,
           "range": false
         }
@@ -406,11 +406,31 @@
             "steps": [
               {
                 "value": null,
+                "color": "red"
+              },
+              {
+                "value": 0,
                 "color": "green"
               },
               {
                 "value": 1,
                 "color": "orange"
+              },
+              {
+                "value": 2,
+                "color": "yellow"
+              },
+              {
+                "value": 3,
+                "color": "red"
+              },
+              {
+                "value": 4,
+                "color": "red"
+              },
+              {
+                "value": 5,
+                "color": "red"
               }
             ]
           },
@@ -423,6 +443,18 @@
                 },
                 "1": {
                   "text": "Review"
+                },
+                "2": {
+                  "text": "Partial"
+                },
+                "3": {
+                  "text": "Stale"
+                },
+                "4": {
+                  "text": "Unknown"
+                },
+                "5": {
+                  "text": "Last review"
                 }
               }
             }
@@ -471,21 +503,21 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ecomsaas_operations_payment_review{job=\"ecomsaas-operations\",source=\"database\"}",
+          "expr": "ecomsaas_operations_payment_review{job=\"ecomsaas-operations\",source=\"database\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Manual review",
           "range": true,
           "instant": false
         },
         {
           "refId": "B",
-          "expr": "ecomsaas_operations_paid_without_receipt{job=\"ecomsaas-operations\",source=\"database\"}",
+          "expr": "ecomsaas_operations_paid_without_receipt{job=\"ecomsaas-operations\",source=\"database\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Missing receipt",
           "range": true,
           "instant": false
         },
         {
           "refId": "C",
-          "expr": "ecomsaas_operations_setup_unresolved{job=\"ecomsaas-operations\",source=\"database\"}",
+          "expr": "ecomsaas_operations_setup_unresolved{job=\"ecomsaas-operations\",source=\"database\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Unresolved setup",
           "range": true,
           "instant": false
@@ -534,21 +566,21 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ecomsaas_operations_payment_failed{job=\"ecomsaas-operations\",source=\"database\"}",
+          "expr": "ecomsaas_operations_payment_failed{job=\"ecomsaas-operations\",source=\"database\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Failed",
           "range": true,
           "instant": false
         },
         {
           "refId": "B",
-          "expr": "ecomsaas_operations_payment_stale{job=\"ecomsaas-operations\",source=\"database\"}",
+          "expr": "ecomsaas_operations_payment_stale{job=\"ecomsaas-operations\",source=\"database\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Stale",
           "range": true,
           "instant": false
         },
         {
           "refId": "C",
-          "expr": "ecomsaas_operations_cancellation_claims{job=\"ecomsaas-operations\",source=\"database\"}",
+          "expr": "ecomsaas_operations_cancellation_claims{job=\"ecomsaas-operations\",source=\"database\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Cancellation claims",
           "range": true,
           "instant": false
@@ -610,35 +642,35 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ecomsaas_operations_delivery_active{job=\"ecomsaas-operations\",source=\"database\"}",
+          "expr": "ecomsaas_operations_delivery_active{job=\"ecomsaas-operations\",source=\"database\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Active",
           "range": true,
           "instant": false
         },
         {
           "refId": "B",
-          "expr": "ecomsaas_operations_delivery_expired{job=\"ecomsaas-operations\",source=\"database\"}",
+          "expr": "ecomsaas_operations_delivery_expired{job=\"ecomsaas-operations\",source=\"database\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Expired",
           "range": true,
           "instant": false
         },
         {
           "refId": "C",
-          "expr": "ecomsaas_operations_delivery_failed{job=\"ecomsaas-operations\",source=\"database\"}",
+          "expr": "ecomsaas_operations_delivery_failed{job=\"ecomsaas-operations\",source=\"database\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Failed",
           "range": true,
           "instant": false
         },
         {
           "refId": "D",
-          "expr": "ecomsaas_operations_delivery_suspended{job=\"ecomsaas-operations\",source=\"database\"}",
+          "expr": "ecomsaas_operations_delivery_suspended{job=\"ecomsaas-operations\",source=\"database\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Suspended",
           "range": true,
           "instant": false
         },
         {
           "refId": "E",
-          "expr": "ecomsaas_operations_delivery_exhausted{job=\"ecomsaas-operations\",source=\"database\"}",
+          "expr": "ecomsaas_operations_delivery_exhausted{job=\"ecomsaas-operations\",source=\"database\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Exhausted",
           "range": true,
           "instant": false
@@ -687,35 +719,35 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ecomsaas_operations_outbox_pending{job=\"ecomsaas-operations\",source=\"database\"}",
+          "expr": "ecomsaas_operations_outbox_pending{job=\"ecomsaas-operations\",source=\"database\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Pending",
           "range": true,
           "instant": false
         },
         {
           "refId": "B",
-          "expr": "ecomsaas_operations_outbox_parked{job=\"ecomsaas-operations\",source=\"database\"}",
+          "expr": "ecomsaas_operations_outbox_parked{job=\"ecomsaas-operations\",source=\"database\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Parked",
           "range": true,
           "instant": false
         },
         {
           "refId": "C",
-          "expr": "ecomsaas_operations_outbox_sequenced{job=\"ecomsaas-operations\",source=\"database\"}",
+          "expr": "ecomsaas_operations_outbox_sequenced{job=\"ecomsaas-operations\",source=\"database\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Sequenced",
           "range": true,
           "instant": false
         },
         {
           "refId": "D",
-          "expr": "ecomsaas_operations_dispatch_overdue{job=\"ecomsaas-operations\",source=\"database\"}",
+          "expr": "ecomsaas_operations_dispatch_overdue{job=\"ecomsaas-operations\",source=\"database\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Overdue",
           "range": true,
           "instant": false
         },
         {
           "refId": "E",
-          "expr": "ecomsaas_operations_dispatch_exhausted{job=\"ecomsaas-operations\",source=\"database\"}",
+          "expr": "ecomsaas_operations_dispatch_exhausted{job=\"ecomsaas-operations\",source=\"database\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Exhausted",
           "range": true,
           "instant": false
@@ -777,35 +809,35 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ecomsaas_operations_waiting{job=\"ecomsaas-operations\",source=\"email\"}",
+          "expr": "ecomsaas_operations_waiting{job=\"ecomsaas-operations\",source=\"email\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Waiting",
           "range": true,
           "instant": false
         },
         {
           "refId": "B",
-          "expr": "ecomsaas_operations_active{job=\"ecomsaas-operations\",source=\"email\"}",
+          "expr": "ecomsaas_operations_active{job=\"ecomsaas-operations\",source=\"email\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Active",
           "range": true,
           "instant": false
         },
         {
           "refId": "C",
-          "expr": "ecomsaas_operations_delayed{job=\"ecomsaas-operations\",source=\"email\"}",
+          "expr": "ecomsaas_operations_delayed{job=\"ecomsaas-operations\",source=\"email\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Delayed",
           "range": true,
           "instant": false
         },
         {
           "refId": "D",
-          "expr": "ecomsaas_operations_retries{job=\"ecomsaas-operations\",source=\"email\"}",
+          "expr": "ecomsaas_operations_retries{job=\"ecomsaas-operations\",source=\"email\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Retries",
           "range": true,
           "instant": false
         },
         {
           "refId": "E",
-          "expr": "ecomsaas_operations_overdue{job=\"ecomsaas-operations\",source=\"email\"}",
+          "expr": "ecomsaas_operations_overdue{job=\"ecomsaas-operations\",source=\"email\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Overdue",
           "range": true,
           "instant": false
@@ -854,35 +886,35 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ecomsaas_operations_waiting{job=\"ecomsaas-operations\",source=\"automation\"}",
+          "expr": "ecomsaas_operations_waiting{job=\"ecomsaas-operations\",source=\"automation\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Waiting",
           "range": true,
           "instant": false
         },
         {
           "refId": "B",
-          "expr": "ecomsaas_operations_active{job=\"ecomsaas-operations\",source=\"automation\"}",
+          "expr": "ecomsaas_operations_active{job=\"ecomsaas-operations\",source=\"automation\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Active",
           "range": true,
           "instant": false
         },
         {
           "refId": "C",
-          "expr": "ecomsaas_operations_delayed{job=\"ecomsaas-operations\",source=\"automation\"}",
+          "expr": "ecomsaas_operations_delayed{job=\"ecomsaas-operations\",source=\"automation\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Delayed",
           "range": true,
           "instant": false
         },
         {
           "refId": "D",
-          "expr": "ecomsaas_operations_retries{job=\"ecomsaas-operations\",source=\"automation\"}",
+          "expr": "ecomsaas_operations_retries{job=\"ecomsaas-operations\",source=\"automation\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Retries",
           "range": true,
           "instant": false
         },
         {
           "refId": "E",
-          "expr": "ecomsaas_operations_overdue{job=\"ecomsaas-operations\",source=\"automation\"}",
+          "expr": "ecomsaas_operations_overdue{job=\"ecomsaas-operations\",source=\"automation\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Overdue",
           "range": true,
           "instant": false
@@ -944,14 +976,14 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ecomsaas_operations_failed_retained{job=\"ecomsaas-operations\"}",
+          "expr": "ecomsaas_operations_failed_retained{job=\"ecomsaas-operations\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Retained · {{source}}",
           "range": true,
           "instant": false
         },
         {
           "refId": "B",
-          "expr": "ecomsaas_operations_failed_hour{job=\"ecomsaas-operations\"}",
+          "expr": "ecomsaas_operations_failed_hour{job=\"ecomsaas-operations\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Last hour · {{source}}",
           "range": true,
           "instant": false
@@ -1000,21 +1032,21 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ecomsaas_operations_reconciliation_failed_hour{job=\"ecomsaas-operations\"}",
+          "expr": "ecomsaas_operations_reconciliation_failed_hour{job=\"ecomsaas-operations\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Reconciliation · {{source}}",
           "range": true,
           "instant": false
         },
         {
           "refId": "B",
-          "expr": "ecomsaas_operations_paused{job=\"ecomsaas-operations\"}",
+          "expr": "ecomsaas_operations_paused{job=\"ecomsaas-operations\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Paused · {{source}}",
           "range": true,
           "instant": false
         },
         {
           "refId": "C",
-          "expr": "ecomsaas_operations_truncated{job=\"ecomsaas-operations\"}",
+          "expr": "ecomsaas_operations_truncated{job=\"ecomsaas-operations\"} and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job=\"ecomsaas-operations\"}",
           "legendFormat": "Limited inspection · {{source}}",
           "range": true,
           "instant": false

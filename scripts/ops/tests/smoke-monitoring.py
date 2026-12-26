@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parents[3]
 DASHBOARD = ROOT / 'infra/monitoring/grafana/dashboards/operations.json'
 SOURCE = 'ecomsaas-prometheus'
 COOKIE = 'ecomsaas_grafana_session'
+STATUS = 'ecomsaas:operations_worker_status{job="ecomsaas-operations"}'
+FRESH = ' and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job="ecomsaas-operations"}'
 
 
 def check_bootstrap(grafana, env, local):
@@ -88,7 +90,7 @@ def dashboard_queries():
     assert dashboard['uid'] == 'ecomsaas-operations'
     panels = dashboard['panels']
     assert len({panel['id'] for panel in panels}) == len(panels)
-    expressions = []
+    queries = []
     for panel in panels:
         if panel['type'] == 'row':
             continue
@@ -96,12 +98,24 @@ def dashboard_queries():
         for target in panel['targets']:
             expr = target['expr']
             assert 'job="ecomsaas-operations"' in expr
-            expressions.append(expr)
-    metrics = {'collection_success', 'timestamp_seconds', 'attention', 'available',
+            if panel['type'] == 'timeseries':
+                assert target['range'] and not target['instant']
+                assert panel['fieldConfig']['defaults']['custom']['spanNulls'] is False
+            if target['range'] or expr.startswith('ecomsaas_operations_available{'):
+                assert expr.endswith(FRESH), expr
+            queries.append((expr, target['range']))
+    status, = [p for p in panels if p['title'] == 'Worker findings']
+    assert [target['expr'] for target in status['targets']] == [STATUS]
+    defaults = status['fieldConfig']['defaults']
+    names = ['Clear', 'Review', 'Partial', 'Stale', 'Unknown', 'Last review']
+    assert defaults['mappings'][0]['options'] == {
+        str(index): {'text': name} for index, name in enumerate(names)}
+    assert [s['value'] for s in defaults['thresholds']['steps'] if s['color'] == 'green'] == [0]
+    metrics = {'collection_success', 'timestamp_seconds', 'available',
                *ops.DATABASE, *ops.QUEUE}
     for metric in metrics:
-        assert any('ecomsaas_operations_' + metric + '{' in expr for expr in expressions), metric
-    return expressions
+        assert any('ecomsaas_operations_' + metric + '{' in expr for expr, _ in queries), metric
+    return queries
 
 
 def verify(compose, password, queries):
@@ -115,9 +129,14 @@ def verify(compose, password, queries):
         with opener.open(Request('http://' + address + path, headers=headers), timeout=5) as response:
             return json.load(response)
 
-    def query(expr):
-        path = '/api/datasources/proxy/uid/' + SOURCE + '/api/v1/query?'
-        return get(path + urlencode({'query': expr}))['data']['result']
+    def query(expr, history=False):
+        path = '/api/datasources/proxy/uid/' + SOURCE + '/api/v1/query'
+        params = {'query': expr}
+        if history:
+            end = int(time.time())
+            path += '_range'
+            params.update(start=end - 180, end=end, step='60s')
+        return get(path + '?' + urlencode(params))['data']['result']
 
     dashboard = '/api/dashboards/uid/ecomsaas-operations'
     # Allow two full one-minute intervals for scraping and rule evaluation.
@@ -144,8 +163,13 @@ def verify(compose, password, queries):
     assert settings['auth']['login_cookie_name'] == COOKIE
     assert settings['snapshots']['enabled'] == settings['snapshots']['external_enabled'] == 'false'
     assert settings['public_dashboards']['enabled'] == 'false'
-    for expr in queries:
-        assert query(expr), expr
+    for expr, history in queries:
+        result = query(expr, history)
+        assert result, expr
+        if expr == STATUS:
+            assert len(result) == 1 and result[0]['value'][1] == '1'
+        if history:
+            assert all(series['values'] for series in result)
     assert not query('node_uname_info{job="ecomsaas-operations"}')
     compose('exec', '-T', 'alertmanager', '/bin/amtool', 'check-config',
             '/etc/alertmanager/alertmanager.yml')

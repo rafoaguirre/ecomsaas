@@ -62,8 +62,17 @@ Inspect the active alerts in Prometheus via Grafana Explore with
 A real destination requires a separately approved private receiver, connectivity
 and secrets outside the checkout. Test firing and resolution with synthetic data.
 Supervise the collector and evaluator independently. Follow the [triage guide](README.md#respond-to-alerts)
-for missing data, standing warnings and new incidents. A retained sample can appear
-unchanged when collection fails. Unknown values and gaps are not zeroes.
+for missing data, standing warnings and new incidents.
+
+Install the matching recording rules before importing the dashboard. On each
+one-minute evaluation, **Clear** requires one successful target, a successful
+collection, a worker timestamp between 30 seconds ahead and six minutes old,
+all three sources available and no reported findings. **Review** takes priority
+when available sources report problems. **Partial** means coverage is incomplete.
+**Unknown** means no usable assessment. **Stale** and **Last review** flag retained
+readings, including a previously reported finding in the latter case. Source tiles
+and count history omit unconfirmed samples. A gap is unknown. The separate
+15-minute stale alert and the worker's underlying data remain unchanged.
 
 Run these checks in a disposable development or CI environment with Python 3.12 and Docker.
 The first command checks both port configurations, the bootstrap guard and the dashboard contract without starting containers.

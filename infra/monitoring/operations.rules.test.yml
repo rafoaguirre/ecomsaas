@@ -5,12 +5,91 @@ tests:
   - name: Missing target including initial startup
     interval: 1m
     input_series: []
+    promql_expr_test:
+      - expr: ecomsaas:operations_worker_status
+        eval_time: 0m
+        exp_samples:
+          - labels: 'ecomsaas:operations_worker_status{job="ecomsaas-operations"}'
+            value: 4
     alert_rule_test:
       - eval_time: 0m
         alertname: OperationsMonitorMissing
         exp_alerts:
           - exp_labels: { job: ecomsaas-operations, severity: critical }
             exp_annotations: { summary: 'Check the private target, scheduler and collector files.' }
+
+  - name: Dashboard distinguishes incomplete reads, retained evidence, clock skew and recovery
+    interval: 1m
+    input_series:
+      - series: 'up{job="ecomsaas-operations",instance="fixture"}'
+        values: '1+0x9 0'
+      - series: 'ecomsaas_operations_collection_success{job="ecomsaas-operations",instance="fixture"}'
+        values: '1 1 1 1 0 1 0 1 1 1 stale'
+      - series: 'ecomsaas_operations_timestamp_seconds{job="ecomsaas-operations",instance="fixture"}'
+        values: '0 60 120 180 180 300 300 59 511 540 stale'
+      - series: 'ecomsaas_operations_available{job="ecomsaas-operations",instance="fixture",source="database"}'
+        values: '1 0 0 1 1 1 1 1 1 1 stale'
+      - series: 'ecomsaas_operations_available{job="ecomsaas-operations",instance="fixture",source="email"}'
+        values: '1 1 0 0 0 1 1 1 1 1 stale'
+      - series: 'ecomsaas_operations_available{job="ecomsaas-operations",instance="fixture",source="automation"}'
+        values: '1 1 0 1 1 1 1 1 1 1 stale'
+      - series: 'ecomsaas_operations_attention{job="ecomsaas-operations",instance="fixture"}'
+        values: '0 0 0 1 1 0 0 0 0 0 stale'
+      - series: 'ecomsaas_operations_payment_review{job="ecomsaas-operations",instance="fixture",source="database"}'
+        values: '0 stale _ 2 2 0 0 0 0 0 stale'
+    promql_expr_test:
+      # Healthy, missing database, no sources, review despite missing email, retained review.
+      - expr: ecomsaas:operations_worker_status
+        eval_time: 0m
+        exp_samples: [{ labels: &status 'ecomsaas:operations_worker_status{job="ecomsaas-operations",instance="fixture"}', value: 0 }]
+      - expr: ecomsaas:operations_worker_status
+        eval_time: 1m
+        exp_samples: [{ labels: *status, value: 2 }]
+      - expr: ecomsaas:operations_worker_status
+        eval_time: 2m
+        exp_samples: [{ labels: *status, value: 4 }]
+      - expr: ecomsaas:operations_worker_status
+        eval_time: 3m
+        exp_samples: [{ labels: *status, value: 1 }]
+      - expr: ecomsaas:operations_worker_status
+        eval_time: 4m
+        exp_samples: [{ labels: *status, value: 5 }]
+      # A failed read after a clear sample, a 361s sample, and a clock 31s ahead.
+      - expr: ecomsaas:operations_worker_status
+        eval_time: 5m
+        exp_samples: [{ labels: *status, value: 0 }]
+      - expr: ecomsaas:operations_worker_status
+        eval_time: 6m
+        exp_samples: [{ labels: *status, value: 3 }]
+      - expr: ecomsaas:operations_worker_status
+        eval_time: 7m
+        exp_samples: [{ labels: *status, value: 3 }]
+      - expr: ecomsaas:operations_worker_status
+        eval_time: 8m
+        exp_samples: [{ labels: *status, value: 3 }]
+      - expr: ecomsaas:operations_worker_status
+        eval_time: 9m
+        exp_samples: [{ labels: *status, value: 0 }]
+      - expr: ecomsaas:operations_worker_status
+        eval_time: 10m
+        exp_samples: [{ labels: *status, value: 4 }]
+      # Payment review history keeps real readings, gaps through failures, then resumes at zero.
+      - expr: &history >-
+          ecomsaas_operations_payment_review{job="ecomsaas-operations",source="database"}
+          and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job="ecomsaas-operations"}
+        eval_time: 3m
+        exp_samples:
+          - labels: &payment 'ecomsaas_operations_payment_review{job="ecomsaas-operations",instance="fixture",source="database"}'
+            value: 2
+      - expr: *history
+        eval_time: 4m
+        exp_samples: []
+      - expr: *history
+        eval_time: 7m
+        exp_samples: []
+      - expr: *history
+        eval_time: 9m
+        exp_samples: [{ labels: *payment, value: 0 }]
 
   - name: Scrape failure, stale scheduler, clock skew and recovery
     interval: 1m
