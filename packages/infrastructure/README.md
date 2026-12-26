@@ -233,37 +233,24 @@ const url = await storage.getSignedUrl('images/product-1.jpg', 3600);
 
 ### Tracing
 
-Distributed tracing:
+Use the [checkout diagnostics guide](../../docs/CHECKOUT_DIAGNOSTICS.md) for private commerce operations.
+`traceCommerce` emits a single structured decision. `traceOperation` records start, elapsed time
+and a safe outcome while preserving the original return value or failure.
 
 ```typescript
-import { createTracer } from '@ecomsaas/infrastructure/tracing';
+import { traceOperation } from '@ecomsaas/infrastructure/tracing';
 
-const tracer = createTracer({ type: 'console', serviceName: 'api' });
-
-// Auto-trace async operations
-const result = await tracer.trace('create-order', async (span) => {
-  span.setAttribute('userId', user.id);
-  span.addEvent('validating-payment');
-
-  // Your operation
-  const order = await createOrder(user);
-
-  span.setAttribute('orderId', order.id);
-  return order;
-});
-
-// Manual span control
-const span = tracer.startSpan('process-payment', { orderId: '123' });
-try {
-  await processPayment();
-  span.setStatus('ok');
-} catch (error) {
-  span.recordError(error);
-  throw error;
-} finally {
-  span.end();
-}
+const result = await traceOperation(
+  'payment.read',
+  { requestId, order: orderId },
+  () => readIntent(),
+  (intent) => ({ outcome: intent ? 'ready' : 'review', intent: intent?.id })
+);
 ```
+
+Use only the documented internal IDs and server-generated request UUID. Never pass customer
+fields, credentials or request bodies. The generic `createTracer` console adapter accepts free-form
+attributes and errors. Reserve it for synthetic local examples. External export is separate.
 
 ## Architecture
 

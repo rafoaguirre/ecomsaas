@@ -108,6 +108,14 @@ Neither stack updates nor health probes run migrations. The upgrade checks
 history between individual writes. If a check fails, keep consumers paused
 and reconcile any committed versions before approving a new plan.
 
+## Checkout diagnostics
+
+Use the [checkout troubleshooting guide](CHECKOUT_DIAGNOSTICS.md) to follow the private
+request ID through payment, webhook, reconciliation and order email records. The API
+and worker write structured records to standard output. No stack setting or external
+exporter is required. Verify a private test trace after upgrading. Keep the public
+storefront restricted to simulation and retain existing notification holds.
+
 ## Order email holds
 
 Before upgrading, pause the relay, schedulers and consumers. Back up PostgreSQL and
