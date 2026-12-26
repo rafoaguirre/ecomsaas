@@ -31,13 +31,12 @@ for _, state in ipairs({'wait','paused','prioritized','waiting-children','active
     local job = prefix .. id
     local made = redis.call('HGET', job, 'atm')
     if made and tonumber(made) > 0 then counts.retries = counts.retries + 1 end
-    local since
+    -- A delayed score can outlive its job. Verify the record before using the due time.
+    local since = tonumber(redis.call('HGET', job, state == 'active' and 'processedOn' or 'timestamp'))
+    if not since or since < 0 or since % 1 ~= 0 then return nil end
     if state == 'delayed' then
       since = math.floor(tonumber(redis.call('ZSCORE', key, id)) / 4096)
-    else
-      since = tonumber(redis.call('HGET', job, state == 'active' and 'processedOn' or 'timestamp'))
     end
-    if not since then return nil end
     if since <= now - 300000 then counts.overdue = counts.overdue + 1 end
   end
 end

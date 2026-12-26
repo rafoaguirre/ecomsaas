@@ -84,6 +84,39 @@ try {
   const ok = await check(0);
   assert.equal(ok.status, 'ok');
   assert.equal(ok.counts.email.failed_retained, 1);
+  // A future score alone can outlive the job record. Damage only this disposable queue.
+  const scheduled = new Queue('scheduled-' + marker, { connection });
+  try {
+    const job = await scheduled.add(
+      'email.order-confirmation',
+      { marker },
+      { timestamp: Date.now() - 360000, delay: 3600000 }
+    );
+    const checkUnavailable = (args = []) => check(2, args, scheduled.name);
+    const intact = await check(0, [], scheduled.name);
+    assert.equal(intact.counts.email.delayed, 1);
+    assert.equal(intact.counts.email.overdue, 0);
+    const key = scheduled.toKey(job.id);
+    const delayed = scheduled.toKey('delayed');
+    const score = await redis.zscore(delayed, job.id);
+    assert.ok(score);
+    await redis.hset(key, 'timestamp', 'invalid');
+    assert.deepEqual((await checkUnavailable()).missing, ['email']);
+    assert.equal(await redis.del(key), 1);
+    const incomplete = await checkUnavailable();
+    assert.equal(incomplete.status, 'unknown');
+    assert.deepEqual(incomplete.missing, ['email']);
+    assert.equal(incomplete.counts.email, null);
+    assert.deepEqual(incomplete.counts.database, intact.counts.database);
+    assert.deepEqual(incomplete.counts.automation, intact.counts.automation);
+    const metrics = await checkUnavailable(['--prometheus']);
+    assert.match(metrics, /^ecomsaas_operations_available\{source="email"\} 0$/m);
+    assert.doesNotMatch(metrics, /ecomsaas_operations_delayed\{source="email"\}/);
+    assert.equal(await redis.exists(key), 0);
+    assert.equal(await redis.zscore(delayed, job.id), score);
+  } finally {
+    await scheduled.close();
+  }
   const failure = await automation.add('cron.payment-reconciliation', { marker });
   const retry = await automation.add('retry', { marker }, { attempts: 2, backoff: 120000 });
   for (let i = 0; i < 80; i++) {

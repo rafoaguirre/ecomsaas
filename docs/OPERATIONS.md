@@ -48,6 +48,7 @@ Keep stock reserved when the provider outcome is uncertain. Follow [payment supp
 The [queue reader](../packages/infrastructure/src/queue/queue-health.ts) targets BullMQ 6 on standalone Redis 7. It uses `EVAL_RO` and reads queue metadata and selected job fields. A missing queue, unsupported command or access error produces an unavailable source. It never requests job payloads or failure text.
 
 - `waiting` includes paused, prioritized and waiting-for-children jobs. `active`, `delayed` and `retries` show current work. A retry has a previous counted attempt. A future delay alone is expected.
+- If a sampled delayed entry lacks its job record or a valid creation timestamp, the affected queue reports unavailable and the check returns `unknown`. The check leaves the entry untouched. Preserve the queue and investigate before replaying any work.
 - `paused` reports queue pause state. `overdue` counts jobs at least five minutes past creation for waiting work, processing start for active jobs or due time for delayed jobs. These are investigation thresholds. Check [worker readiness](PORTAINER_DEPLOYMENT.md#health-diagnostics) and queue progress across samples.
 - `failed_hour` counts failures still retained from the last hour. `failed_retained` includes older history. Neither measures every failure ever seen.
 - Per-job inspection is capped at 100 jobs per state and the newest 100 recent failures per queue. If `truncated` is set, retry, overdue and reconciliation failure counts are lower bounds. Queue sizes and failure totals remain exact for that snapshot.
