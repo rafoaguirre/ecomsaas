@@ -17,6 +17,21 @@ function createMockRedisCache(alive: boolean) {
 }
 
 describe('HealthController', () => {
+  it('shares only in-flight work and probes again immediately after a failure', async () => {
+    const db = createMockSupabase();
+    const cache = createMockRedisCache(false);
+    const controller = new HealthController(db, cache);
+    const batch = await Promise.all(Array.from({ length: 12 }, () => controller.check()));
+    expect(batch.every((result) => result.status === 'degraded')).toBe(true);
+    expect(db.from).toHaveBeenCalledOnce();
+    expect(cache.ping).toHaveBeenCalledOnce();
+
+    cache.ping.mockResolvedValue(true);
+    expect((await controller.check()).status).toBe('ok');
+    expect(db.from).toHaveBeenCalledTimes(2);
+    expect(cache.ping).toHaveBeenCalledTimes(2);
+  });
+
   it('bounds concurrent checks, aborts the database and logs only safe transitions', async () => {
     vi.useFakeTimers();
     try {

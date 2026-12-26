@@ -1,5 +1,6 @@
-import { Controller, Get, Inject, Logger, Optional } from '@nestjs/common';
+import { Controller, Get, Header, Inject, Logger, Optional } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { SupabaseClient } from '@ecomsaas/infrastructure/database';
 import type { RedisCache } from '@ecomsaas/infrastructure/cache';
 import { SUPABASE_CLIENT } from '../database';
@@ -17,10 +18,22 @@ export class HealthController {
 
   private readonly logger = new Logger(HealthController.name);
   private previous = '';
+  private inFlight?: ReturnType<HealthController['checkDependencies']>;
 
   @Get()
+  @Header('Cache-Control', 'no-store')
+  // Leave room for overlapping Docker, uptime and operator probes on one source IP.
+  @Throttle({ strict: { ttl: 60_000, limit: 30 } })
   @ApiOperation({ summary: 'Health check' })
-  async check() {
+  check() {
+    // Each caller still consumes its own request allowance. Never cache a completed result.
+    this.inFlight ??= this.checkDependencies().finally(() => {
+      this.inFlight = undefined;
+    });
+    return this.inFlight;
+  }
+
+  private async checkDependencies() {
     const cache = this.redisCache;
     const [database, redis] = await Promise.all([
       probe(async (signal) => {
