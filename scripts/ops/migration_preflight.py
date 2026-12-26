@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / 'tools/db/node_modules/.bin/supabase'
@@ -80,13 +81,25 @@ def database_for(ref):
 def run_cli(folder, args, timeout=45, *, database=None):
     # An explicit database target avoids the CLI's linked-login and Keychain paths.
     env = dict(PATH=os.environ['PATH'], HOME=str(folder), DO_NOT_TRACK='1', NO_COLOR='1')
-    if database is not None:
-        args = [*args, '--db-url', database.url]
-        env['PGPASSWORD'] = database.password
-        if 'SUPABASE_DB_CA_FILE' in os.environ:
-            ca = Path(os.environ['SUPABASE_DB_CA_FILE'])
-            require(ca.is_absolute() and ca.is_file(), 'Use an absolute database CA file path.')
-            env['PGSSLROOTCERT'] = str(ca)
+    if database is None:
+        return _invoke(folder, args, timeout, env)
+    if 'SUPABASE_DB_CA_FILE' in os.environ:
+        ca = Path(os.environ['SUPABASE_DB_CA_FILE'])
+        require(ca.is_absolute() and ca.is_file(), 'Use an absolute database CA file path.')
+        env['PGSSLROOTCERT'] = str(ca)
+
+    # A fresh 0600 file per command keeps the password out of child environments
+    # and argv. Match just the selected endpoint, database and user, never wildcards.
+    target = urlsplit(database.url)
+    password = database.password.replace('\\', '\\\\').replace(':', '\\:')
+    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=folder) as credentials:
+        credentials.write(f'{target.hostname}:{target.port}:postgres:{target.username}:{password}\n')
+        credentials.flush()
+        env['PGPASSFILE'] = credentials.name
+        return _invoke(folder, [*args, '--db-url', database.url], timeout, env)
+
+
+def _invoke(folder, args, timeout, env):
     with subprocess.Popen([CLI, *args], cwd=folder, env=env, start_new_session=True,
                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT) as child:
@@ -150,6 +163,14 @@ class MigrationPlan:
     files: list[Path]
     excluded: int = 0
 
+    def checked_bytes(self, source):
+        copy = self.folder / source.relative_to(ROOT)
+        require(not copy.is_symlink() and copy.is_file(), 'Invalid staged input.')
+        content = copy.read_bytes()
+        require(not source.is_symlink() and source.is_file() and content == source.read_bytes(),
+                'Staged inputs changed. Review the plan again.')
+        return content
+
     def pending(self):
         history = run_cli(self.folder, ['migration', 'list'], database=self.database)
         pending = check_history(history, [file.name[:14] for file in self.files])
@@ -161,9 +182,7 @@ class MigrationPlan:
         require(not directory.is_symlink() and sorted(p.name for p in directory.iterdir()) ==
                 [file.name for file in self.files], 'Staged migration list changed.')
         for file in [ROOT / 'supabase/config.toml', *self.files]:
-            copy = self.folder / file.relative_to(ROOT)
-            require(not copy.is_symlink() and copy.is_file() and copy.read_bytes() == file.read_bytes(),
-                    'Staged inputs changed. Review the plan again.')
+            self.checked_bytes(file)
         return pending
 
 

@@ -19,10 +19,15 @@ unset DOCKER_CONTEXT
 export DOCKER_HOST=unix:///var/run/docker.sock
 image=postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
 password=$(openssl rand -hex 24)
+password+=':\fixture'
 cid=$(POSTGRES_PASSWORD="$password" docker run --rm -d -e POSTGRES_PASSWORD \
   --tmpfs /var/lib/postgresql/data -p 127.0.0.1::5432 "$image")
 address=$(docker port "$cid" 5432/tcp)
 [[ $address =~ ^127\.0\.0\.1:[0-9]+$ ]]
+printf '%s\n' "$password" > "$work/password"
+escaped=${password//\\/\\\\}
+printf '%s:postgres:postgres:%s\n' "$address" "${escaped//:/\\:}" > "$work/bootstrap.pgpass"
+unset password escaped
 for attempt in {1..60}; do
   if docker exec "$cid" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi
   if [[ $attempt == 60 ]]; then echo 'PostgreSQL failed to start' >&2; exit 1; fi
@@ -34,7 +39,7 @@ sql() {
 }
 push_migrations() (
   cd "$work"
-  env -i PATH="$PATH" HOME="$work" DO_NOT_TRACK=1 NO_COLOR=1 PGSSLMODE=disable PGPASSWORD="$password" \
+  env -i PATH="$PATH" HOME="$work" DO_NOT_TRACK=1 NO_COLOR=1 PGSSLMODE=disable PGPASSFILE="$work/bootstrap.pgpass" \
     "$cli" db push --db-url "postgresql://postgres@$address/postgres" --yes
 )
 
@@ -57,7 +62,7 @@ buyer=$(sql -c 'select to_jsonb(p) from public.profiles p')
 
 cp supabase/migrations/*.sql "$work/supabase/migrations/"
 release_test() {
-  env -i PATH="$PATH" HOME="$work" SUPABASE_DB_PASSWORD="$password" \
+  env -i PATH="$PATH" HOME="$work" SUPABASE_DB_PASSWORD_FILE="$work/password" \
     python3 -B test/db/cli-preflight.py "$address" "$1"
 }
 release_test plaintext

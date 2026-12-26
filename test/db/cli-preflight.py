@@ -33,9 +33,28 @@ def run(address, mode):
 
     os.environ['SUPABASE_DB_CA_FILE'] = str(folder / 'server.crt')
     expected = [file.name[:14] for file in files if file.name >= '20261225000001']
-    if plan.pending() != expected or not expected:
+    if plan.pending() != expected or len(expected) < 2:
         raise AssertionError('Unexpected upgrade plan.')
-    # Only substitute the local target and staged working directory. Keep all write checks.
+
+    # A stale preflight can disagree with the history the CLI sees at write time.
+    # Simulate both directions without rewriting any rows. Run the real writer
+    # and verify that neither an earlier file nor a later one was applied.
+    previous = files[-len(expected) - 1].name[:14]
+    for stale in (expected[1:], [previous, *expected]):
+        with patch.object(guard, 'reviewed_plan', return_value=nullcontext(plan)), \
+                patch.object(guard.MigrationPlan, 'pending', return_value=stale) as preflight:
+            try:
+                apply_migrations.main(['--approved', *stale])
+            except guard.Stop as failure:
+                if 'uncertain' not in str(failure):
+                    raise
+            else:
+                raise AssertionError('An altered plan was accepted.')
+            preflight.assert_called_once()
+        if plan.pending() != expected:
+            raise AssertionError('A stale approval changed database history.')
+
+    # The real, unchanged plan must still complete both approved versions.
     with patch.object(guard, 'reviewed_plan', return_value=nullcontext(plan)):
         apply_migrations.main(['--approved', *expected])
 

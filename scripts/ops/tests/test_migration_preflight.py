@@ -3,6 +3,7 @@ from contextlib import redirect_stdout
 import io
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,10 @@ POOLER = f'postgresql://postgres.{REF}@aws-0-example-test-1.pooler.supabase.com:
 HEADER = ' Local | Remote | Time (UTC)\n ------|--------|-----------\n'
 PENDING = f'DRY RUN: Would push these migrations:\n • {C}_test.sql'
 CURRENT = 'DRY RUN: Remote database is up to date.'
+
+
+def applied(version):
+    return f'Applying migration {version}_test.sql...\nFinished supabase db push.'
 
 
 def history(*rows):
@@ -131,8 +136,9 @@ class PreflightTests(unittest.TestCase):
 
     def test_apply_rechecks_history_and_never_retries_uncertain_writes(self):
         before = ['1.2.3', history((A,A),(B,B),(C,'')), PENDING]
-        for after in ([guard.Stop('private failure')], ['private detail', *before[1:]],
-                      ['private detail', history((A,A),(B,B),(C,C)), CURRENT]):
+        for after in ([guard.Stop('private failure')], [applied(C), *before[1:]],
+                      ['Remote database is up to date.'], [applied(B)], [applied(B) + '\n' + applied(C)],
+                      [applied(C), history((A,A),(B,B),(C,C)), CURRENT]):
             with patch.object(guard, 'run_cli', side_effect=before + after) as cli, \
                     redirect_stdout(io.StringIO()) as out:
                 if after[-1] == CURRENT:
@@ -148,6 +154,41 @@ class PreflightTests(unittest.TestCase):
                 self.assertEqual(sum('--yes' in call.args[1] for call in calls), 1)
                 for call in calls[1:]:
                     self.assertIs(call.kwargs['database'], calls[1].kwargs['database'])
+
+    def test_write_stage_never_contains_past_or_future_sql(self):
+        for version in (A, B, C):
+            (guard.MIGRATIONS / f'{version}_test.sql').write_text(f'select {version};')
+        first_plan = f'DRY RUN: Would push these migrations:\n • {B}_test.sql\n • {C}_test.sql'
+        responses = iter(['1.2.3', history((A,A),(B,''),(C,'')), first_plan,
+                          applied(B), history((A,A),(B,B),(C,'')), PENDING,
+                          applied(C), history((A,A),(B,B),(C,C)), CURRENT])
+        writes = []
+
+        def run(folder, args, **kwargs):
+            if '--yes' in args:
+                writes.append(Path(folder))
+                version = [B, C][len(writes) - 1]
+                sql = Path(folder) / 'supabase/migrations'
+                contents = {p.name[:14]: p.read_text() for p in sql.iterdir()}
+                self.assertEqual(sorted(contents), [v for v in (A,B,C) if v <= version])
+                self.assertEqual(contents.pop(version), f'select {version};')
+                for statement in contents.values():
+                    self.assertNotIn('select', statement)
+                    self.assertIn('RAISE EXCEPTION', statement)
+            return next(responses)
+
+        with patch.object(guard, 'run_cli', run), redirect_stdout(io.StringIO()):
+            apply_migrations.main(['--approved', B, C])
+        self.assertEqual(len(writes), 2)
+        self.assertFalse(any(folder.exists() for folder in writes))
+
+    def test_partial_upgrade_stops_if_next_version_is_no_longer_pending(self):
+        first_plan = f'DRY RUN: Would push these migrations:\n • {B}_test.sql\n • {C}_test.sql'
+        responses = ['1.2.3', history((A,A),(B,''),(C,'')), first_plan, applied(B),
+                     history((A,A),(B,B),(C,C)), CURRENT]
+        with patch.object(guard, 'run_cli', side_effect=responses) as cli, self.assertRaises(guard.Stop):
+            apply_migrations.main(['--approved', B, C])
+        self.assertEqual(sum('--yes' in call.args[1] for call in cli.call_args_list), 1)
 
     def test_changed_staged_sql_stops_before_write(self):
         def tamper(folder, args, **kwargs):
@@ -174,6 +215,15 @@ class PreflightTests(unittest.TestCase):
             self.assertEqual(launch.call_count, 4)
             kill.assert_called_once_with(child.pid, guard.signal.SIGKILL)
 
+    def test_inputs_changed_after_preflight_never_reach_a_writer(self):
+        for name in ('config.toml', f'migrations/{C}_test.sql'):
+            with self.subTest(name=name), patch.object(guard, 'run_cli', return_value='1.2.3') as cli, \
+                    guard.reviewed_plan() as plan:
+                (plan.folder / 'supabase' / name).write_text('changed')
+                with self.assertRaises(guard.Stop):
+                    apply_migrations.apply_one(plan, 2)
+                cli.assert_called_once_with(str(plan.folder), ['--version'])
+
     def test_pooler_must_be_a_password_free_session_route_for_this_project(self):
         route = guard.ROOT / 'supabase/.temp/pooler-url'
         for raw in ('', POOLER.replace(REF, 'b' * 20), POOLER.replace('5432', '6543'),
@@ -189,14 +239,14 @@ class PreflightTests(unittest.TestCase):
             self.assertNotIn('secret', str(failure.exception))
             self.assertNotIn(REF, str(failure.exception))
 
-    def test_only_database_commands_receive_the_password_and_no_keychain_profile(self):
+    def test_only_database_commands_receive_a_scoped_passfile_and_no_login_profile(self):
         for pooled in (False, True):
             if pooled:
                 (guard.ROOT / 'supabase/.temp/pooler-url').write_text(POOLER + '\n')
             expected = POOLER if pooled else f'postgresql://postgres@db.{REF}.supabase.co:5432/postgres'
             with self.subTest(pooled=pooled), patch.dict(os.environ, HOME='/operator',
                     SUPABASE_ACCESS_TOKEN='unused', SUPABASE_CLI_BINARY_OVERRIDE='unused',
-                    PGPASSWORD='unused', PGHOST='unused', PGSSLMODE='disable', NODE_OPTIONS='unused'), \
+                    PGPASSWORD='unused', PGPASSFILE='unused', PGHOST='unused', PGSSLMODE='disable', NODE_OPTIONS='unused'), \
                     patch.object(subprocess, 'Popen') as launch, redirect_stdout(io.StringIO()) as output:
                 child = launch.return_value.__enter__.return_value
                 child.communicate.side_effect = [(b'1.2.3', None),
@@ -213,15 +263,55 @@ class PreflightTests(unittest.TestCase):
                     self.assertFalse(Path(env['HOME']).exists())
                     self.assertNotIn('--linked', argv)
                     self.assertNotIn('synthetic-only', str(argv))
+                    self.assertNotIn('synthetic-only', str(env))
+                    self.assertNotIn('PGPASSWORD', env)
+                    self.assertNotIn('SUPABASE_DB_PASSWORD', env)
                     self.assertNotIn('unused', env.values())
                     self.assertIs(call.kwargs['stdin'], subprocess.DEVNULL)
                     if index:
                         self.assertEqual(argv[-2:], ['--db-url', expected + '?sslmode=verify-full'])
-                        self.assertEqual(env['PGPASSWORD'], 'synthetic-only')
+                        self.assertFalse(Path(env['PGPASSFILE']).exists())
                     else:
-                        self.assertNotIn('PGPASSWORD', env)
+                        self.assertNotIn('PGPASSFILE', env)
                 for value in ('private detail', 'synthetic-only', REF):
                     self.assertNotIn(value, output.getvalue())
+
+    def test_private_exact_passfile_with_escaping_is_cleaned_up_on_every_exit(self):
+        password = r'fake:colon\slash'
+        database = guard.Database(POOLER + '?sslmode=verify-full', password)
+        for outcome in ('success', 'failure', 'timeout', 'interrupt', 'start failure'):
+            paths = []
+
+            def observe(argv, *, env, **kwargs):
+                self.assertNotIn(password, str(argv) + str(env))
+                path = Path(env['PGPASSFILE'])
+                paths.append(path)
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+                self.assertEqual(path.read_text(),
+                    f'aws-0-example-test-1.pooler.supabase.com:5432:postgres:postgres.{REF}:'
+                    + r'fake\:colon\\slash' + '\n')
+                if outcome == 'start failure':
+                    raise OSError('private error')
+                return child_context
+
+            with self.subTest(outcome=outcome), patch.object(subprocess,'Popen') as launch, \
+                    patch.object(os, 'killpg'):
+                child_context = launch.return_value
+                child = child_context.__enter__.return_value
+                child.returncode = 1 if outcome == 'failure' else 0
+                if outcome in ('timeout', 'interrupt'):
+                    exc = KeyboardInterrupt() if outcome == 'interrupt' else subprocess.TimeoutExpired('cli', 1)
+                    child.communicate.side_effect = [exc, (b'private error', None)]
+                else:
+                    child.communicate.return_value = (b'ok', None)
+                launch.side_effect = observe
+                if outcome == 'success':
+                    guard.run_cli(guard.ROOT, ['migration', 'list'], database=database)
+                else:
+                    with self.assertRaises((guard.Stop, OSError)):
+                        guard.run_cli(guard.ROOT, ['migration', 'list'], database=database)
+                self.assertEqual(len(paths), 1)
+                self.assertFalse(paths[0].exists())
 
     def test_target_and_pin_must_match_before_history_access(self):
         with patch.object(guard, 'run_cli', return_value='0.0.1') as cli:
