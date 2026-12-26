@@ -54,7 +54,7 @@ def run(address, mode):
         if plan.pending() != expected:
             raise AssertionError('A stale approval changed database history.')
 
-    # The real, unchanged plan must still complete both approved versions.
+    # The real, unchanged plan must still complete all approved versions.
     with patch.object(guard, 'reviewed_plan', return_value=nullcontext(plan)):
         apply_migrations.main(['--approved', *expected])
 

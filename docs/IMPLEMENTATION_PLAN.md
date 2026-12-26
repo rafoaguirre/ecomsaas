@@ -19,7 +19,7 @@ Actual API and worker images have been started and exercised, including HTTP
 startup, Redis-backed consumption, restart, and duplicate-delivery paths using
 synthetic external-service credentials. Terraform validation and PostgreSQL
 upgrade/rollback compatibility regressions also passed. Apply the pending
-migrations through `20261226000001` using the [pinned CLI](../README.md#database-setup) before the updated backend images, with producers paused
+migrations through `20261226000002` using the [pinned CLI](../README.md#database-setup) before the updated backend images, with producers paused
 and consumers drained as described in the [upgrade runbook](../infra/terraform/README.md#backend-upgrade-and-rollback).
 Live GCP IAM, domain ownership, certificate activation, provider integrations,
 and capacity remain environment validation work. Local image checks do not
@@ -111,7 +111,7 @@ An untested scale deployment is described as a reference, without capacity claim
 
 ### M3 — Operational visibility and measured performance
 
-**Status** In progress. The selected test release passed health, recovery and operator access checks. The first checkout trace has isolated coverage. Verify it in a private release before closing that step. Operator visibility, alerts, performance and security checks remain open.
+**Status** In progress. The selected test release passed health, recovery and operator access checks. The private API checkout trace passed with simulated email. Operator checks have isolated database and worker image coverage. Hosted monitoring, alerts, performance and security checks remain open.
 
 - [x] Bound concurrent [dependency probes](../backends/api/src/health/health.controller.ts) and report sanitized failure and recovery transitions.
 - [x] Give [health checks](PORTAINER_DEPLOYMENT.md#health-diagnostics) a separate per-client limit, share overlapping probes and verify [independent recovery](../backends/api/test/e2e/health.e2e.spec.ts) for health and checkout.
@@ -121,8 +121,9 @@ An untested scale deployment is described as a reference, without capacity claim
 - [x] Repeat the pinned read-only preflight without interactive login. The test release verified backup checksums, an offline restore, unchanged held deliveries, independent Docker health checks and recovery after a rate-limited burst.
 - [x] Link requests, scoped attempts, orders, payment decisions, verified webhooks and background jobs with [restricted structured traces](CHECKOUT_DIAGNOSTICS.md). The [isolated checkout test](../backends/api/test/e2e/commerce-trace.e2e.spec.ts) covers concurrent buyers, matching store-local references, signature rejection, replay and delivery.
 - [x] Sanitize Redis error events and [verify worker startup](../scripts/ops/tests/worker-startup.test.mjs) against rejected and unresponsive connections. Defer consumption and scheduling until all enabled queues are ready.
-- [ ] Inspect the trace from a deployed private checkout through webhook, queue and worker. Select and configure the smallest useful Phase 11.1 monitoring integration within budget.
-- [ ] Surface unresolved payment setup, reconciliation failures, expired notification leases, email delivery failures, and queue retries/backlog to an operator with a remediation runbook.
+- [x] Verify a deployed [private API checkout](CHECKOUT_DIAGNOSTICS.md) through a Stripe test webhook, signed replay, queue and simulated delivery. Check normal worker readiness and scheduled reconciliation separately.
+- [x] Surface unresolved setup, payment exceptions, failed reconciliation jobs, expired leases, delivery failures, retries and backlog through [private operator checks](OPERATIONS.md). [SQL](../test/db/operator-health.test.mjs) and [worker image](../scripts/ops/fixtures/operations-smoke.mjs) regressions cover access, counts and preservation.
+- [ ] Verify the operator report in a private release. Connect the smallest useful Phase 11.1 monitoring integration within budget and verify missing and stale samples.
 - [ ] Add a small dashboard for checkout errors/latency, webhook processing, and job/notification health; trigger at least one useful alert deliberately.
 - [ ] Establish reproducible checkout and order-list load baselines with stated dataset, concurrency, p95 latency, error rate, and database/provider-call counts. Set acceptance budgets from the intended demo workload before claiming scale.
 - [ ] Verify tenant isolation, sensitive endpoint rate limits, secret handling, and relevant frontend security headers for the active flows.
@@ -345,7 +346,7 @@ for a particular release candidate.
 - Supabase repositories use `createSupabaseClient`; the generic SQL `Database` interface remains a stub/reference implementation. Migrations are SQL files applied with the Supabase CLI.
 - S3-compatible object storage is implemented; the [vendor editor](../clients/vendor/src/app/dashboard/products/image-field.tsx) uses it through the API when enabled.
 - API/worker secrets preload and local environment loading are implemented.
-- [Checkout diagnostics](CHECKOUT_DIAGNOSTICS.md) use local JSON output. Provider-backed monitoring and private release verification remain M3 work.
+- [Checkout diagnostics](CHECKOUT_DIAGNOSTICS.md) use local JSON output. Private checkout verification passed. The [operations command](OPERATIONS.md) offers a private metrics export. Scheduled collection remains M3 work.
 
 **Dependencies:** None (independent of other sub-phases)
 
@@ -1284,6 +1285,7 @@ idle floor. No profile guarantees zero total installation cost.
 **Deliverables:**
 
 - [x] Standardize request and correlation IDs for the checkout API, reconciliation and queued order emails. See [checkout diagnostics](CHECKOUT_DIAGNOSTICS.md).
+- [x] Export aggregate operator counts and source availability for an optional [private textfile collector](OPERATIONS.md#connect-an-existing-monitor).
 - [ ] Add New Relic APM to NestJS API
 - [ ] Add New Relic browser monitoring to both Next.js apps
 - [ ] Instrument worker lifecycle, job execution, retries, and failures
@@ -1418,7 +1420,7 @@ Each phase should meet:
 ## Next Steps
 
 1. Keep account and payment flows behind Access. Repeat the [guest checks](PUBLIC_PORTFOLIO.md) after changes to public routes. Check the [vendor journey](PORTFOLIO_DEMO.md#check-vendor-onboarding) before inviting sellers.
-2. Inspect a [checkout trace](CHECKOUT_DIAGNOSTICS.md) in the next approved private release. Preserve notification holds. Repeat the [M2 checkout checks](STRIPE_SETUP.md#private-checkout-acceptance) after payment changes.
-3. Surface unresolved payments and job failures. Exercise a failure alert. Measure performance before broad optimization or scale claims.
+2. Verify the [operations report](OPERATIONS.md) in the next approved private release. Preserve notification holds. Repeat the [M2 checkout checks](STRIPE_SETUP.md#private-checkout-acceptance) after payment changes.
+3. Connect private monitoring and exercise a failure alert. Measure performance before broad optimization or scale claims.
 4. Finish the M4 commerce demo and currency-correct metrics before introducing the bounded read-only copilot.
 5. Re-estimate at milestone boundaries. Pull additional Phase 8–11 work only after the active slice's exit criteria are met and its user value is explicit.

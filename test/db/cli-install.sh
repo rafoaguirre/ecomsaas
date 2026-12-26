@@ -80,7 +80,9 @@ release_test tls
 [[ $(sql -c "select last_error, email_attempts, email_suspended from public.notification_deliveries
   where idempotency_key='existing'") == 'preserved|0|f' ]]
 [[ $(sql -c 'set role service_role; select public.backend_ready_20261224() and public.backend_ready_20261225() and public.backend_ready_20261226()') == t ]]
+[[ $(sql -c "set role service_role; select public.operator_health_v1()->>'delivery_failed'") == 1 ]]
 for role in anon authenticated; do
+  [[ $(sql -c "select has_function_privilege('$role','public.operator_health_v1()','EXECUTE')") == f ]]
   [[ $(sql -c "select has_table_privilege('$role','public.checkout_conflicts','SELECT,INSERT,UPDATE,DELETE')") == f ]]
 done
 

@@ -11,6 +11,8 @@ import type { JobDispatcher, JobDispatchReceipt } from '@ecomsaas/application/po
 import type { Queue, Job, JobOptions, JobProcessor } from './Queue';
 import { QueueError } from './Queue';
 
+export const EMAIL_FAILURE_RETENTION = 500;
+
 /**
  * BullMQ-backed queue implementation.
  *
@@ -55,7 +57,7 @@ export class BullMQQueue implements Queue, JobDispatcher {
     }
 
     const jobOptions: JobsOptions = name.startsWith('email.')
-      ? { removeOnFail: { age: 7 * 24 * 3600, count: 500 } }
+      ? { removeOnFail: { age: 7 * 24 * 3600, count: EMAIL_FAILURE_RETENTION } }
       : {};
 
     if (options?.delay) {
