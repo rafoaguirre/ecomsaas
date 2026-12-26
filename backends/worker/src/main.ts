@@ -7,6 +7,7 @@ import {
   bootstrapEnvWithSecrets,
   loadLocalEnvFiles,
   enforceStripeTestMode,
+  StripeTestKeyRequiredError,
 } from '@ecomsaas/infrastructure/secrets';
 import { OPTIONAL_PRELOAD_KEYS, resolveConfig } from './config.js';
 import { createLowStockAlertJobRunner } from './low-stock/createLowStockAlertJobRunner.js';
@@ -167,9 +168,14 @@ async function main(): Promise<void> {
   logger.info('Worker ready');
 }
 
-main().catch(() => {
+main().catch((error: unknown) => {
   // Logger may not exist if config resolution failed
   const fallback = createLogger({ name: 'worker' });
-  fallback.fatal('Worker failed to start. Check configuration and service readiness.');
+  // The image safety check relies on this fixed refusal, never the error payload.
+  fallback.fatal(
+    error instanceof StripeTestKeyRequiredError
+      ? StripeTestKeyRequiredError.description
+      : 'Worker failed to start. Check configuration and service readiness.'
+  );
   process.exit(1);
 });
