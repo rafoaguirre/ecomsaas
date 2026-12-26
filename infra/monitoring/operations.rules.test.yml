@@ -247,7 +247,8 @@ tests:
       - series: 'up{job="ecomsaas-operations"}'
         values: '1+0x26'
       - series: 'ecomsaas_operations_collection_success{job="ecomsaas-operations"}'
-        values: '1+0x4 0+0x10 1+0x11'
+        # Failed at minutes 5 through 14. Fresh samples resume at minute 15.
+        values: '1+0x4 0+0x9 1+0x11'
       - series: 'ecomsaas_operations_timestamp_seconds{job="ecomsaas-operations"}'
         values: '0+0x14 900+0x4 1200+0x4 1500 1560'
       - series: 'ecomsaas_operations_available{job="ecomsaas-operations",source="email"}'
@@ -278,6 +279,12 @@ tests:
       - eval_time: 14m
         alertname: OperationsSourceOutage
         exp_alerts: []
+      - eval_time: 14m
+        alertname: OperationsCollectorFailed
+        exp_alerts:
+          - exp_labels: { job: ecomsaas-operations, severity: warning }
+            exp_annotations:
+              { summary: 'The latest collection failed. Treat previous counts as historical.' }
       - eval_time: 15m
         alertname: OperationsCollectorFailed
         exp_alerts: []
