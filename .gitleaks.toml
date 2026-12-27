@@ -1,5 +1,8 @@
 title = "EcomSaaS Gitleaks Config"
 
+[extend]
+useDefault = true
+
 [allowlist]
 description = "Allow known local-dev placeholders and Supabase env() references"
 regexes = [

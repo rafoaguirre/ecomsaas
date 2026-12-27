@@ -26,3 +26,10 @@ This policy applies to the EcomSaaS monorepo and all packages within it.
 - **Payment Security**: Stripe webhook signature verification, no raw card data handled (PCI-compliant via Stripe Elements)
 - **Secret Management**: CI secret scanning via Gitleaks, environment-based secrets with Infisical support
 - **Database**: Row-Level Security (RLS) policies on all tables, column-level restrictions on sensitive fields
+
+## Checking secret detection
+
+CI loads the built-in Gitleaks rules alongside the repository's narrow placeholder exceptions.
+After the commit scan, the same binary must accept clean input and flag a synthetic credential.
+To repeat this check with Gitleaks on your path and Python 3.12+, run
+`python3 -I -B scripts/ops/tests/check-gitleaks.py`. Keep real findings private and rotate exposed credentials immediately.
