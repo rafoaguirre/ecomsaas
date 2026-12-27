@@ -111,7 +111,7 @@ An untested scale deployment is described as a reference, without capacity claim
 
 ### M3 — Operational visibility and measured performance
 
-**Status** In progress. The selected test release passed health, recovery and operator access checks. The private API checkout trace passed with simulated email. Manual operator checks passed on a private release. Hosted monitoring, alerts, performance and security checks remain open.
+**Status** In progress. The selected test release passed health, recovery and operator access checks. The private API checkout trace passed with simulated email. Manual operator checks passed on a private release. [Local service benchmarks](COMMERCE_BENCHMARKS.md) passed. Hosted monitoring, alerts, end-to-end performance and security checks remain open.
 
 - [x] Bound concurrent [dependency probes](../backends/api/src/health/health.controller.ts) and report sanitized failure and recovery transitions.
 - [x] Give [health checks](PORTAINER_DEPLOYMENT.md#health-diagnostics) a separate per-client limit, share overlapping probes and verify [independent recovery](../backends/api/test/e2e/health.e2e.spec.ts) for health and checkout.
@@ -129,7 +129,8 @@ An untested scale deployment is described as a reference, without capacity claim
 - [ ] Enable approved collection within budget and verify hosted missing, stale and recovered samples.
 - [x] Add optional [checkout window measurements](../infra/monitoring/README.md#optional-checkout-measurements) for stage latency, exception rates, webhook decisions and reconciliation timing with synthetic coverage.
 - [ ] Verify hosted checkout window coverage and cost. Verify an approved alert destination with a synthetic incident and recovery.
-- [ ] Establish reproducible checkout and order-list load baselines with stated dataset, concurrency, p95 latency, error rate, and database/provider-call counts. Set acceptance budgets from the intended demo workload before claiming scale.
+- [x] Establish [local checkout and order-list baselines](COMMERCE_BENCHMARKS.md) with a synthetic dataset, explicit concurrency, latency percentiles, throughput, error rates, database and simulated provider calls, and provisional demo budgets.
+- [ ] Verify end-to-end latency and capacity separately in an approved environment before making scale claims. Include network, authentication, database concurrency and payment-provider timing.
 - [ ] Verify tenant isolation, sensitive endpoint rate limits, secret handling, and relevant frontend security headers for the active flows.
 
 **Exit criteria:** An operator can trace and diagnose a failed checkout or job,
