@@ -1,11 +1,38 @@
-"""Image locks must leave the rest of the rendered monitoring project intact."""
+"""Offline checks for the standalone monitoring smoke test."""
 from copy import deepcopy
 from pathlib import Path
 import runpy
 import unittest
 
 
-check_lock = runpy.run_path(str(Path(__file__).with_name('smoke-monitoring.py')))['check_lock']
+smoke = runpy.run_path(str(Path(__file__).with_name('smoke-monitoring.py')))
+check_lock = smoke['check_lock']
+
+
+class AlertStartupTest(unittest.TestCase):
+    def test_only_the_expected_firing_alert_is_ready(self):
+        ready = smoke['review_firing']
+        labels = dict(job='ecomsaas-operations', source='database', instance='ecomsaas-reader',
+                      severity='critical', alertname='OperationsPaymentReview')
+        self.assertFalse(ready([]))
+        self.assertFalse(ready([dict(state='pending', labels=labels)]))
+        for key in ('job', 'source', 'severity', 'alertname', 'instance', 'network_hint'):
+            self.assertFalse(ready([dict(state='firing', labels={**labels, key: 'other'})]))
+        self.assertTrue(ready([dict(state='firing', labels=labels)]))
+
+    def test_no_target_or_exporter_metadata_in_series(self):
+        check = smoke['check_target_labels']
+        labels = {'job': 'ecomsaas-operations', 'instance': 'ecomsaas-reader'}
+
+        def query(expr):
+            return [{'metric': {'__name__': expr.split('{')[0], **labels}}]
+
+        check(query)
+        for key in ('instance', 'exported_instance', 'network_hint'):
+            with self.subTest(key=key), self.assertRaises(AssertionError):
+                labels[key] = 'fixture.invalid:9100'
+                check(query)
+            labels = {'job': 'ecomsaas-operations', 'instance': 'ecomsaas-reader'}
 
 
 class MonitoringLockTest(unittest.TestCase):

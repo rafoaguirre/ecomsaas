@@ -41,7 +41,13 @@ tests:
       # Healthy, missing database, no sources, review despite missing email, retained review.
       - expr: ecomsaas:operations_worker_status
         eval_time: 0m
-        exp_samples: [{ labels: &status 'ecomsaas:operations_worker_status{job="ecomsaas-operations",instance="fixture"}', value: 0 }]
+        exp_samples:
+          [
+            {
+              labels: &status 'ecomsaas:operations_worker_status{job="ecomsaas-operations",instance="fixture"}',
+              value: 0,
+            },
+          ]
       - expr: ecomsaas:operations_worker_status
         eval_time: 1m
         exp_samples: [{ labels: *status, value: 2 }]
@@ -588,3 +594,36 @@ tests:
               {
                 summary: 'Source unavailable for ten minutes. Verify connectivity and permissions.',
               }
+
+  - name: Optional checkout windows reject failed, old, future and down samples independently
+    interval: 1m
+    input_series:
+      - series: 'up{job="ecomsaas-operations",instance="fixture"}'
+        values: '1+0x9 0 1'
+      - series: 'ecomsaas_operations_checkout_collection_success{job="ecomsaas-operations",instance="fixture"}'
+        values: '1 0 1+0x9'
+      - series: 'ecomsaas_operations_checkout_window_end_seconds{job="ecomsaas-operations",instance="fixture"}'
+        values: '0+0x7 511 540 600 660'
+    promql_expr_test:
+      - expr: ecomsaas:checkout_fresh_window_seconds
+        eval_time: 1m
+        exp_samples: []
+      - expr: ecomsaas:checkout_fresh_window_seconds
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ecomsaas:checkout_fresh_window_seconds{job="ecomsaas-operations",instance="fixture"}'
+            value: 0
+      - expr: ecomsaas:checkout_fresh_window_seconds
+        eval_time: 7m
+        exp_samples: []
+      - expr: ecomsaas:checkout_fresh_window_seconds
+        eval_time: 8m
+        exp_samples: []
+      - expr: ecomsaas:checkout_fresh_window_seconds
+        eval_time: 10m
+        exp_samples: []
+      - expr: ecomsaas:checkout_fresh_window_seconds
+        eval_time: 11m
+        exp_samples:
+          - labels: 'ecomsaas:checkout_fresh_window_seconds{job="ecomsaas-operations",instance="fixture"}'
+            value: 660

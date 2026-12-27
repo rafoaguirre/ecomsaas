@@ -66,15 +66,25 @@ Preserve the previous lock for rollback.
 - Inventory reader mounts, target labels, datasource permissions, rules and receivers before editing anything. Back up the affected configuration. If only Grafana is available, first arrange a private Prometheus evaluator and a textfile reader. A log or trace datasource cannot evaluate these queries.
 - Before ingesting any data, review every remote-write destination, federated scrape and alert route, including earlier matching and fallback receivers. Exclude `job="ecomsaas-operations"` from unapproved exports, including derived series and alerts. Check snapshot and public sharing permissions. Verify the exclusions with synthetic samples and a test alert before enabling the collector. If isolation cannot be verified, use the standalone project.
 - Use only the collector directory, mounted read-only. Adding a mount may recreate a reader. Plan that change separately if the reader serves other workloads. Keep the reader endpoint private. Never attach monitoring to the application network for this purpose.
-- Merge the single `ecomsaas-operations` scrape job from [prometheus.yml](prometheus/prometheus.yml), replacing the target with the private reader address. Keep the metric filter and one-minute interval on this job. Preserve other jobs and global settings. Exclude these metrics from any overlapping general-purpose scrape. Load [operations.rules.yml](operations.rules.yml) once. Use one target per evaluator as the rules assume one environment.
+- Merge the single `ecomsaas-operations` scrape job from [prometheus.yml](prometheus/prometheus.yml), replacing only the target address. Keep the static `instance: ecomsaas-reader` alias, both metric filters and the one-minute interval. Preserve other jobs and global settings. Exclude these metrics from any overlapping general-purpose scrape. Load [operations.rules.yml](operations.rules.yml) once. Use one target per evaluator. Reusing an alias for multiple targets can merge distinct series.
 - Add [operations.json](grafana/dashboards/operations.json) using a restricted Prometheus datasource. Its UID is `ecomsaas-prometheus` in the reference project. For another UID, map all panel datasource references in the imported copy. Check for UID and folder conflicts first. A dashboard folder alone does not restrict who can query a datasource.
 - Keep existing routes. Match `job="ecomsaas-operations"` in the approved alert routing system. Avoid creating duplicate Grafana evaluations. Validate merged configurations and use the existing reload procedure. Compare target health and routing before and after.
 
 ## Alerting and verification
 
+Verify that `up`, current samples, recorded windows and test notifications use the
+neutral instance alias. Changing an existing instance label starts new time series
+and can resolve and reopen alerts. Old labels remain in retained history.
+The alias protects series labels only. Restrict access to target discovery, raw
+configuration and datasource APIs. Review external labels, sender URLs and
+receiver templates before enabling delivery. Keep complete webhook payloads private.
+
 The [default receiver](alertmanager/alertmanager.yml) groups alerts **without external delivery**.
 Inspect the active alerts in Prometheus via Grafana Explore with
 `ALERTS{job="ecomsaas-operations",alertstate="firing"}`.
+During startup this series may lag the active alert. The smoke test checks
+Prometheus active alerts through the Grafana proxy and independently verifies
+receipt by Alertmanager.
 A real destination requires a separately approved private receiver, connectivity
 and secrets outside the checkout. Test firing and resolution with synthetic data.
 Supervise the collector and evaluator independently. Follow the [triage guide](README.md#respond-to-alerts)
@@ -89,6 +99,10 @@ when available sources report problems. **Partial** means coverage is incomplete
 readings, including a previously reported finding in the latter case. Source tiles
 and count history omit unconfirmed samples. A gap is unknown. The separate
 15-minute stale alert and the worker's underlying data remain unchanged.
+
+The [checkout panels](README.md#optional-checkout-measurements) use an independent,
+optional trace collector. Unknown tiles and empty plots are expected while it is disabled.
+The worker status does not certify checkout coverage.
 
 Run these checks in a disposable development or CI environment with Python 3.12 and Docker.
 The first command checks both port configurations, the bootstrap guard and the dashboard contract without starting containers.

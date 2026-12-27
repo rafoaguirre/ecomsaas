@@ -18,13 +18,18 @@ from urllib.request import build_opener, ProxyHandler, Request
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'fixtures'))
 from alert_receiver import publish
 from test_collect_operations import ops
+from test_collect_checkout import checkout, synthetic_window
 
 ROOT = Path(__file__).resolve().parents[3]
 DASHBOARD = ROOT / 'infra/monitoring/grafana/dashboards/operations.json'
 SOURCE = 'ecomsaas-prometheus'
 COOKIE = 'ecomsaas_grafana_session'
+TARGET = {'job': 'ecomsaas-operations', 'instance': 'ecomsaas-reader'}
+REVIEW = {**TARGET, 'source': 'database', 'alertname': 'OperationsPaymentReview',
+          'severity': 'critical'}
 STATUS = 'ecomsaas:operations_worker_status{job="ecomsaas-operations"}'
 FRESH = ' and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job="ecomsaas-operations"}'
+CHECKOUT_FRESH = ' and on (job, instance) ecomsaas:checkout_fresh_window_seconds{job="ecomsaas-operations"}'
 
 
 def check_bootstrap(grafana, env, local):
@@ -120,7 +125,7 @@ def dashboard_queries():
                 assert target['range'] and not target['instant']
                 assert panel['fieldConfig']['defaults']['custom']['spanNulls'] is False
             if target['range'] or expr.startswith('ecomsaas_operations_available{'):
-                assert expr.endswith(FRESH), expr
+                assert expr.endswith(CHECKOUT_FRESH if checkout.PREFIX in expr else FRESH), expr
             queries.append((expr, target['range']))
     status, = [p for p in panels if p['title'] == 'Worker findings']
     assert [target['expr'] for target in status['targets']] == [STATUS]
@@ -133,7 +138,26 @@ def dashboard_queries():
                *ops.DATABASE, *ops.QUEUE}
     for metric in metrics:
         assert any('ecomsaas_operations_' + metric + '{' in expr for expr, _ in queries), metric
+    for field in ('collection_success', 'window_end_seconds', 'completed', 'errors', 'webhooks'):
+        assert any(checkout.PREFIX + field + '{' in expr for expr, _ in queries), field
+    for q in ('p50', 'p95', 'p99'):
+        assert any(checkout.PREFIX + 'duration_milliseconds{' in expr and f'percentile="{q}"' in expr
+                   for expr, _ in queries), q
     return queries
+
+
+def review_firing(alerts):
+    return any(alert['state'] == 'firing' and alert['labels'] == REVIEW for alert in alerts)
+
+
+def check_target_labels(query):
+    # Inspect the actual series behind Grafana. A legend can hide extra labels.
+    for metric in ('up', 'ecomsaas_operations_fixture_marker',
+                   'ecomsaas_operations_checkout_window_end_seconds',
+                   'ecomsaas:checkout_fresh_window_seconds'):
+        result = query(metric + '{job="ecomsaas-operations"}')
+        if len(result) != 1 or result[0]['metric'] != {'__name__': metric, **TARGET}:
+            raise AssertionError('Unexpected monitoring target labels')
 
 
 def verify(compose, password, queries):
@@ -147,8 +171,10 @@ def verify(compose, password, queries):
         with opener.open(Request('http://' + address + path, headers=headers), timeout=5) as response:
             return json.load(response)
 
+    api = '/api/datasources/proxy/uid/' + SOURCE + '/api/v1/'
+
     def query(expr, history=False):
-        path = '/api/datasources/proxy/uid/' + SOURCE + '/api/v1/query'
+        path = api + 'query'
         params = {'query': expr}
         if history:
             end = int(time.time())
@@ -157,19 +183,38 @@ def verify(compose, password, queries):
         return get(path + '?' + urlencode(params))['data']['result']
 
     dashboard = '/api/dashboards/uid/ecomsaas-operations'
-    # Allow two full one-minute intervals for scraping and rule evaluation.
-    deadline = time.monotonic() + 180
-    while time.monotonic() < deadline:
-        try:
-            if (get(dashboard)['dashboard']['uid'] == 'ecomsaas-operations'
-                    and query('ALERTS{job="ecomsaas-operations",alertname="OperationsPaymentReview",'
-                              'alertstate="firing"}')):
-                break
-        except (URLError, TimeoutError, ConnectionError):
-            pass
-        time.sleep(3)
-    else:
-        raise RuntimeError('Dashboard, datasource or synthetic review alert unavailable')
+    # Give provisioning, scraping and evaluation independent budgets. A failed
+    # first scrape can cost a whole minute. Never log response bodies or headers.
+    def wait_for(stage, check, seconds):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            try:
+                if check():
+                    print(f'Monitoring ready: {stage}', flush=True)
+                    return
+                reason = 'expected sample absent'
+            except HTTPError as error:
+                reason = f'HTTP {error.code}'
+            except (URLError, TimeoutError, ConnectionError) as error:
+                reason = type(error).__name__
+            time.sleep(3)
+        raise RuntimeError(f'Timed out waiting for {stage} ({reason})')
+
+    wait_for('authenticated dashboard',
+             lambda: get(dashboard)['dashboard']['uid'] == 'ecomsaas-operations', 120)
+    wait_for('private scrape via Grafana',
+             lambda: query('up{job="ecomsaas-operations"} == 1'), 135)
+    wait_for('synthetic review metric',
+             lambda: query('ecomsaas_operations_payment_review{job="ecomsaas-operations",'
+                           'source="database"} == 1'), 75)
+    # Prometheus can have a firing alert before it appends ALERTS samples
+    # during startup restoration. Check the live state and delivery separately.
+    wait_for('firing review rule',
+             lambda: review_firing(get(api + 'alerts')['data']['alerts']), 135)
+    wait_for('worker and checkout recording rules',
+             lambda: query(STATUS + ' == 1') and query(
+                 'ecomsaas:checkout_fresh_window_seconds{job="ecomsaas-operations"}'), 75)
+    check_target_labels(query)
     try:
         get(dashboard, authenticated=False)
     except HTTPError as error:
@@ -188,6 +233,19 @@ def verify(compose, password, queries):
             assert len(result) == 1 and result[0]['value'][1] == '1'
         if history:
             assert all(series['values'] for series in result)
+            if checkout.PREFIX in expr:
+                label = 'outcome' if checkout.PREFIX + 'webhooks' in expr else 'stage'
+                latest = {series['metric'][label]: float(series['values'][-1][1])
+                          for series in result}
+                if label == 'outcome':
+                    assert latest['duplicate'] == latest['rejected'] == 1
+                elif checkout.PREFIX + 'errors' in expr:
+                    assert latest['checkout.create'] == 0.5 and 'checkout.lookup' not in latest
+                elif checkout.PREFIX + 'completed' in expr:
+                    assert latest['checkout.create'] == 2 and latest['payment.webhook'] == 1
+                else:
+                    assert latest['checkout.create'] == (42 if 'p50' in expr else 84)
+                    assert latest['reconciliation.run'] == 12 and 'checkout.lookup' not in latest
     assert not query('node_uname_info{job="ecomsaas-operations"}')
     compose('exec', '-T', 'alertmanager', '/bin/amtool', 'check-config',
             '/etc/alertmanager/alertmanager.yml')
@@ -197,7 +255,7 @@ def verify(compose, password, queries):
             'exec', '-T', 'alertmanager', '/bin/amtool',
             '--alertmanager.url=http://127.0.0.1:9093', '--output=json',
             'alert', 'query', 'alertname=OperationsPaymentReview') or '[]')
-        if alerts and alerts[0]['labels']['source'] == 'database':
+        if len(alerts) == 1 and alerts[0]['labels'] == REVIEW:
             break
         time.sleep(3)
     else:
@@ -215,7 +273,6 @@ def main():
         directory = Path(tmp).resolve() / 'metrics'
         directory.mkdir(mode=0o750)
         directory.chmod(0o750)
-        publish(directory, 1)
         secret = directory.parent / 'bootstrap'
         password = secrets.token_hex(32)
         secret.write_text(password)
@@ -245,7 +302,15 @@ def main():
         if options.check:
             return
         try:
-            compose('up', '-d')
+            compose('pull', '--policy', 'missing')
+            publish(directory, 1)
+            ops.publish(directory, directory.stat().st_gid, checkout.FILE,
+                        synthetic_window(int(time.time())))
+            # The exporter-supplied instance and unrelated labels must both disappear.
+            ops.publish(directory, directory.stat().st_gid, 'marker.prom',
+                        b'ecomsaas_operations_fixture_marker{instance="fixture.invalid:9100",'
+                        b'network_hint="private.invalid"} 1\n')
+            compose('up', '-d', '--pull', 'never')
             verify(compose, password, queries)
         finally:
             # Only this randomly named disposable project owns these test volumes.
