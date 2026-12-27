@@ -24,6 +24,9 @@ ROOT = Path(__file__).resolve().parents[3]
 DASHBOARD = ROOT / 'infra/monitoring/grafana/dashboards/operations.json'
 SOURCE = 'ecomsaas-prometheus'
 COOKIE = 'ecomsaas_grafana_session'
+TARGET = {'job': 'ecomsaas-operations', 'instance': 'ecomsaas-reader'}
+REVIEW = {**TARGET, 'source': 'database', 'alertname': 'OperationsPaymentReview',
+          'severity': 'critical'}
 STATUS = 'ecomsaas:operations_worker_status{job="ecomsaas-operations"}'
 FRESH = ' and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job="ecomsaas-operations"}'
 CHECKOUT_FRESH = ' and on (job, instance) ecomsaas:checkout_fresh_window_seconds{job="ecomsaas-operations"}'
@@ -144,10 +147,17 @@ def dashboard_queries():
 
 
 def review_firing(alerts):
-    expected = {'job': 'ecomsaas-operations', 'source': 'database',
-                'alertname': 'OperationsPaymentReview', 'severity': 'critical'}
-    return any(alert['state'] == 'firing' and expected.items() <= alert['labels'].items()
-               for alert in alerts)
+    return any(alert['state'] == 'firing' and alert['labels'] == REVIEW for alert in alerts)
+
+
+def check_target_labels(query):
+    # Inspect the actual series behind Grafana. A legend can hide extra labels.
+    for metric in ('up', 'ecomsaas_operations_fixture_marker',
+                   'ecomsaas_operations_checkout_window_end_seconds',
+                   'ecomsaas:checkout_fresh_window_seconds'):
+        result = query(metric + '{job="ecomsaas-operations"}')
+        if len(result) != 1 or result[0]['metric'] != {'__name__': metric, **TARGET}:
+            raise AssertionError('Unexpected monitoring target labels')
 
 
 def verify(compose, password, queries):
@@ -204,6 +214,7 @@ def verify(compose, password, queries):
     wait_for('worker and checkout recording rules',
              lambda: query(STATUS + ' == 1') and query(
                  'ecomsaas:checkout_fresh_window_seconds{job="ecomsaas-operations"}'), 75)
+    check_target_labels(query)
     try:
         get(dashboard, authenticated=False)
     except HTTPError as error:
@@ -244,7 +255,7 @@ def verify(compose, password, queries):
             'exec', '-T', 'alertmanager', '/bin/amtool',
             '--alertmanager.url=http://127.0.0.1:9093', '--output=json',
             'alert', 'query', 'alertname=OperationsPaymentReview') or '[]')
-        if alerts and alerts[0]['labels']['source'] == 'database':
+        if len(alerts) == 1 and alerts[0]['labels'] == REVIEW:
             break
         time.sleep(3)
     else:
@@ -295,6 +306,10 @@ def main():
             publish(directory, 1)
             ops.publish(directory, directory.stat().st_gid, checkout.FILE,
                         synthetic_window(int(time.time())))
+            # The exporter-supplied instance and unrelated labels must both disappear.
+            ops.publish(directory, directory.stat().st_gid, 'marker.prom',
+                        b'ecomsaas_operations_fixture_marker{instance="fixture.invalid:9100",'
+                        b'network_hint="private.invalid"} 1\n')
             compose('up', '-d', '--pull', 'never')
             verify(compose, password, queries)
         finally:

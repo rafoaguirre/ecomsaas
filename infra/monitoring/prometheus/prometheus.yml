@@ -10,10 +10,14 @@ scrape_configs:
     scrape_interval: 1m
     static_configs:
       - targets: ['reader:9100']
+        # One target per evaluator. Keep its address out of series, including up.
+        labels: { instance: ecomsaas-reader }
     metric_relabel_configs:
       - source_labels: [__name__]
         action: keep
         regex: ecomsaas_operations_.*
+      - action: labelkeep
+        regex: __name__|job|instance|source|stage|outcome|percentile
 
 alerting:
   alertmanagers:

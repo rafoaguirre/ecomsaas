@@ -58,14 +58,15 @@ global:
   scrape_interval: 1s
   scrape_timeout: 1s
 rule_files: [/operations.rules.yml]
-scrape_configs:
-  - job_name: ecomsaas-operations
-    static_configs:
-      - targets: ['127.0.0.1:9100']
-    metric_relabel_configs:
-      - source_labels: [__name__]
-        action: keep
-        regex: ecomsaas_operations_.*
+YAML
+# Exercise the same target labels and filters as the standalone project.
+sed -n '/^scrape_configs:$/,/^alerting:$/{
+  /^alerting:$/d
+  s/reader:9100/127.0.0.1:9100/
+  s/scrape_interval: 1m/scrape_interval: 1s/
+  p
+}' infra/monitoring/prometheus/prometheus.yml >>"$tmp/prometheus.yml"
+cat >>"$tmp/prometheus.yml" <<'YAML'
 alerting:
   alertmanagers:
     - static_configs:

@@ -64,11 +64,10 @@ def exercise(server, directory):
             raise RuntimeError('Unexpected webhook count')
         payload = server.received.pop()
         alert, = payload['alerts']
-        labels = alert['labels']
+        labels = dict(alertname='OperationsPaymentReview', severity='critical',
+                      source='database', job='ecomsaas-operations', instance='ecomsaas-reader')
         if (payload['receiver'] != 'fixture' or payload['status'] != expected
-                or alert['status'] != expected or labels['alertname'] != 'OperationsPaymentReview'
-                or labels['severity'] != 'critical' or labels['source'] != 'database'
-                or labels['job'] != 'ecomsaas-operations'):
+                or alert['status'] != expected or alert['labels'] != labels):
             raise RuntimeError('Unexpected review notification')
         if fingerprint is not None and alert['fingerprint'] != fingerprint:
             raise RuntimeError('Resolution did not match the firing alert')
