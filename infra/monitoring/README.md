@@ -50,8 +50,15 @@ After separate approval for restricted log reads, use [collect_checkout.py](../.
 on the same trusted host. No new listener, log destination, Docker socket mount,
 application deployment or alert route is required. Leave it disabled unless the
 operator may read **all** API and worker stdout. The local Docker CLI streams
-unrelated lines too. Keep tracing, command output capture and core dumps disabled.
-Only the aggregate file belongs in the private reader directory.
+unrelated lines too. Keep tracing and command output capture disabled. Only the
+aggregate file belongs in the private reader directory.
+
+Before Docker access, the collector sets both core file limits to zero for
+itself and its children. On Linux it also makes its own process non-dumpable.
+If either protection fails, collection stops. These settings leave the host
+unchanged. Verify that any host crash reporter excludes the Docker CLI before
+enabling collection. A piped core handler can ignore file limits and the CLI
+can become dumpable again when executed.
 
 1. Verify one API and one worker from the same release. Require timestamped, readable Docker logs, compact single-line `commerce.v1` on stdout, synchronized clocks and sufficient local retention. Confirm a known synthetic checkout and reconciliation appear before relying on the dashboard. Replicas and prefixed or sampled logs are unsupported.
 2. Use the four variables above plus `API_CONTAINER` (full running ID) and `API_IMAGE` (immutable release reference ending in `/ecomsaas/api@sha256:` and its digest). Verify both identities again on replacement or rollback. Wait for both processes to cover a complete five-minute window.
@@ -60,8 +67,11 @@ Only the aggregate file belongs in the private reader directory.
 
 The collector uses Docker timestamps in the preceding complete five minutes, including
 the start and excluding the end. A retry in the same interval replaces the same
-window. A missed interval leaves a gap. Each stream is limited to 8 MiB and ten
-seconds. A failed read, restart, incomplete window or invalid timed decision returns
+window. A missed interval leaves a gap. The collector reads one service at a
+time in chunks of up to 16 KiB, capped at 8 MiB and ten seconds per service.
+It retains counts and timings across chunks, plus a bounded unfinished line.
+It rejects trace bodies larger than 4 KiB. A failed read, restart, incomplete
+window or invalid timed decision returns
 nonzero and, when writable, replaces the window with a failure flag. Check age even
 after a successful read. A lock failure or unwritable directory can leave an old
 file in place. The dashboard requires one healthy target, a successful trace read
