@@ -143,6 +143,13 @@ def dashboard_queries():
     return queries
 
 
+def review_firing(alerts):
+    expected = {'job': 'ecomsaas-operations', 'source': 'database',
+                'alertname': 'OperationsPaymentReview', 'severity': 'critical'}
+    return any(alert['state'] == 'firing' and expected.items() <= alert['labels'].items()
+               for alert in alerts)
+
+
 def verify(compose, password, queries):
     address = compose('port', 'grafana', '3000').strip()
     assert address.startswith('127.0.0.1:')
@@ -154,8 +161,10 @@ def verify(compose, password, queries):
         with opener.open(Request('http://' + address + path, headers=headers), timeout=5) as response:
             return json.load(response)
 
+    api = '/api/datasources/proxy/uid/' + SOURCE + '/api/v1/'
+
     def query(expr, history=False):
-        path = '/api/datasources/proxy/uid/' + SOURCE + '/api/v1/query'
+        path = api + 'query'
         params = {'query': expr}
         if history:
             end = int(time.time())
@@ -188,9 +197,13 @@ def verify(compose, password, queries):
     wait_for('synthetic review metric',
              lambda: query('ecomsaas_operations_payment_review{job="ecomsaas-operations",'
                            'source="database"} == 1'), 75)
+    # Prometheus can have a firing alert before it appends ALERTS samples
+    # during startup restoration. Check the live state and delivery separately.
     wait_for('firing review rule',
-             lambda: query('ALERTS{job="ecomsaas-operations",alertname="OperationsPaymentReview",'
-                           'alertstate="firing"}'), 135)
+             lambda: review_firing(get(api + 'alerts')['data']['alerts']), 135)
+    wait_for('worker and checkout recording rules',
+             lambda: query(STATUS + ' == 1') and query(
+                 'ecomsaas:checkout_fresh_window_seconds{job="ecomsaas-operations"}'), 75)
     try:
         get(dashboard, authenticated=False)
     except HTTPError as error:

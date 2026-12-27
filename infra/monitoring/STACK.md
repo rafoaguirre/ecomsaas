@@ -75,6 +75,9 @@ Preserve the previous lock for rollback.
 The [default receiver](alertmanager/alertmanager.yml) groups alerts **without external delivery**.
 Inspect the active alerts in Prometheus via Grafana Explore with
 `ALERTS{job="ecomsaas-operations",alertstate="firing"}`.
+During startup this series may lag the active alert. The smoke test checks
+Prometheus active alerts through the Grafana proxy and independently verifies
+receipt by Alertmanager.
 A real destination requires a separately approved private receiver, connectivity
 and secrets outside the checkout. Test firing and resolution with synthetic data.
 Supervise the collector and evaluator independently. Follow the [triage guide](README.md#respond-to-alerts)

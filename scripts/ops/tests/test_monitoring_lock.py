@@ -1,11 +1,24 @@
-"""Image locks must leave the rest of the rendered monitoring project intact."""
+"""Offline checks for the standalone monitoring smoke test."""
 from copy import deepcopy
 from pathlib import Path
 import runpy
 import unittest
 
 
-check_lock = runpy.run_path(str(Path(__file__).with_name('smoke-monitoring.py')))['check_lock']
+smoke = runpy.run_path(str(Path(__file__).with_name('smoke-monitoring.py')))
+check_lock = smoke['check_lock']
+
+
+class AlertStartupTest(unittest.TestCase):
+    def test_only_the_expected_firing_alert_is_ready(self):
+        ready = smoke['review_firing']
+        labels = dict(job='ecomsaas-operations', source='database', instance='reader:9100',
+                      severity='critical', alertname='OperationsPaymentReview')
+        self.assertFalse(ready([]))
+        self.assertFalse(ready([dict(state='pending', labels=labels)]))
+        for key in ('job', 'source', 'severity', 'alertname'):
+            self.assertFalse(ready([dict(state='firing', labels={**labels, key: 'other'})]))
+        self.assertTrue(ready([dict(state='firing', labels=labels)]))
 
 
 class MonitoringLockTest(unittest.TestCase):
