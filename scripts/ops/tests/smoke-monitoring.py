@@ -157,19 +157,33 @@ def verify(compose, password, queries):
         return get(path + '?' + urlencode(params))['data']['result']
 
     dashboard = '/api/dashboards/uid/ecomsaas-operations'
-    # Allow two full one-minute intervals for scraping and rule evaluation.
-    deadline = time.monotonic() + 180
-    while time.monotonic() < deadline:
-        try:
-            if (get(dashboard)['dashboard']['uid'] == 'ecomsaas-operations'
-                    and query('ALERTS{job="ecomsaas-operations",alertname="OperationsPaymentReview",'
-                              'alertstate="firing"}')):
-                break
-        except (URLError, TimeoutError, ConnectionError):
-            pass
-        time.sleep(3)
-    else:
-        raise RuntimeError('Dashboard, datasource or synthetic review alert unavailable')
+    # Give provisioning, scraping and evaluation independent budgets. A failed
+    # first scrape can cost a whole minute. Never log response bodies or headers.
+    def wait_for(stage, check, seconds):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            try:
+                if check():
+                    print(f'Monitoring ready: {stage}', flush=True)
+                    return
+                reason = 'expected sample absent'
+            except HTTPError as error:
+                reason = f'HTTP {error.code}'
+            except (URLError, TimeoutError, ConnectionError) as error:
+                reason = type(error).__name__
+            time.sleep(3)
+        raise RuntimeError(f'Timed out waiting for {stage} ({reason})')
+
+    wait_for('authenticated dashboard',
+             lambda: get(dashboard)['dashboard']['uid'] == 'ecomsaas-operations', 120)
+    wait_for('private scrape via Grafana',
+             lambda: query('up{job="ecomsaas-operations"} == 1'), 135)
+    wait_for('synthetic review metric',
+             lambda: query('ecomsaas_operations_payment_review{job="ecomsaas-operations",'
+                           'source="database"} == 1'), 75)
+    wait_for('firing review rule',
+             lambda: query('ALERTS{job="ecomsaas-operations",alertname="OperationsPaymentReview",'
+                           'alertstate="firing"}'), 135)
     try:
         get(dashboard, authenticated=False)
     except HTTPError as error:
@@ -215,7 +229,6 @@ def main():
         directory = Path(tmp).resolve() / 'metrics'
         directory.mkdir(mode=0o750)
         directory.chmod(0o750)
-        publish(directory, 1)
         secret = directory.parent / 'bootstrap'
         password = secrets.token_hex(32)
         secret.write_text(password)
@@ -245,7 +258,9 @@ def main():
         if options.check:
             return
         try:
-            compose('up', '-d')
+            compose('pull', '--policy', 'missing')
+            publish(directory, 1)
+            compose('up', '-d', '--pull', 'never')
             verify(compose, password, queries)
         finally:
             # Only this randomly named disposable project owns these test volumes.
