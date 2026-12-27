@@ -46,6 +46,33 @@ groups:
           and on (job, instance) (up{job="ecomsaas-operations"} == 1)
           and on (job, instance) (ecomsaas_operations_collection_success{job="ecomsaas-operations"} == 1)
 
+      # Dashboard only. A zero attention flag covers just the available sources.
+      # Prefer a finding over an incomplete read. Never clear on retained data.
+      # 0 clear, 1 review, 2 partial, 3 stale, 4 unknown, 5 last known review.
+      - record: ecomsaas:operations_worker_status
+        expr: |
+          (
+            (ecomsaas_operations_attention{job="ecomsaas-operations"} == 1)
+            or (
+              (ecomsaas_operations_attention{job="ecomsaas-operations"} == 0)
+              and on (job, instance) (ecomsaas_operations_available{job="ecomsaas-operations",source="database"} == 1)
+              and on (job, instance) (ecomsaas_operations_available{job="ecomsaas-operations",source="email"} == 1)
+              and on (job, instance) (ecomsaas_operations_available{job="ecomsaas-operations",source="automation"} == 1)
+              and on (job) (count by (job) (up{job="ecomsaas-operations"}) == 1)
+            )
+            or (
+              ((ecomsaas_operations_attention{job="ecomsaas-operations"} == 0) + 2)
+              and on (job, instance) (ecomsaas_operations_available{job="ecomsaas-operations"} == 1)
+            )
+          ) and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds
+          or on (job, instance) ((ecomsaas_operations_attention{job="ecomsaas-operations"} == 1) + 4)
+          or on (job, instance) (
+            (ecomsaas_operations_timestamp_seconds{job="ecomsaas-operations"} * 0 + 3)
+            unless on (job, instance) ecomsaas:operations_fresh_timestamp_seconds
+          )
+          or on (job, instance) (up{job="ecomsaas-operations"} * 0 + 4)
+          or (absent(up{job="ecomsaas-operations"}) + 3)
+
       # Eleven consecutive one-minute evaluations including both endpoints.
       # Require two advances over the window, spanning at least nine minutes.
       - record: ecomsaas:operations_confirmed

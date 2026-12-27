@@ -97,6 +97,8 @@ jobs:
           bash scripts/ops/tests/test-publish.sh
       - name: Test private monitoring rules and isolated alert delivery
         run: bash scripts/ops/tests/test-monitoring.sh
+      - name: Verify the standalone monitoring dashboard and alert routing
+        run: python3 -I -B scripts/ops/tests/smoke-monitoring.py
       - name: Smoke the private Redis configuration with disposable data
         run: bash scripts/ops/tests/smoke-portainer-redis.sh
       - name: Verify the private Stripe listener with an offline CLI stub

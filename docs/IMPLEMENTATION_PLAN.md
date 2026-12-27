@@ -125,8 +125,9 @@ An untested scale deployment is described as a reference, without capacity claim
 - [x] Surface unresolved setup, payment exceptions, failed reconciliation jobs, expired leases, delivery failures, retries and backlog through [private operator checks](OPERATIONS.md). [SQL](../test/db/operator-health.test.mjs) and [worker image](../scripts/ops/fixtures/operations-smoke.mjs) regressions cover access, counts and preservation.
 - [x] Verify the aggregate operator report and all three sources manually on a private release.
 - [x] Add an opt-in [host collector and private rules](../infra/monitoring/README.md) with [synthetic alert checks](../scripts/ops/tests/test-monitoring.sh).
+- [x] Provision a separate [monitoring project](../infra/monitoring/STACK.md) with a dashboard for collection health, payments, notifications, queues and reconciliation. Verify it with synthetic data.
 - [ ] Enable approved collection within budget and verify hosted missing, stale and recovered samples.
-- [ ] Add a small dashboard for checkout errors/latency, webhook processing, and job/notification health; trigger at least one useful alert deliberately.
+- [ ] Extend monitoring to checkout errors, latency and webhook processing. Verify an approved alert destination with a synthetic incident and recovery.
 - [ ] Establish reproducible checkout and order-list load baselines with stated dataset, concurrency, p95 latency, error rate, and database/provider-call counts. Set acceptance budgets from the intended demo workload before claiming scale.
 - [ ] Verify tenant isolation, sensitive endpoint rate limits, secret handling, and relevant frontend security headers for the active flows.
 
