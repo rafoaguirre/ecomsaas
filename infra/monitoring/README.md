@@ -43,3 +43,34 @@ Failed and stale payments and expired leases have separate increase alerts even 
 Run `bash scripts/ops/tests/test-monitoring.sh` with disposable Docker resources. Promtool evaluates synthetic time series, including missing, stale and recovered samples. The integration test substitutes a synthetic worker at the Docker boundary. The collector writes private files for Node Exporter. Prometheus evaluates the payment review rule at an accelerated cadence and Alertmanager delivers firing and resolved webhooks over isolated loopback. The test requires matching alert fingerprints while a separate exception stays open. The [worker contract tests](../../scripts/ops/tests/operations.test.mjs) verify the real report format and check the retention threshold against the queue policy. Hosted routing and delivery require separate verification.
 
 On replacement or rollback, verify the receipt and refresh the pinned worker identity before resuming. If the worker lacks the command, stop collection and use the prior manual checks. To remove the integration, retire its rules and scrape configuration, stop the schedule and archive only its two files under the approved retention policy. Preserve the application and queue state.
+
+## Optional checkout measurements
+
+After separate approval for restricted log reads, use [collect_checkout.py](../../scripts/ops/collect_checkout.py)
+on the same trusted host. No new listener, log destination, Docker socket mount,
+application deployment or alert route is required. Leave it disabled unless the
+operator may read **all** API and worker stdout. The local Docker CLI streams
+unrelated lines too. Keep tracing, command output capture and core dumps disabled.
+Only the aggregate file belongs in the private reader directory.
+
+1. Verify one API and one worker from the same release. Require timestamped, readable Docker logs, compact single-line `commerce.v1` on stdout, synchronized clocks and sufficient local retention. Confirm a known synthetic checkout and reconciliation appear before relying on the dashboard. Replicas and prefixed or sampled logs are unsupported.
+2. Use the four variables above plus `API_CONTAINER` (full running ID) and `API_IMAGE` (immutable release reference ending in `/ecomsaas/api@sha256:` and its digest). Verify both identities again on replacement or rollback. Wait for both processes to cover a complete five-minute window.
+3. From the reviewed checkout run `python3 -I -B scripts/ops/collect_checkout.py`. Schedule once just after each UTC five-minute boundary, with a 60-second timeout. Serialize with the worker collector. They share a nonblocking directory lock. Monitor both exit codes independently and measure host cost before continuing.
+4. Confirm `ecomsaas_operations_checkout_window.prom` is mode `0640`. Compare the closed window against known synthetic observations. Stop this schedule and retire only this file to disable it. Preserve the worker report and its schedule.
+
+The collector uses Docker timestamps in the preceding complete five minutes, including
+the start and excluding the end. A retry in the same interval replaces the same
+window. A missed interval leaves a gap. Each stream is limited to 8 MiB and ten
+seconds. A failed read, restart, incomplete window or invalid timed decision returns
+nonzero and, when writable, replaces the window with a failure flag. Check age even
+after a successful read. A lock failure or unwritable directory can leave an old
+file in place. The dashboard requires one healthy target, a successful trace read
+and a window end between 30 seconds ahead and six minutes old. Missing optional
+data raises no worker alarm.
+
+### Reading checkout panels
+
+- Each point represents one five-minute window repeated between scrapes. Never sum repeated points or average percentiles. Watch sample counts alongside the nearest-rank p50, p95 and p99. No timed observations means no percentile or exception rate.
+- Counts cover observed terminal decisions per stage. Checkout, payment create/read, verified webhook handler and reconciliation timings overlap. They cannot be added to obtain end-to-end buyer latency. Inline and scheduled reconciliation runs share one stage.
+- The exception rate is thrown errors divided by timed decisions, including exceptions such as lookup misses. A failed payment, a duplicate delivery and a review decision have separate business meanings. Pre-handler webhook rejections have no handler duration and only appear among webhook decisions.
+- A zero count means no matching records were observed. Rotation, lost logging, process termination or a changed trace format can hide activity. These measurements cannot prove an idle service, payment success or a load budget. Follow the [private trace guide](../../docs/CHECKOUT_DIAGNOSTICS.md) for individual cases.

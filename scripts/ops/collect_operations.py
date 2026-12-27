@@ -1,4 +1,5 @@
 """Export one operations.v1 sample from a verified Compose worker on a trusted Linux host."""
+from contextlib import contextmanager
 import fcntl
 import os
 from pathlib import Path
@@ -63,32 +64,37 @@ def validate(output, code, now):
     require(code == (2 if missing else values['attention', None]))
 
 
+def docker_env():
+    return {'PATH': os.environ['PATH'], 'DOCKER_HOST': 'unix:///var/run/docker.sock'}
+
+
 def docker(*args, timeout=5):
     # Never capture or relay daemon diagnostics, worker stderr or container configuration.
-    env = {'PATH': os.environ['PATH'], 'DOCKER_HOST': 'unix:///var/run/docker.sock'}
-    return subprocess.run(['docker', *args], env=env, stdin=subprocess.DEVNULL,
+    return subprocess.run(['docker', *args], env=docker_env(), stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           timeout=timeout, check=False)
 
 
+def identity(env, service):
+    require(service in ('api', 'worker'))
+    container = env[service.upper() + '_CONTAINER']
+    project = env['COMPOSE_PROJECT_NAME']
+    image = env[service.upper() + '_IMAGE']
+    require(re.fullmatch('[a-f0-9]{64}', container))
+    require(re.fullmatch('[a-z0-9][a-z0-9_-]*', project))
+    require(re.fullmatch(rf'[a-z0-9./:_-]+/ecomsaas/{service}@sha256:[a-f0-9]{{64}}', image))
+    info = docker('inspect', '--type', 'container', '--format', IDENTITY, container)
+    require(info.returncode == 0)
+    fields = info.stdout.decode('ascii').split()
+    require(len(fields) == 6 and fields[:5] == [container, project, service, image, 'true'])
+    return fields[-1]
+
+
 def sample(env):
     worker = env['WORKER_CONTAINER']
-    project = env['COMPOSE_PROJECT_NAME']
-    image = env['WORKER_IMAGE']
-    require(re.fullmatch('[a-f0-9]{64}', worker))
-    require(re.fullmatch('[a-z0-9][a-z0-9_-]*', project))
-    require(re.fullmatch(r'[a-z0-9./:_-]+/ecomsaas/worker@sha256:[a-f0-9]{64}', image))
-
-    def identity():
-        info = docker('inspect', '--type', 'container', '--format', IDENTITY, worker)
-        require(info.returncode == 0)
-        fields = info.stdout.decode('ascii').split()
-        require(len(fields) == 6 and fields[:5] == [worker, project, 'worker', image, 'true'])
-        return fields[-1]
-
-    started = identity()
+    started = identity(env, 'worker')
     result = docker('exec', worker, 'node', 'dist/operations.js', '--prometheus', timeout=15)
-    require(identity() == started)
+    require(identity(env, 'worker') == started)
     validate(result.stdout, result.returncode, int(time.time()))
     return result.stdout
 
@@ -107,7 +113,8 @@ def publish(directory, group, name, data):
             path.unlink(missing_ok=True)
 
 
-def collect(env):
+@contextmanager
+def metrics_directory(env):
     directory = Path(env['METRICS_DIR'])
     require(directory.is_absolute())
     fd = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
@@ -115,15 +122,20 @@ def collect(env):
         info = os.fstat(fd)
         require(info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) in (0o750, 0o2750))
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield directory, info.st_gid
+    finally:
+        os.close(fd)
+
+
+def collect(env):
+    with metrics_directory(env) as (directory, group):
         success = 0
         try:
-            publish(directory, info.st_gid, PREFIX + '.prom', sample(env))
+            publish(directory, group, PREFIX + '.prom', sample(env))
             success = 1
         finally:
             status = f'{PREFIX}_collection_success {success}\n'
-            publish(directory, info.st_gid, PREFIX + '_collector.prom', status.encode('ascii'))
-    finally:
-        os.close(fd)
+            publish(directory, group, PREFIX + '_collector.prom', status.encode('ascii'))
 
 
 def main():

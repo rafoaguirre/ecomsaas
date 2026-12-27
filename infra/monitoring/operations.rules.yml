@@ -46,6 +46,15 @@ groups:
           and on (job, instance) (up{job="ecomsaas-operations"} == 1)
           and on (job, instance) (ecomsaas_operations_collection_success{job="ecomsaas-operations"} == 1)
 
+      # Optional trace windows have their own clock and can fail independently.
+      - record: ecomsaas:checkout_fresh_window_seconds
+        expr: |
+          (ecomsaas_operations_checkout_window_end_seconds{job="ecomsaas-operations"} >= time() - 360)
+          and (ecomsaas_operations_checkout_window_end_seconds{job="ecomsaas-operations"} <= time() + 30)
+          and on (job, instance) (up{job="ecomsaas-operations"} == 1)
+          and on (job, instance) (ecomsaas_operations_checkout_collection_success{job="ecomsaas-operations"} == 1)
+          and on (job) (count by (job) (up{job="ecomsaas-operations"}) == 1)
+
       # Dashboard only. A zero attention flag covers just the available sources.
       # Prefer a finding over an incomplete read. Never clear on retained data.
       # 0 clear, 1 review, 2 partial, 3 stale, 4 unknown, 5 last known review.

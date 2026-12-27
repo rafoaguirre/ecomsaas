@@ -127,7 +127,8 @@ An untested scale deployment is described as a reference, without capacity claim
 - [x] Add an opt-in [host collector and private rules](../infra/monitoring/README.md) with [synthetic alert checks](../scripts/ops/tests/test-monitoring.sh).
 - [x] Provision a separate [monitoring project](../infra/monitoring/STACK.md) with a dashboard for collection health, payments, notifications, queues and reconciliation. Verify it with synthetic data.
 - [ ] Enable approved collection within budget and verify hosted missing, stale and recovered samples.
-- [ ] Extend monitoring to checkout errors, latency and webhook processing. Verify an approved alert destination with a synthetic incident and recovery.
+- [x] Add optional [checkout window measurements](../infra/monitoring/README.md#optional-checkout-measurements) for stage latency, exception rates, webhook decisions and reconciliation timing with synthetic coverage.
+- [ ] Verify hosted checkout window coverage and cost. Verify an approved alert destination with a synthetic incident and recovery.
 - [ ] Establish reproducible checkout and order-list load baselines with stated dataset, concurrency, p95 latency, error rate, and database/provider-call counts. Set acceptance budgets from the intended demo workload before claiming scale.
 - [ ] Verify tenant isolation, sensitive endpoint rate limits, secret handling, and relevant frontend security headers for the active flows.
 

@@ -90,6 +90,10 @@ readings, including a previously reported finding in the latter case. Source til
 and count history omit unconfirmed samples. A gap is unknown. The separate
 15-minute stale alert and the worker's underlying data remain unchanged.
 
+The [checkout panels](README.md#optional-checkout-measurements) use an independent,
+optional trace collector. Unknown tiles and empty plots are expected while it is disabled.
+The worker status does not certify checkout coverage.
+
 Run these checks in a disposable development or CI environment with Python 3.12 and Docker.
 The first command checks both port configurations, the bootstrap guard and the dashboard contract without starting containers.
 The second exercises the rules and isolated firing and resolved webhooks.

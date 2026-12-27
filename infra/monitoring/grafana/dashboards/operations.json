@@ -1076,6 +1076,448 @@
           "mode": "multi"
         }
       }
+    },
+    {
+      "id": 20,
+      "type": "row",
+      "title": "06   /   Checkout · observed five-minute windows",
+      "gridPos": {
+        "x": 0,
+        "y": 41,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 21,
+      "type": "stat",
+      "title": "Last trace read",
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 6,
+        "h": 8
+      },
+      "description": "Optional. A successful read does not guarantee every trace was emitted or retained. Check window age.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_checkout_collection_success{job=\"ecomsaas-operations\"}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Unknown",
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "red"
+              },
+              {
+                "value": 1,
+                "color": "green"
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Failed"
+                },
+                "1": {
+                  "text": "Success"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 22,
+      "type": "stat",
+      "title": "Window age",
+      "gridPos": {
+        "x": 6,
+        "y": 42,
+        "w": 6,
+        "h": 8
+      },
+      "description": "Seconds since the last closed window ended. History requires an age from −30 through 360 seconds.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "time() - ecomsaas_operations_checkout_window_end_seconds{job=\"ecomsaas-operations\"}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Unknown",
+          "unit": "s",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "red"
+              },
+              {
+                "value": -30,
+                "color": "green"
+              },
+              {
+                "value": 361,
+                "color": "orange"
+              },
+              {
+                "value": 900,
+                "color": "red"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "Webhook decisions",
+      "gridPos": {
+        "x": 12,
+        "y": 42,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Rejections precede handler execution. Failed payments are business outcomes. Errors are thrown exceptions.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_checkout_webhooks{job=\"ecomsaas-operations\"} and on (job, instance) ecomsaas:checkout_fresh_window_seconds{job=\"ecomsaas-operations\"}",
+          "legendFormat": "{{outcome}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 7,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": ["last", "max"]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 24,
+      "type": "timeseries",
+      "title": "Timed decisions",
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Includes exceptions. Counts are per stage and may overlap within one checkout. Repeated scrapes show the same window.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_checkout_completed{job=\"ecomsaas-operations\"} and on (job, instance) ecomsaas:checkout_fresh_window_seconds{job=\"ecomsaas-operations\"}",
+          "legendFormat": "{{stage}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 7,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": ["last", "max"]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "Exception rate by stage",
+      "gridPos": {
+        "x": 12,
+        "y": 50,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Thrown errors divided by timed decisions, including expected lookup misses. No rate without observations.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(ecomsaas_operations_checkout_errors{job=\"ecomsaas-operations\"} / (ecomsaas_operations_checkout_completed{job=\"ecomsaas-operations\"} > 0)) and on (job, instance) ecomsaas:checkout_fresh_window_seconds{job=\"ecomsaas-operations\"}",
+          "legendFormat": "{{stage}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 7,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": ["last", "max"]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 26,
+      "type": "timeseries",
+      "title": "Stage latency · p50",
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Nearest rank across observed completions and errors. Includes handler time for verified webhooks only. Check sample counts.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_checkout_duration_milliseconds{job=\"ecomsaas-operations\",percentile=\"p50\"} and on (job, instance) ecomsaas:checkout_fresh_window_seconds{job=\"ecomsaas-operations\"}",
+          "legendFormat": "{{stage}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 7,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": ["last", "max"]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 27,
+      "type": "timeseries",
+      "title": "Stage latency · p95",
+      "gridPos": {
+        "x": 12,
+        "y": 58,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Nearest rank across observed completions and errors. Includes handler time for verified webhooks only. Check sample counts.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_checkout_duration_milliseconds{job=\"ecomsaas-operations\",percentile=\"p95\"} and on (job, instance) ecomsaas:checkout_fresh_window_seconds{job=\"ecomsaas-operations\"}",
+          "legendFormat": "{{stage}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 7,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": ["last", "max"]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 28,
+      "type": "timeseries",
+      "title": "Stage latency · p99",
+      "gridPos": {
+        "x": 0,
+        "y": 66,
+        "w": 24,
+        "h": 8
+      },
+      "description": "Nearest rank across observed completions and errors. Includes handler time for verified webhooks only. Check sample counts.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "ecomsaas-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ecomsaas_operations_checkout_duration_milliseconds{job=\"ecomsaas-operations\",percentile=\"p99\"} and on (job, instance) ecomsaas:checkout_fresh_window_seconds{job=\"ecomsaas-operations\"}",
+          "legendFormat": "{{stage}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 7,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": ["last", "max"]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
     }
   ]
 }

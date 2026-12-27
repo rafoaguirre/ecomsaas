@@ -18,6 +18,7 @@ from urllib.request import build_opener, ProxyHandler, Request
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'fixtures'))
 from alert_receiver import publish
 from test_collect_operations import ops
+from test_collect_checkout import checkout, synthetic_window
 
 ROOT = Path(__file__).resolve().parents[3]
 DASHBOARD = ROOT / 'infra/monitoring/grafana/dashboards/operations.json'
@@ -25,6 +26,7 @@ SOURCE = 'ecomsaas-prometheus'
 COOKIE = 'ecomsaas_grafana_session'
 STATUS = 'ecomsaas:operations_worker_status{job="ecomsaas-operations"}'
 FRESH = ' and on (job, instance) ecomsaas:operations_fresh_timestamp_seconds{job="ecomsaas-operations"}'
+CHECKOUT_FRESH = ' and on (job, instance) ecomsaas:checkout_fresh_window_seconds{job="ecomsaas-operations"}'
 
 
 def check_bootstrap(grafana, env, local):
@@ -120,7 +122,7 @@ def dashboard_queries():
                 assert target['range'] and not target['instant']
                 assert panel['fieldConfig']['defaults']['custom']['spanNulls'] is False
             if target['range'] or expr.startswith('ecomsaas_operations_available{'):
-                assert expr.endswith(FRESH), expr
+                assert expr.endswith(CHECKOUT_FRESH if checkout.PREFIX in expr else FRESH), expr
             queries.append((expr, target['range']))
     status, = [p for p in panels if p['title'] == 'Worker findings']
     assert [target['expr'] for target in status['targets']] == [STATUS]
@@ -133,6 +135,11 @@ def dashboard_queries():
                *ops.DATABASE, *ops.QUEUE}
     for metric in metrics:
         assert any('ecomsaas_operations_' + metric + '{' in expr for expr, _ in queries), metric
+    for field in ('collection_success', 'window_end_seconds', 'completed', 'errors', 'webhooks'):
+        assert any(checkout.PREFIX + field + '{' in expr for expr, _ in queries), field
+    for q in ('p50', 'p95', 'p99'):
+        assert any(checkout.PREFIX + 'duration_milliseconds{' in expr and f'percentile="{q}"' in expr
+                   for expr, _ in queries), q
     return queries
 
 
@@ -202,6 +209,19 @@ def verify(compose, password, queries):
             assert len(result) == 1 and result[0]['value'][1] == '1'
         if history:
             assert all(series['values'] for series in result)
+            if checkout.PREFIX in expr:
+                label = 'outcome' if checkout.PREFIX + 'webhooks' in expr else 'stage'
+                latest = {series['metric'][label]: float(series['values'][-1][1])
+                          for series in result}
+                if label == 'outcome':
+                    assert latest['duplicate'] == latest['rejected'] == 1
+                elif checkout.PREFIX + 'errors' in expr:
+                    assert latest['checkout.create'] == 0.5 and 'checkout.lookup' not in latest
+                elif checkout.PREFIX + 'completed' in expr:
+                    assert latest['checkout.create'] == 2 and latest['payment.webhook'] == 1
+                else:
+                    assert latest['checkout.create'] == (42 if 'p50' in expr else 84)
+                    assert latest['reconciliation.run'] == 12 and 'checkout.lookup' not in latest
     assert not query('node_uname_info{job="ecomsaas-operations"}')
     compose('exec', '-T', 'alertmanager', '/bin/amtool', 'check-config',
             '/etc/alertmanager/alertmanager.yml')
@@ -260,6 +280,8 @@ def main():
         try:
             compose('pull', '--policy', 'missing')
             publish(directory, 1)
+            ops.publish(directory, directory.stat().st_gid, checkout.FILE,
+                        synthetic_window(int(time.time())))
             compose('up', '-d', '--pull', 'never')
             verify(compose, password, queries)
         finally:
