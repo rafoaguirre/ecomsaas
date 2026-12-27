@@ -80,7 +80,7 @@ services:
       - -ec
       - |
         LC_ALL=C awk '
-          NR > 1 || length < 32 || /[[:space:]]/ { exit 1 }
+          NR > 1 || length < 32 || /[^[:graph:]]/ { exit 1 }
           END { if (NR == 0) exit 1 }
         ' /run/secrets/grafana_admin || {
           echo 'Provide a readable single-line Grafana bootstrap secret (32+ characters).' >&2

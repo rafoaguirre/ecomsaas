@@ -7,11 +7,16 @@ unset DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH
 export DOCKER_HOST=unix:///var/run/docker.sock
 isolated=(--rm --read-only --cap-drop ALL --security-opt no-new-privileges
           --tmpfs /tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777)
-# Resolve only the image references. No operator inputs or Compose resources.
+# Resolve only the image references, using fixture paths and an optional release lock.
+compose=(docker compose --env-file /dev/null -p operations-fixture -f docker-compose.monitoring.yml)
+if (( $# )); then
+  [[ $# == 2 && $1 == --lock && $2 == /* ]] || { echo 'Expected --lock /absolute/path' >&2; exit 2; }
+  python3 -I -B scripts/ops/tests/smoke-monitoring.py --check --lock "$2"
+  compose+=(-f "$2")
+fi
 monitoring_image() {
   METRICS_DIR=/metrics METRICS_GID=65534 MONITORING_ADMIN_FILE=/unused \
-    docker compose --env-file /dev/null -p operations-fixture \
-      -f docker-compose.monitoring.yml config --images "$1"
+    "${compose[@]}" config --images "$1"
 }
 prometheus=$(monitoring_image prometheus)
 alertmanager=$(monitoring_image alertmanager)

@@ -15,17 +15,18 @@ host and keep its output private because counts cover all tenants.
 ## Standalone project
 
 1. Follow [Before enabling](README.md#before-enabling) through the manual collection. Check worker identity against the release receipt and confirm group readability. Use a dedicated numeric reader group, not a privileged group. Verify user namespace mappings on the host.
-2. Use Docker Engine 28+ and Compose v2 or later on a trusted Linux host. Use a clean operator shell with the local engine selected. Keep secrets and metrics outside the repository. Supply an independently generated random Grafana bootstrap password on one line with at least 32 non-whitespace characters, such as 32 random bytes encoded as hex, in a protected file readable by Grafana (container UID 472). A file-backed Compose secret retains host permissions. Restrict the parent directory and verify effective access. Do not reuse application credentials.
-3. From the reviewed repository root, replace the examples below with approved absolute paths and a free loopback port. Check for an existing project with the same name first. Do not combine this file with any application Compose file. Keep the same project name and variables for subsequent commands.
+2. Use Docker Engine 28+ and Compose v2 or later on a trusted Linux host. Use a clean operator shell with the local engine selected. Keep secrets and metrics outside the repository. Supply an independently generated random Grafana bootstrap password on one line with at least 32 printable ASCII characters without spaces, such as 32 random bytes encoded as hex, in a protected file readable by Grafana (container UID 472). A file-backed Compose secret retains host permissions. Restrict the parent directory and verify effective access. Do not reuse application credentials.
+3. From the reviewed repository root, replace the examples below with approved absolute paths and a free loopback port. Check for an existing project with the same name first. For hosted use, supply the approved image lock described below. Do not combine this file with any application Compose file. Keep the same project name, lock and variables for subsequent commands.
 
 ```sh
 export METRICS_DIR=/srv/example/metrics
 export METRICS_GID="$(stat -c '%g' "$METRICS_DIR")"
 export MONITORING_ADMIN_FILE=/srv/example/secrets/grafana-admin
 export MONITORING_GRAFANA_PORT=3301
+export MONITORING_LOCK=/srv/example/release/monitoring.images.yml
 
-docker compose --env-file /dev/null -p ecomsaas-monitoring -f docker-compose.monitoring.yml config -q
-docker compose --env-file /dev/null -p ecomsaas-monitoring -f docker-compose.monitoring.yml up -d
+python3 -I -B scripts/ops/tests/smoke-monitoring.py --check --lock "$MONITORING_LOCK" &&
+  docker compose --env-file /dev/null -p ecomsaas-monitoring -f docker-compose.monitoring.yml -f "$MONITORING_LOCK" up -d
 ```
 
 4. Access Grafana on host loopback via an approved private tunnel. The default port leaves 3300 available for an existing Grafana. The dedicated `ecomsaas_grafana_session` cookie avoids overwriting its login. Browsers share cookies across ports, so use separate hostnames or separate browser profiles for isolation. Sign in as `admin` with the bootstrap password. Changing the file does not rotate the password in an existing Grafana database. Use Grafana's account management for rotation. Grant only authorized operators access. Verify that unauthenticated users cannot read the dashboard.
@@ -44,6 +45,21 @@ a 0.5 CPU and 512 MiB ceiling. The reader and Alertmanager each have a 0.25 CPU
 and 128 MiB ceiling. These are starting limits for one target. During rehearsal,
 record peak memory, throttling, restarts, rule delays and impact on other services.
 Review the budget before increasing limits or scheduling hosted collection.
+
+### Image lock for hosted use
+
+The base Compose file names development versions. Prepare an image-only override
+in a trusted release environment using `docker compose config --lock-image-digests`
+with the standalone file and the required variables. Review all four SHA-256
+digests against the approved release and target architecture. Keep the reviewed
+file outside the checkout, read-only alongside the release receipt. Use only
+literal image references in it. Do not regenerate the lock on startup.
+
+The offline check compares the rendered project to the base, rejects missing
+pins, changed repositories or other configuration changes, and does not establish
+image provenance. Rehearse that exact lock in a disposable environment before
+hosted use. Pass `--lock "$MONITORING_LOCK"` to both integration commands below.
+Preserve the previous lock for rollback.
 
 ## Existing installation
 
@@ -94,7 +110,7 @@ For the standalone project use the same environment and run the following comman
 which preserves the named volumes.
 
 ```sh
-docker compose --env-file /dev/null -p ecomsaas-monitoring -f docker-compose.monitoring.yml down
+docker compose --env-file /dev/null -p ecomsaas-monitoring -f docker-compose.monitoring.yml -f "$MONITORING_LOCK" down
 ```
 
 Retain monitoring evidence under the approved policy. Leave application data, queues,

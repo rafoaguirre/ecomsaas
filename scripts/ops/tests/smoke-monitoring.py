@@ -1,8 +1,11 @@
 """Check the real standalone project with generated data and no application access."""
+import argparse
 import base64
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import sys
@@ -37,7 +40,7 @@ def check_bootstrap(grafana, env, local):
                    '--entrypoint', shell, grafana['image'], *command[1:]]
     valid = secrets.token_hex(16)
     for value, accepted in [(valid, True), (valid + '\n', True), ('', False), (' ' * 32, False),
-                            (valid[:-1], False), (valid + '\nextra', False)]:
+                            (valid[:-1], False), ('é' * 16, False), (valid + '\nextra', False)]:
         result = subprocess.run(command, input=value, env=env, text=True,
                                 stderr=None if accepted else subprocess.PIPE,
                                 stdout=subprocess.PIPE, timeout=120, check=False)
@@ -82,7 +85,22 @@ def check_config(compose, directory, published):
     assert grafana['environment']['GF_SECURITY_ADMIN_PASSWORD__FILE'] == '/run/secrets/grafana_admin'
     mount, = services['reader']['volumes']
     assert mount['source'] == str(directory) and not mount['bind'].get('create_host_path')
-    return grafana
+    return config
+
+
+def check_lock(base, locked):
+    """Only digest overrides of the four reviewed images may change the rendered project."""
+    base = deepcopy(base)
+    for name, service in base['services'].items():
+        image = locked['services'][name]['image']
+        reference, _, digest = image.partition('@')
+        original = service['image']
+        if (reference not in (original, original.rsplit(':', 1)[0])
+                or not re.fullmatch(r'sha256:[0-9a-f]{64}', digest)):
+            raise ValueError(f'Missing or unexpected image pin for {name}')
+        service['image'] = image
+    if base != locked:
+        raise ValueError('The image lock changed other Compose settings')
 
 
 def dashboard_queries():
@@ -188,8 +206,10 @@ def verify(compose, password, queries):
 
 
 def main():
-    if sys.argv[1:] not in ([], ['--check']):
-        raise SystemExit('Expected no arguments or --check')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check', action='store_true', help='Render and check without Docker Engine')
+    parser.add_argument('--lock', type=Path, help='Reviewed Compose image digest override')
+    options = parser.parse_args()
     queries = dashboard_queries()
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp).resolve() / 'metrics'
@@ -205,20 +225,24 @@ def main():
                    DOCKER_HOST='unix:///var/run/docker.sock', METRICS_DIR=str(directory),
                    METRICS_GID=str(directory.stat().st_gid), MONITORING_ADMIN_FILE=str(secret))
         project = 'operations-test-' + secrets.token_hex(10)
+        command = ['docker', 'compose', '--env-file', os.devnull, '-p', project,
+                   '-f', 'docker-compose.monitoring.yml']
 
         def compose(*args):
-            return subprocess.check_output(
-                ['docker', 'compose', '--env-file', os.devnull, '-p', project,
-                 '-f', 'docker-compose.monitoring.yml', *args],
-                env=env, cwd=ROOT, text=True)
+            return subprocess.check_output([*command, *args], env=env, cwd=ROOT, text=True)
 
         # Render the documented default separately. Never bind it in a test.
-        grafana = check_config(compose, directory, '3301')
+        config = check_config(compose, directory, '3301')
+        if options.lock:
+            command.extend(['-f', str(options.lock.resolve(strict=True))])
+            locked = check_config(compose, directory, '3301')
+            check_lock(config, locked)
+            config = locked
         env['MONITORING_GRAFANA_PORT'] = '0'
         check_config(compose, directory, '0')
-        check_bootstrap(grafana, env, local=bool(sys.argv[1:]))
+        check_bootstrap(config['services']['grafana'], env, local=options.check)
         print('Monitoring project isolation, bootstrap and port checks passed')
-        if sys.argv[1:]:
+        if options.check:
             return
         try:
             compose('up', '-d')
