@@ -125,6 +125,37 @@ describe('InMemoryStorage', () => {
 });
 
 describe('createStorage', () => {
+  it('uses the bucket region for AWS S3 without a custom endpoint', async () => {
+    const storage = createStorage({
+      type: 's3',
+      bucket: 'fixture',
+      region: 'ca-central-1',
+      s3: { accessKeyId: 'example', secretAccessKey: 'example' },
+    });
+    const url = new URL(await storage.getSignedUrl('products/image.webp'));
+    expect(url.origin).toBe('https://fixture.s3.ca-central-1.amazonaws.com');
+    expect(url.pathname).toBe('/products/image.webp');
+    expect(url.searchParams.get('X-Amz-Credential')).toContain('/ca-central-1/s3/');
+  });
+
+  it('preserves nested S3 settings for path-style endpoints', async () => {
+    const storage = createStorage({
+      type: 's3',
+      s3: {
+        bucket: 'fixture',
+        endpoint: 'https://storage.example.test',
+        region: 'auto',
+        forcePathStyle: true,
+        accessKeyId: 'example',
+        secretAccessKey: 'example',
+      },
+    });
+    const url = new URL(await storage.getSignedUrl('products/image.webp'));
+    expect(url.origin).toBe('https://storage.example.test');
+    expect(url.pathname).toBe('/fixture/products/image.webp');
+    expect(url.searchParams.get('X-Amz-Credential')).toContain('/auto/s3/');
+  });
+
   it('should create memory storage by default', async () => {
     const storage = createStorage();
     await storage.put('test.txt', 'Hello');

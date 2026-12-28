@@ -176,17 +176,3 @@ export interface StorageOptions {
    */
   region?: string;
 }
-
-/**
- * S3-specific configuration (passed through when type is 's3').
- */
-export interface S3Config {
-  bucket: string;
-  region?: string;
-  endpoint?: string;
-  accessKeyId?: string;
-  secretAccessKey?: string;
-  forcePathStyle?: boolean;
-  publicBaseUrl?: string;
-  defaultExpiresInSeconds?: number;
-}

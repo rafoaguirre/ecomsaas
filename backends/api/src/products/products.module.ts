@@ -3,7 +3,7 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CreateProduct, GetProduct, UpdateProduct } from '@ecomsaas/application/use-cases';
 import type { StoreRepository } from '@ecomsaas/application/ports';
-import { S3Storage } from '@ecomsaas/infrastructure/storage';
+import { createStorage } from '@ecomsaas/infrastructure/storage';
 import { createIdGenerator } from '@ecomsaas/infrastructure/id-generator';
 import { StoresModule } from '../stores';
 import { OwnershipModule } from '../common/authorization';
@@ -36,13 +36,16 @@ import { SupabaseProductRepository } from './repositories/supabase-product.repos
         if (config.get('STORAGE_PROVIDER') !== 's3' || !bucket || !publicBase) return null;
         return {
           publicBase,
-          objects: new S3Storage({
+          objects: createStorage({
+            type: 's3',
             bucket,
-            region: config.get('STORAGE_REGION', 'us-east-1'),
-            endpoint: config.get('STORAGE_ENDPOINT'),
-            accessKeyId: config.get('AWS_ACCESS_KEY_ID'),
-            secretAccessKey: config.get('AWS_SECRET_ACCESS_KEY'),
-            forcePathStyle: config.get('STORAGE_FORCE_PATH_STYLE') === 'true',
+            region: config.get('STORAGE_REGION'),
+            s3: {
+              endpoint: config.get('STORAGE_ENDPOINT'),
+              accessKeyId: config.get('AWS_ACCESS_KEY_ID'),
+              secretAccessKey: config.get('AWS_SECRET_ACCESS_KEY'),
+              forcePathStyle: config.get('STORAGE_FORCE_PATH_STYLE') === 'true',
+            },
           }),
         };
       },
