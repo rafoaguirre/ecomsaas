@@ -13,7 +13,9 @@ async function reservation(t, conflict = false) {
   };
   const id = randomUUID(),
     storeId = randomUUID(),
-    productId = randomUUID();
+    productId = randomUUID(),
+    itemId = randomUUID();
+  const createdAt = new Date().toISOString();
   const items = [{ productId, quantity: 1 }];
   const payment = {
     method: 'STRIPE',
@@ -83,8 +85,8 @@ async function reservation(t, conflict = false) {
           user_id: user.id,
           store_id: storeId,
           reference_id: 'ORD-1',
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
+          created_at: createdAt,
+          updated_at: createdAt,
           buyer_store: fields.includes('buyer_store') ? seller : undefined,
           store_name: fields.includes('store_name:buyer_store->>name') ? seller.name : undefined,
           subtotal_amount: 500,
@@ -93,7 +95,7 @@ async function reservation(t, conflict = false) {
           total_currency: 'CAD',
           order_items: [
             {
-              id: randomUUID(),
+              id: itemId,
               product_id: productId,
               product_name: 'Tea',
               quantity: 1,
@@ -396,6 +398,14 @@ for (const [terminal, heading, label] of [
       const attempt = await saved(attemptKey);
       assert.ok(cart && attempt);
       const refresh = fixture.settleDuringLoad(terminal);
+      const summaries = [];
+      page.on('response', async (response) => {
+        if (new URL(response.url()).pathname !== '/orders/' + fixture.id) return;
+        const summary = { status: response.status(), state: 'loading' };
+        summaries.push(summary);
+        const body = await response.text().catch(() => '');
+        summary.state = !body ? 'unavailable' : body.includes(label) ? 'updated' : 'stale';
+      });
       try {
         await submit();
         await page.getByRole('link', { name: 'Review existing order' }).click();
@@ -413,8 +423,10 @@ for (const [terminal, heading, label] of [
       try {
         await page.getByRole('heading', { name: heading, exact: true }).waitFor();
       } catch (error) {
-        const updated = await page.getByText(label, { exact: true }).isVisible();
-        t.diagnostic(`Summary updated: ${updated}, buyer order reads: ${fixture.reads()}`);
+        const pending = await page.getByText('Payment pending', { exact: true }).isVisible();
+        const failed = await page.getByRole('alert').count();
+        t.diagnostic(`Pending: ${pending}, alerts: ${failed}, buyer reads: ${fixture.reads()}`);
+        t.diagnostic('Order responses: ' + JSON.stringify(summaries));
         throw error;
       }
       await page.getByText(label, { exact: true }).waitFor();
