@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { buffer, json } from 'node:stream/consumers';
@@ -96,7 +97,9 @@ export async function openEditor(
     },
   ]);
   // Client navigation exercises the native select defaults that differ on a hard reload.
-  await page.goto(origin + '/dashboard/products');
+  const dashboard = await page.goto(origin + '/dashboard/products');
+  assert.match(dashboard.headers()['cache-control'], /\bno-store\b/);
+  assert.equal(dashboard.headers()['content-security-policy'], "img-src 'self' blob: " + cdn);
   await page.getByRole('link', { name: create ? 'Add product' : 'Edit', exact: true }).click();
   const save = page.getByRole('button', { name: create ? 'Create product' : 'Save changes' });
   await save.waitFor();

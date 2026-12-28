@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import request from 'supertest';
-import { createTestApp, type TestApp } from '../helpers';
+import { authHeader, createTestApp, type TestApp } from '../helpers';
 
 describe('Health (e2e)', () => {
   let testApp: TestApp;
@@ -70,6 +70,33 @@ describe('Health (e2e)', () => {
       await other.send().expect(429);
     }
   );
+
+  it('limits cancel, recovery and resume independently and restores each after a minute', async () => {
+    const server = testApp.app.getHttpServer();
+    const buyer = authHeader(crypto.randomUUID(), { role: 'Customer' });
+    const path = `/api/v1/stores/${crypto.randomUUID()}/checkout/${crypto.randomUUID()}`;
+    // A signed request with an empty body reaches schema validation (400)
+    // without executing a checkout operation. A blocked request stops at 429.
+    const send = (action: string) =>
+      request(server)
+        .post(path + '/' + action)
+        .set('Authorization', buyer)
+        .send({});
+    const actions = { cancel: 5, recover: 10, resume: 5 };
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+
+    for (const [action, limit] of Object.entries(actions)) {
+      for (let i = 0; i < limit; i++) await send(action).expect(400);
+      const blocked = await send(action).expect(429);
+      expect(Number(blocked.headers['retry-after-strict'])).toBe(60);
+    }
+    await vi.advanceTimersByTimeAsync(59_999);
+    for (const action of Object.keys(actions)) await send(action).expect(429);
+    await vi.advanceTimersByTimeAsync(1);
+    for (const action of Object.keys(actions)) await send(action).expect(400);
+    expect(testApp.supabaseClient.rpc).not.toHaveBeenCalled();
+    expect(testApp.supabaseClient.from).not.toHaveBeenCalled();
+  });
 
   it('retains the global strict limit on routes without a checkout override', async () => {
     const server = testApp.app.getHttpServer();

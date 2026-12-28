@@ -32,7 +32,7 @@ The vendor dashboard stays private. The screenshots and [walkthrough](docs/media
 
 > **🤖 AI-Assisted Development**: Generative AI tools were used to accelerate drafting and iteration, but architecture, implementation decisions, and final code quality remain developer-owned, reviewed, and tested.
 
-> **⚠️ Security Status**: This is an actively developed portfolio project. Core application security controls are in place, but production hardening is still in progress. Formal compliance work, exhaustive penetration testing, and additional operational safeguards remain on the roadmap before any production deployment.
+> **Security scope** — The [commerce tests][m3-tests] use synthetic data to verify access controls and response handling. Production readiness and compliance require independent assessment for each deployment.
 
 ## 🧭 What This Project Demonstrates
 
@@ -112,8 +112,10 @@ The December 2026 rebaseline prioritizes completing and proving the commerce jou
 | **M1 — Release proof**                                   | [Test release verified](docs/M1_RELEASE_PROOF.md) with browser checkout, fulfillment and isolated recovery. Order email testing is deferred. |
 | **M1.5 — Portfolio demo**                                | Complete. [Guest checkout](docs/PUBLIC_PORTFOLIO.md) verified. Buyer accounts, vendor tools and Stripe tests stay private.                   |
 | **M2 — Resumable checkout**                              | Passed [private checkout acceptance](docs/STRIPE_SETUP.md#private-checkout-acceptance), including shipping edits, cancellation and recovery. |
-| **M3 — Operational visibility and measured performance** | Private trace, [operator checks](docs/OPERATIONS.md) and [local benchmarks](docs/COMMERCE_BENCHMARKS.md) verified. Hosted checks remain.     |
+| **M3 — Operational visibility and measured performance** | In progress. [Operator checks](docs/OPERATIONS.md), [local benchmarks](docs/COMMERCE_BENCHMARKS.md) and [isolated tests][m3-tests] verified. |
 | **M4 — Commerce demo and bounded copilot**               | Polish customer/vendor flows and currency-correct metrics, then ship a tenant-scoped read-only copilot with repeatable evaluations           |
+
+[m3-tests]: docs/M3_SECURITY_VERIFICATION.md
 
 Retain Supabase authentication, the modular API and worker, and the existing deployment profiles. Full storefront publishing, broad analytics/realtime expansion, AI write actions, and blockchain remain later backlog. Remaining worker cleanup is scoped to a demonstrated runtime need.
 
