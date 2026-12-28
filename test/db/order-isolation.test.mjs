@@ -109,6 +109,12 @@ test('the migrated database isolates orders, lines, payments and paid totals', a
             await rows('select * from public.vendor_paid_totals($1)', [store]),
             store === ownShop ? [{ currency: 'CAD', amount: String(2 * price) }] : []
           );
+          assert.deepEqual(
+            await rows('select * from public.vendor_paid_revenue($1,null,null)', [store]),
+            store === ownShop
+              ? [{ currency: 'CAD', amount: String(2 * price), previous_amount: '0' }]
+              : []
+          );
         }
         // Fulfillment must go through the service, including for the owner.
         assert.deepEqual(
@@ -121,13 +127,18 @@ test('the migrated database isolates orders, lines, payments and paid totals', a
 
   await t.test('anonymous readers see no orders, ledger entries or revenue', async () => {
     await verify(null, []);
-    await assert.rejects(
-      db.transaction(async (tx) => {
-        await tx.exec('set local role anon');
-        await tx.query('select * from public.vendor_paid_totals($1)', [shops[0].store]);
-      }),
-      { code: '42501' }
-    );
+    for (const query of [
+      'select * from public.vendor_paid_totals($1)',
+      'select * from public.vendor_paid_revenue($1,null,null)',
+    ]) {
+      await assert.rejects(
+        db.transaction(async (tx) => {
+          await tx.exec('set local role anon');
+          await tx.query(query, [shops[0].store]);
+        }),
+        { code: '42501' }
+      );
+    }
   });
   await t.test('each buyer sees only their own purchases across both stores', async () => {
     for (const [i, buyer] of buyers.entries())
@@ -141,4 +152,55 @@ test('the migrated database isolates orders, lines, payments and paid totals', a
   });
   const { rows } = await db.query('select status from public.orders');
   assert.deepEqual(rows, Array(4).fill({ status: 'CONFIRMED' }));
+
+  await t.test(
+    'paid revenue compares UTC dates by first matching receipt and currency',
+    async () => {
+      const { orders, store, vendor } = shops[0];
+      await db.query(
+        `update public.payments set created_at = case when order_id = $1
+         then timestamptz '2026-02-27 00:00Z' else timestamptz '2026-02-28 23:59:59.999999Z' end
+       where store_id = $2`,
+        [orders[0], store]
+      );
+      // Neither an earlier mismatched amount nor a later duplicate moves the sale.
+      await db.query(
+        `insert into public.payments(order_id,store_id,provider,provider_payment_id,method,status,amount,currency,created_at)
+         select order_id,store_id,provider,provider_payment_id,method,status,amount+extra,currency,stamp
+         from public.payments cross join (values
+           (1, timestamptz '2026-01-01 00:00Z'), (0, timestamptz '2026-03-02 12:00Z')
+         ) receipt(extra,stamp) where order_id = $1`,
+        [orders[0]]
+      );
+      await db.query(
+        `with sales as (
+         insert into public.orders(store_id,user_id,reference_id,status,subtotal_amount,
+           subtotal_currency,total_amount,total_currency,payment)
+         select store_id,user_id,s,s::public.order_status,750,'USD',750,'USD',
+           payment || jsonb_build_object('providerPaymentId',s,'amount_currency','USD','amount_value','750')
+         from public.orders cross join unnest(array['CONFIRMED','CANCELLED','REFUNDED','PARTIALLY_REFUNDED']) s
+         where id = $1 returning *
+       )
+       insert into public.payments(order_id,store_id,provider,provider_payment_id,method,status,amount,currency,created_at)
+       select id,store_id,'stripe',reference_id,'STRIPE','PAID',total_amount,total_currency,'2026-03-01 00:00Z'
+       from sales`,
+        [orders[0]]
+      );
+      await db.transaction(async (tx) => {
+        await tx.query("select set_config('test.viewer',$1,true)", [vendor]);
+        await tx.exec("set local role authenticated; set local time zone 'America/Halifax'");
+        const revenue = async (from, to) =>
+          (await tx.query('select * from public.vendor_paid_revenue($1,$2,$3)', [store, from, to]))
+            .rows;
+        assert.deepEqual(await revenue('2026-03-01', '2026-03-02'), [
+          { currency: 'CAD', amount: '0', previous_amount: '2500' },
+          { currency: 'USD', amount: '750', previous_amount: '0' },
+        ]);
+        assert.deepEqual(await revenue('2026-02-28', '2026-02-28'), [
+          { currency: 'CAD', amount: '1250', previous_amount: '1250' },
+        ]);
+        assert.deepEqual(await revenue('2026-03-03', '2026-03-03'), []);
+      });
+    }
+  );
 });
