@@ -398,12 +398,13 @@ for (const [terminal, heading, label] of [
       const attempt = await saved(attemptKey);
       assert.ok(cart && attempt);
       const refresh = fixture.settleDuringLoad(terminal);
+      const summary = page.getByRole('main');
       try {
         await submit();
         await page.getByRole('link', { name: 'Review existing order' }).click();
         await page.getByText(/The order status changed/).waitFor();
         await refresh.started;
-        await page.getByText('Payment pending', { exact: true }).waitFor();
+        await summary.getByText('Payment pending', { exact: true }).waitFor();
         for (const action of ['Allow a new purchase', 'Resume checkout', 'Cancel reservation'])
           assert.equal(await button(page, action).count(), 0);
         assert.equal(await saved(attemptKey), attempt);
@@ -412,9 +413,11 @@ for (const [terminal, heading, label] of [
       } finally {
         refresh.release();
       }
-      await page.getByRole('heading', { name: heading, exact: true }).waitFor();
-      await page.getByText(label, { exact: true }).waitFor();
-      assert.equal(await page.getByText('Payment pending', { exact: true }).count(), 0);
+      await summary.getByRole('heading', { name: heading, exact: true }).waitFor();
+      await summary.getByText(label, { exact: true }).waitFor();
+      assert.equal(await summary.getByText('Payment pending', { exact: true }).count(), 0);
+      const pending = page.getByText('Payment pending', { exact: true });
+      assert.equal(await pending.filter({ visible: true }).count(), 0);
       await button(page, 'Allow a new purchase').click();
       await page.getByText(/Earlier checkout link removed/).waitFor();
       assert.equal(await saved(attemptKey), null);
