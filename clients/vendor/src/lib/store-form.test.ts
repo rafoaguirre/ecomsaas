@@ -46,6 +46,18 @@ it('requires complete edits and accepts settings with no address change', () => 
   const errors = parse({ ...valid, name: ' ', city: ' ', phone: '123', email: 'x@y' }).fields;
   expect(Object.keys(errors).sort()).toEqual(['city', 'email', 'name', 'phone']);
 });
+it('only sends explicit address visibility changes from settings', () => {
+  const settings = (showFullAddress?: string) =>
+    parse({ name: 'Tea', ...(showFullAddress ? { showFullAddress } : {}) }, 'settings').payload;
+  expect(settings()).not.toHaveProperty('metadata');
+  expect(settings('on')).not.toHaveProperty('metadata');
+  expect(parse({ ...valid, showFullAddress: 'true' }).payload).not.toHaveProperty('metadata');
+  for (const value of [true, false]) {
+    const change = settings(String(value));
+    expect(change).toMatchObject({ metadata: { showFullAddress: value } });
+    expect(change).not.toHaveProperty('address');
+  }
+});
 it('maps validation paths and slug conflicts without confusing other errors', () => {
   expect(
     storeFailure(

@@ -31,6 +31,7 @@ export interface Store {
   phone_number: string | null;
   store_type: string;
   is_active: boolean;
+  showFullAddress: boolean;
   address: Partial<Record<(typeof addressFields)[number], string>> | null;
 }
 const labels: Record<Field, string> = {
@@ -63,6 +64,7 @@ export function StoreForm({
 }) {
   const [step, setStep] = useState(1);
   const [slug, setSlug] = useState(store?.slug ?? '');
+  const [addressVisibility, setAddressVisibility] = useState<boolean>();
   const focusError = useRef(false);
   const manual = useRef(false);
   const [pending, start] = useTransition();
@@ -93,6 +95,9 @@ export function StoreForm({
     if (pending) return;
     const el = e.currentTarget;
     const data = new FormData(el);
+    // An unrelated save from an older tab must never republish the address.
+    if (store && addressVisibility !== undefined)
+      data.set('showFullAddress', String(addressVisibility));
     const unchanged =
       store && addressFields.every((k) => data.get(k) === (store.address?.[k] ?? ''));
     if (unchanged) for (const k of addressFields) data.delete(k);
@@ -120,7 +125,9 @@ export function StoreForm({
     }
     start(async () => {
       try {
-        report(await save(data));
+        const next = await save(data);
+        if (next.success) setAddressVisibility(undefined);
+        report(next);
       } catch (error) {
         // Preserve Next navigation. A dropped action response may follow a successful write.
         unstable_rethrow(error);
@@ -260,7 +267,7 @@ export function StoreForm({
                     Store is active
                   </label>
                   <p className="text-sm text-muted">
-                    {addressNotice} Listings can take a short time to refresh after activation.
+                    Listings can take a short time to refresh after activation.
                   </p>
                 </div>
               </>
@@ -279,7 +286,24 @@ export function StoreForm({
                 Leaving a contact field blank keeps the saved value.
               </p>
             )}
-            <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{addressNotice}</p>
+            <div className="space-y-2">
+              {store && (
+                <label className="flex items-center gap-2 font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={addressVisibility ?? store.showFullAddress}
+                    onChange={(event) => setAddressVisibility(event.currentTarget.checked)}
+                    aria-describedby="address-notice"
+                    className="h-4 w-4 shrink-0"
+                  />
+                  Show my full business address publicly
+                </label>
+              )}
+              <p id="address-notice" className="text-sm text-muted">
+                {addressNotice}
+                {!store && ' You can publish your full address in Store Settings.'}
+              </p>
+            </div>
             <div className="grid gap-4 sm:grid-cols-2">{addressFields.map(field)}</div>
           </ShadcnCard>
         </fieldset>

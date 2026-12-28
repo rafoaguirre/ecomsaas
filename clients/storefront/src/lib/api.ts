@@ -102,19 +102,21 @@ export async function fetchStores(params: StoreQueryParams = {}): Promise<Listin
   return fetchApi<StoreListResponse>(`/api/v1/stores${query ? `?${query}` : ''}`);
 }
 
-export const fetchStoreBySlug = cache(async (slug: string): Promise<CatalogStore> => {
-  if (!catalogSegment.test(slug)) throw new ListingNotFound();
-  if (await publicVisitor()) {
-    const store = (await catalog()).stores.find((item) => item.slug === slug);
-    if (!store) throw new ListingNotFound();
+export const fetchStoreBySlug = cache(
+  async (slug: string): Promise<CatalogStore | PublicStoreResponse> => {
+    if (!catalogSegment.test(slug)) throw new ListingNotFound();
+    if (await publicVisitor()) {
+      const store = (await catalog()).stores.find((item) => item.slug === slug);
+      if (!store) throw new ListingNotFound();
+      return store;
+    }
+    const store = await fetchApi<PublicStoreResponse>(
+      `/api/v1/stores/slug/${encodeURIComponent(slug)}`
+    );
+    if (!store.id || !store.isActive || store.slug !== slug) throw new ListingNotFound();
     return store;
   }
-  const store = await fetchApi<PublicStoreResponse>(
-    `/api/v1/stores/slug/${encodeURIComponent(slug)}`
-  );
-  if (!store.id || !store.isActive || store.slug !== slug) throw new ListingNotFound();
-  return store;
-});
+);
 
 // ── Product queries ─────────────────────────────────────────────
 

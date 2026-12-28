@@ -17,9 +17,15 @@ Use a synthetic paid order in separate buyer and vendor sessions. Refresh the bu
 
 Local verification used [buyer](../clients/storefront/src/app/orders/progress.test.ts) and [vendor](../clients/vendor/src/app/dashboard/orders/fulfillment.test.ts) rendering tests, offline Safari previews with production CSS at all five widths, and a simulated shipment rejection and retry. Repeat the connected two-session journey before release.
 
+## Check seller address visibility
+
+1. Use a synthetic business address. On an active store, confirm that **Show my full business address publicly** is unchecked in **Store Settings**. Check both public store endpoints (ID and slug) and the storefront. Only city, province and country should appear.
+2. Enable the setting, save and reload. Check that the street and postal code appear. Disable it, save, then confirm both disappear. The guest portfolio always shows only the locality.
+3. Check the buyer's order history and printable invoice with both settings. The store name should remain visible and the invoice should include the full address. A different account must not be able to read that invoice.
+
 ## Check vendor onboarding
 
-Use a disposable private project for this journey, with a separate test vendor from the three catalog owners. Use synthetic business details. The full storefront can display a store's address.
+Use a disposable private project for this journey, with a separate test vendor from the three catalog owners. Use synthetic business details. New stores show only city, province and country by default.
 
 1. Register a vendor, check the masked email prompt and follow the confirmation in the same browser. Confirm that a new vendor lands on store setup. Select **Sign Out** with the form empty, verify the login screen and sign back in. Confirm no store was created.
 2. Check slug generation, address validation and the public-address notice. Try a slug reserved by a different fixture vendor. Correct the conflict and ensure the second step retains the entered address.

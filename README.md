@@ -124,6 +124,7 @@ Retain Supabase authentication, the modular API and worker, and the existing dep
 - Actual API/worker image startup and database recovery paths have local regression coverage using synthetic external-service credentials. Live GCP IAM, DNS/TLS activation, deployed health, and capacity remain environment verification work.
 - Checkout requires a secure origin and browser support for Web Locks. Buyers can [cancel eligible unpaid reservations](docs/STRIPE_SETUP.md#buyer-cancellation-and-support) from My Orders. See the [M2 evidence and limits](docs/STRIPE_SETUP.md#private-checkout-acceptance).
 - [Order tracking and fulfillment](docs/PORTFOLIO_DEMO.md#check-order-progress-and-fulfillment) show buyers the current step and shipping details. Vendors can see when fulfillment is on hold and keep their tracking details after a rejected update.
+- [Store Settings](docs/PORTFOLIO_DEMO.md#check-seller-address-visibility) lets sellers publish the full business address per store. By default, shoppers see only city, province and country. Buyer invoices always include the full address.
 - The vendor dashboard shows all-time paid revenue by currency. Choose the last 7 or 30 days or enter an inclusive UTC date range to compare each currency with the preceding period of equal length. Presets include today. Each order counts on its first matching paid receipt. Cancelled and refunded orders, including partial refunds, are excluded. Product and order counts stay unfiltered.
 - A [private checkout trace](docs/CHECKOUT_DIAGNOSTICS.md) linked a test payment, verified webhook, queue and simulated delivery. The worker can report aggregate payment, delivery and queue health in JSON or Prometheus format. The [standalone monitoring project](infra/monitoring/STACK.md) provisions a private dashboard and alert rules. Hosted collection and delivery remain separate operator tasks.
 - Before upgrading a Redis-backed stack, check for legacy repeatable jobs and follow the [queue upgrade and rollback steps](docs/PORTAINER_DEPLOYMENT.md#queue-upgrade-and-rollback).
@@ -332,7 +333,7 @@ pnpm run supabase db push --linked --skip-vault
 
 #### Backend compatibility
 
-Apply [the revenue migration](supabase/migrations/20261228000001_vendor_paid_revenue.sql) before updating the vendor client. It preserves the all-time reporting function for older clients.
+Apply migrations through [seller address visibility](supabase/migrations/20261228000002_seller_address_visibility.sql) and release the matching API and clients together. Earlier storefronts rely on direct store reads for invoices, and earlier APIs always return the full address. [Check seller address visibility](docs/PORTFOLIO_DEMO.md#check-seller-address-visibility) before accepting orders.
 
 Apply all pending migrations through `20261226000002_operator_health.sql` before
 the matching backend images. The [private operations check](docs/OPERATIONS.md) uses

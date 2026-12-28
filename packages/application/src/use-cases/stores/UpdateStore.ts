@@ -49,7 +49,7 @@ export class UpdateStore {
     }
 
     store = store.editDetails(input);
-    const saveResult = await this.storeRepository.save(store);
+    const saveResult = await this.storeRepository.save(store, findResult.value);
 
     if (saveResult.isErr()) {
       return err(saveResult.error);

@@ -1,7 +1,9 @@
 import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { GetStore, CreateStore, UpdateStore } from '@ecomsaas/application/use-cases';
-import { StoreModel, StoreType, ok } from '@ecomsaas/domain';
+import { createSupabaseClient } from '@ecomsaas/infrastructure/database';
+import { SupabaseStoreRepository } from './repositories/supabase-store.repository';
+import { ConcurrencyError, StoreModel, StoreType, ok } from '@ecomsaas/domain';
 import { STORE_REPOSITORY } from './store.tokens';
 import { OwnershipVerifier } from '../common/authorization/ownership-verifier';
 import { StoresService } from './stores.service';
@@ -35,6 +37,32 @@ describe('Stores integration', () => {
     delete: vi.fn(),
     slugExists: vi.fn(),
   };
+
+  it.each([true, false])(
+    'rejects a save racing a visibility change from %s',
+    async (showFullAddress) => {
+      const original = StoreModel.fromData({ ...storeData, metadata: { showFullAddress } });
+      const request = vi.fn().mockResolvedValue(Response.json([]));
+      vi.stubGlobal('fetch', request);
+      try {
+        const repo = new SupabaseStoreRepository(
+          createSupabaseClient({ url: 'https://store.example.test', key: 'fixture' })
+        );
+        vi.spyOn(repo, 'findById').mockResolvedValue(ok(original));
+        const result = await new UpdateStore(repo).execute({ id: original.id, name: 'Later edit' });
+        const [url, options] = request.mock.calls[0] ?? [];
+        expect(options.method).toBe('PATCH');
+        const filters = new URL(url).searchParams;
+        expect(filters.get('id')).toBe('eq.' + original.id);
+        expect(filters.get('metadata')).toBe(
+          (showFullAddress ? 'cs.' : 'not.cs.') + '{"showFullAddress":true}'
+        );
+        expect(result.isErr() && result.error).toBeInstanceOf(ConcurrencyError);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  );
 
   it('wires service -> use case and returns mapped store response', async () => {
     const getStore = {

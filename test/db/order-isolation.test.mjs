@@ -65,6 +65,8 @@ async function seed(db) {
     shops.push({ vendor, store, orders, price });
   }
   await db.exec(`
+    update public.stores set address = jsonb_build_object('street', slug, 'postalCode', 'A1A1A1');
+
     insert into public.payments(order_id, store_id, provider, provider_payment_id, method, status, amount, currency)
     select id,store_id,'stripe',payment->>'providerPaymentId','STRIPE','PAID',total_amount,total_currency
     from public.orders;
@@ -97,6 +99,10 @@ test('the migrated database isolates orders, lines, payments and paid totals', a
         .slice()
         .sort()
         .map((id) => ({ id }));
+      assert.deepEqual(
+        await rows('select id from public.stores'),
+        ownShop ? [{ id: ownShop }] : []
+      );
       assert.deepEqual(await rows('select id from public.orders order by id'), ids);
       assert.deepEqual(
         await rows('select order_id as id from public.order_items order by order_id'),
@@ -128,6 +134,7 @@ test('the migrated database isolates orders, lines, payments and paid totals', a
   await t.test('anonymous readers see no orders, ledger entries or revenue', async () => {
     await verify(null, []);
     for (const query of [
+      "select public.buyer_store(jsonb_populate_record(null::public.orders, jsonb_build_object('id', $1::uuid)))",
       'select * from public.vendor_paid_totals($1)',
       'select * from public.vendor_paid_revenue($1,null,null)',
     ]) {
@@ -150,6 +157,36 @@ test('the migrated database isolates orders, lines, payments and paid totals', a
   await t.test('each vendor sees only its store, lines and paid total', async () => {
     for (const shop of shops) await verify(shop.vendor, shop.orders, shop.store);
   });
+  await t.test(
+    'only the actual buyer can read the invoice store, even after the store closes',
+    async () => {
+      const { store, orders } = shops[0];
+      await db.transaction(async (tx) => {
+        await tx.query('update public.stores set is_active=false where id=$1', [store]);
+        await tx.query("select set_config('test.viewer',$1,true)", [buyers[0]]);
+        await tx.exec('set local role authenticated');
+        const { rows } = await tx.query(
+          "select o.buyer_store->>'name' as name, public.buyer_store(o) as seller from public.orders o where id=$1",
+          [orders[0]]
+        );
+        const seller = {
+          name: 'Shop',
+          email: null,
+          address: { street: 'shop-1250', postalCode: 'A1A1A1' },
+        };
+        assert.deepEqual(rows, [{ name: 'Shop', seller }]);
+        const lookup = async (id) =>
+          (
+            await tx.query(
+              'select public.buyer_store(jsonb_populate_record(null::public.orders, $1::jsonb)) as seller',
+              [JSON.stringify({ id, user_id: buyers[0], store_id: shops[1].store })]
+            )
+          ).rows[0].seller;
+        assert.equal(await lookup(orders[1]), null);
+        assert.deepEqual(await lookup(orders[0]), seller);
+      });
+    }
+  );
   const { rows } = await db.query('select status from public.orders');
   assert.deepEqual(rows, Array(4).fill({ status: 'CONFIRMED' }));
 

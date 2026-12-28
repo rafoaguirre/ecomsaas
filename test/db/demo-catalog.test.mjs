@@ -113,7 +113,7 @@ test('portfolio import is atomic, additive and replay-safe', async () => {
       ).rows[0];
       assert.deepEqual(
         visible,
-        role === 'anon' ? { shops: 0, products: 0 } : { shops: 4, products: 19 }
+        role === 'anon' ? { shops: 0, products: 0 } : { shops: 0, products: 19 }
       );
       await db.exec('reset role');
     }
