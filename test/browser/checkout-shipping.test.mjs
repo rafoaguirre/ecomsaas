@@ -398,14 +398,6 @@ for (const [terminal, heading, label] of [
       const attempt = await saved(attemptKey);
       assert.ok(cart && attempt);
       const refresh = fixture.settleDuringLoad(terminal);
-      const summaries = [];
-      page.on('response', async (response) => {
-        if (new URL(response.url()).pathname !== '/orders/' + fixture.id) return;
-        const summary = { status: response.status(), state: 'loading' };
-        summaries.push(summary);
-        const body = await response.text().catch(() => '');
-        summary.state = !body ? 'unavailable' : body.includes(label) ? 'updated' : 'stale';
-      });
       try {
         await submit();
         await page.getByRole('link', { name: 'Review existing order' }).click();
@@ -420,15 +412,7 @@ for (const [terminal, heading, label] of [
       } finally {
         refresh.release();
       }
-      try {
-        await page.getByRole('heading', { name: heading, exact: true }).waitFor();
-      } catch (error) {
-        const pending = await page.getByText('Payment pending', { exact: true }).isVisible();
-        const failed = await page.getByRole('alert').count();
-        t.diagnostic(`Pending: ${pending}, alerts: ${failed}, buyer reads: ${fixture.reads()}`);
-        t.diagnostic('Order responses: ' + JSON.stringify(summaries));
-        throw error;
-      }
+      await page.getByRole('heading', { name: heading, exact: true }).waitFor();
       await page.getByText(label, { exact: true }).waitFor();
       assert.equal(await page.getByText('Payment pending', { exact: true }).count(), 0);
       await button(page, 'Allow a new purchase').click();

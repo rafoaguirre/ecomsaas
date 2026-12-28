@@ -294,14 +294,19 @@ function Checkout() {
           {problem && (
             <p role="alert" className="text-red-700">
               {problem}{' '}
-              <Link
-                className="inline-block underline"
-                href={
-                  conflictOrderId ? '/orders/' + encodeURIComponent(conflictOrderId) : '/orders'
-                }
-              >
-                {conflictOrderId ? 'Review existing order' : 'My Orders'}
-              </Link>
+              {conflictOrderId ? (
+                // Start recovery from a fresh document, outside the checkout navigation.
+                <a
+                  className="inline-block underline"
+                  href={'/orders/' + encodeURIComponent(conflictOrderId)}
+                >
+                  Review existing order
+                </a>
+              ) : (
+                <Link className="inline-block underline" href="/orders">
+                  My Orders
+                </Link>
+              )}
             </p>
           )}
           <ShadcnButton
