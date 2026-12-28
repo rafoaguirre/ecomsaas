@@ -193,14 +193,16 @@ async function reservation(t, conflict = false) {
 }
 
 test('buyer history shows the store name and the printable invoice includes its address', async (t) => {
-  const { page, origin, id, payment } = await reservation(t);
+  const { page, origin, payment } = await reservation(t);
   payment.status = 'PAID';
   await page.goto(origin + '/orders');
-  await page.getByText(/Tea Shop/).waitFor();
-  assert.doesNotMatch(await page.getByRole('main').innerText(), /Seller Lane/);
-  await page.goto(origin + '/orders/' + id);
-  await page.getByRole('link', { name: 'View printable invoice' }).click();
-  await page.getByText('12 Seller Lane, B1A1A1').waitFor();
+  const main = page.getByRole('main');
+  const order = main.getByRole('link', { name: /ORD-1.*Tea Shop/ });
+  await order.waitFor();
+  assert.doesNotMatch(await main.innerText(), /Seller Lane/);
+  await order.click();
+  await main.getByRole('link', { name: 'View printable invoice' }).click();
+  await main.getByText('12 Seller Lane, B1A1A1').waitFor();
 });
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
