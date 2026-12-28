@@ -191,7 +191,9 @@ test(
       [page, '2 Sample Road'],
       [stale, '3 Sample Road'],
     ]) {
-      await tab.goto(origin + '/orders/' + id);
+      const detail = await tab.goto(origin + '/orders/' + id);
+      assert.match(detail.headers()['cache-control'], /\bno-store\b/);
+      assert.equal(detail.headers()['content-security-policy'], "img-src 'self'");
       await button(tab, 'Resume checkout').click();
       await button(tab, 'Edit shipping address').click();
       if (tab === page) {

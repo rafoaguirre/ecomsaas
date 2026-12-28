@@ -45,7 +45,9 @@ it('strips the provider query before rendering without redirecting clean returns
   expect(response.status).toBe(303);
   expect(response.headers.get('location')).toBe(base + path);
   expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+  expect(response.headers.get('cache-control')).toBe('private, no-store');
   const clean = await middleware(new NextRequest(base + path));
   expect(clean.status).toBe(200);
+  expect(clean.headers.get('referrer-policy')).toBe('no-referrer');
   expect(clean.headers.get('cache-control')).toBe('private, no-store');
 });

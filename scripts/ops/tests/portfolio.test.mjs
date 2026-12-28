@@ -145,7 +145,7 @@ async function start(t, client, api, privateAlias) {
   throw new Error('Build both clients before the portfolio integration test');
 }
 
-test('production private login accepts its own alias and rejects all other hosts', async (t) => {
+test('private clients protect login and auth redirects on canonical and approved alias hosts', async (t) => {
   const buyer = 'private.example.test:4101';
   const seller = 'private.example.test:4102';
   for (const [client, canonical, alias, other] of [
@@ -158,6 +158,22 @@ test('production private login accepts its own alias and rejects all other hosts
       assert.equal(login.status, 200);
       assert.match(login.text, /name="email"/);
       assert.ok(!login.text.includes('private.example.test'));
+      const images =
+        client === 'vendor' ? "img-src 'self' blob: https://" + shop : "img-src 'self'";
+      assert.equal(login.headers['content-security-policy'], images);
+      for (const setting of [apiKey, turnstile, 'http://127.0.0.1:1']) {
+        assert.ok(!login.text.includes(setting), 'Private server setting in login page');
+      }
+
+      // No code is exchanged. The provider error must never follow the redirect.
+      const marker = randomUUID();
+      const callback = await probe(port, hostname, '/auth/callback?error=' + marker);
+      assert.equal(callback.status, 303);
+      assert.equal(callback.headers['referrer-policy'], 'no-referrer');
+      assert.match(callback.headers['cache-control'], /\bprivate\b/);
+      assert.match(callback.headers['cache-control'], /\bno-store\b/);
+      assert.equal(new URL(callback.headers.location).origin, 'https://' + canonical);
+      assert.ok(!callback.headers.location.includes(marker));
     }
     for (const hostname of [demo, other, 'private.example.test']) {
       const login = await probe(port, hostname, '/login', 'GET', { 'x-forwarded-host': alias });
@@ -194,6 +210,9 @@ test('production storefront shares guest pages, keeps auth and commerce private,
   assert.ok(page.text.includes('data-portfolio="demo"') && page.text.includes('Atlantic Roasters'));
   assert.ok(!page.headers['set-cookie']);
   assert.match(page.headers['content-security-policy'], /nonce-/);
+  assert.match(page.headers['content-security-policy'], /frame-ancestors 'none'/);
+  assert.equal(page.headers['x-content-type-options'], 'nosniff');
+  assert.equal(page.headers['referrer-policy'], 'strict-origin-when-cross-origin');
   assert.match(page.headers['cache-control'], /no-store/);
   for (const value of [
     shop,

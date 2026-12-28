@@ -112,8 +112,10 @@ The December 2026 rebaseline prioritizes completing and proving the commerce jou
 | **M1 — Release proof**                                   | [Test release verified](docs/M1_RELEASE_PROOF.md) with browser checkout, fulfillment and isolated recovery. Order email testing is deferred. |
 | **M1.5 — Portfolio demo**                                | Complete. [Guest checkout](docs/PUBLIC_PORTFOLIO.md) verified. Buyer accounts, vendor tools and Stripe tests stay private.                   |
 | **M2 — Resumable checkout**                              | Passed [private checkout acceptance](docs/STRIPE_SETUP.md#private-checkout-acceptance), including shipping edits, cancellation and recovery. |
-| **M3 — Operational visibility and measured performance** | Private trace, [operator checks](docs/OPERATIONS.md) and [local benchmarks](docs/COMMERCE_BENCHMARKS.md) verified. Hosted checks remain.     |
+| **M3 — Operational visibility and measured performance** | Private trace, [operator checks](docs/OPERATIONS.md), [benchmarks](docs/COMMERCE_BENCHMARKS.md) and [security tests][m3-tests] verified.     |
 | **M4 — Commerce demo and bounded copilot**               | Polish customer/vendor flows and currency-correct metrics, then ship a tenant-scoped read-only copilot with repeatable evaluations           |
+
+[m3-tests]: docs/M3_SECURITY_VERIFICATION.md
 
 Retain Supabase authentication, the modular API and worker, and the existing deployment profiles. Full storefront publishing, broad analytics/realtime expansion, AI write actions, and blockchain remain later backlog. Remaining worker cleanup is scoped to a demonstrated runtime need.
 
