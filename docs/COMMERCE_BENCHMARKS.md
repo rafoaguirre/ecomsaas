@@ -1,6 +1,6 @@
 # Local checkout and order-list benchmarks
 
-Use this [M3](IMPLEMENTATION_PLAN.md#active-delivery-milestones) baseline to compare changes to service latency, database calls and payment retries. Run it on a development machine with the workspace dependencies installed. No credentials, running services, Docker or connected database are required.
+Use this [M3](IMPLEMENTATION_PLAN.md#active-delivery-milestones) baseline to compare changes to service latency, database calls and payment retries. Run it on a development machine with the workspace dependencies installed. The service baseline requires no credentials, running services, Docker or connected database. The [local demo acceptance](#local-demo-acceptance) used a separate HTTP workload.
 
 ## Reproduce
 
@@ -54,3 +54,22 @@ Three consecutive local runs on December 27, 2026 used macOS arm64, Node 24.10.0
 Repeat three times under similar machine load before comparing medians. With only 100 attempts per scenario, a few pauses can move p99. Investigate changes in call counts, errors or inventory first, then compare latency on the same machine.
 
 The compiled API services, use cases and repositories run against a small adapter that translates supported PostgREST operations to SQL and executes the checkout procedures locally. PGlite serializes queries on one connection. Concurrent service calls include queueing. The results cannot establish database lock behavior across connections, hosted throughput or customer-visible latency. HTTP, authentication, real PostgREST plans, Stripe, webhooks and workers remain outside this measurement.
+
+## Local demo acceptance
+
+On December 28, 2026, revision `9e81d69` passed the M3 demo checks. This was a separate manual run with synthetic data. The commands above reproduce the service baseline only.
+
+The compiled API handled authenticated requests over loopback HTTP with PostgREST, PostgreSQL and a local payment simulator. Each row covers 100 measured requests after eight warm-ups. All 400 measured requests succeeded. Each scenario met the provisional **500 ms p95** budget.
+
+| In flight | Action   | p50 ms | p95 ms | p99 ms | Requests/s |
+| --------: | -------- | -----: | -----: | -----: | ---------: |
+|         1 | Checkout |  67.78 |  88.39 |  93.34 |      14.61 |
+|         1 | Resume   |  33.61 |  50.03 |  58.38 |      28.20 |
+|         4 | Checkout |  58.98 |  78.35 |  86.04 |      70.20 |
+|         4 | Resume   |  32.74 |  41.92 |  46.59 |     126.00 |
+
+- At four requests in flight, the API used four distinct PostgreSQL sessions. Including warm-ups, 216 checkouts and 216 resumes left 216 new orders with one initiated payment each. Retries preserved the original intents. Stock and reservation counts matched.
+- The simulator added 20 ms for creation and 10 ms for lookup. Observed payment stage p95 values were 31 ms and 21 ms respectively. The [window renderer](../scripts/ops/collect_checkout.py) processed one five-minute bucket in 2.64 ms and counted 216 completions at each of the four stages. This excludes log retrieval and storage.
+- Three [worker reports](OPERATIONS.md) read the database and both queues. The slowest report took 997 ms. The collector timeout is 45 seconds. Separate synthetic checks covered missing and stale samples, recovery and [matching firing and resolved notifications](../scripts/ops/tests/test-monitoring.sh).
+
+These short batches establish a local regression reference. [Release checks](IMPLEMENTATION_PLAN.md#release-checks-outside-the-local-demo) cover hosted operating costs, routing, provider timing and sustained capacity.

@@ -2,9 +2,9 @@
 
 > **Version:** 1.0.0
 >
-> **Last updated** December 26, 2026
+> **Last updated** December 28, 2026
 >
-> [M1](M1_RELEASE_PROOF.md) verified checkout and fulfillment on the test deployment. Backup, restore and rollback were rehearsed in isolation. [Current work](IMPLEMENTATION_PLAN.md#active-delivery-milestones) focuses on operational visibility after guest storefront and checkout recovery acceptance. Live GCP validation and transactional email delivery remain separate tasks.
+> [M1](M1_RELEASE_PROOF.md) verified checkout and fulfillment on the test deployment. Backup, restore and rollback were rehearsed in isolation. Following [M3 local demo acceptance](COMMERCE_BENCHMARKS.md#local-demo-acceptance), [M4](IMPLEMENTATION_PLAN.md#active-delivery-milestones) focuses on the buyer and vendor journeys and reporting by currency. Live GCP validation and transactional email delivery remain separate tasks.
 
 ## Overview
 

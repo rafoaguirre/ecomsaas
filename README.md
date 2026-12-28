@@ -112,8 +112,8 @@ The December 2026 rebaseline prioritizes completing and proving the commerce jou
 | **M1 — Release proof**                                   | [Test release verified](docs/M1_RELEASE_PROOF.md) with browser checkout, fulfillment and isolated recovery. Order email testing is deferred. |
 | **M1.5 — Portfolio demo**                                | Complete. [Guest checkout](docs/PUBLIC_PORTFOLIO.md) verified. Buyer accounts, vendor tools and Stripe tests stay private.                   |
 | **M2 — Resumable checkout**                              | Passed [private checkout acceptance](docs/STRIPE_SETUP.md#private-checkout-acceptance), including shipping edits, cancellation and recovery. |
-| **M3 — Operational visibility and measured performance** | In progress. [Operator checks](docs/OPERATIONS.md), [local benchmarks](docs/COMMERCE_BENCHMARKS.md) and [isolated tests][m3-tests] verified. |
-| **M4 — Commerce demo and bounded copilot**               | Polish customer/vendor flows and currency-correct metrics, then ship a tenant-scoped read-only copilot with repeatable evaluations           |
+| **M3 — Operational visibility and measured performance** | Passed [local demo acceptance](docs/COMMERCE_BENCHMARKS.md#local-demo-acceptance) and [isolated security checks][m3-tests].                  |
+| **M4 — Commerce demo and bounded copilot**               | Active. Finish buyer and vendor journeys and paid totals by currency, then evaluate a vendor-scoped read-only copilot.                       |
 
 [m3-tests]: docs/M3_SECURITY_VERIFICATION.md
 

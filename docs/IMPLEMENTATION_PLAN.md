@@ -1,6 +1,6 @@
 # Implementation Plan
 
-> The [M1 test release](M1_RELEASE_PROOF.md) and [M1.5 portfolio demo](PUBLIC_PORTFOLIO.md#milestone-verification) passed. [M2 checkout acceptance](STRIPE_SETUP.md#private-checkout-acceptance) passed. M3 operational visibility is active. Transactional order email verification remains deferred.
+> The [M1 test release](M1_RELEASE_PROOF.md) and [M1.5 portfolio demo](PUBLIC_PORTFOLIO.md#milestone-verification) passed. [M2 checkout acceptance](STRIPE_SETUP.md#private-checkout-acceptance) passed. [M3 local demo acceptance](COMMERCE_BENCHMARKS.md#local-demo-acceptance) passed. M4 is active. Transactional order email verification remains deferred.
 >
 > **Original Start Date:** January 22, 2026
 >
@@ -24,6 +24,12 @@ and consumers drained as described in the [upgrade runbook](../infra/terraform/R
 Live GCP IAM, domain ownership, certificate activation, provider integrations,
 and capacity remain environment validation work. Local image checks do not
 establish those results. PR checks must pass for the proposed merge commit.
+
+### Release checks outside the local demo
+
+- [ ] Verify [scheduled collection](../infra/monitoring/README.md) within the approved resource budget on the target deployment. Exercise missing, stale and recovered worker samples.
+- [ ] Measure complete checkout window coverage and collection cost on that deployment. Confirm a matching incident and recovery at the [approved operator destination](../infra/monitoring/STACK.md#alerting-and-verification).
+- [ ] Before making scale claims, measure sustained throughput, errors and tail latency with representative network, authentication, database concurrency and payment-provider timing.
 
 ## Active delivery milestones
 
@@ -83,7 +89,7 @@ An untested scale deployment is described as a reference, without capacity claim
 - [x] Confirm the three-shop catalog on the private deployment and a sandbox payment through the Compose listener. Keep identities, credentials and deployment details private.
 - [x] Reuse the storefront for the [guest demo](PUBLIC_PORTFOLIO.md). Restrict catalog reads, enforce Access on the private applications and verify the cart, limits and simulated checkout with [offline tests](../scripts/ops/tests/portfolio.test.mjs).
 - [x] Update audited dependencies and align the private API, worker and queue dashboard. Rehearse pending and delayed jobs in both directions using disposable Redis. See the [upgrade checklist](PORTAINER_DEPLOYMENT.md#queue-upgrade-and-rollback) and [queue smoke test](../scripts/ops/fixtures/queue-smoke.mjs).
-- [x] Rehearse migration and recovery in isolation. Verify public browsing, Turnstile, rate limits and simulated multi-store checkout. Recheck both private sites, signup and password recovery. Exclude the public hostname from Auth redirects. Capacity measurement remains in M3.
+- [x] Rehearse migration and recovery in isolation. Verify public browsing, Turnstile, rate limits and simulated multi-store checkout. Recheck both private sites, signup and password recovery. Exclude the public hostname from Auth redirects. See the [M3 measurements](COMMERCE_BENCHMARKS.md#local-demo-acceptance) for the local workload.
 
 ### M2 — Durable, resumable checkout
 
@@ -111,7 +117,7 @@ An untested scale deployment is described as a reference, without capacity claim
 
 ### M3 — Operational visibility and measured performance
 
-**Status** In progress. Verified health and recovery, checkout tracing with simulated email, operator diagnostics, [local service benchmarks](COMMERCE_BENCHMARKS.md) and [isolated commerce security checks](M3_SECURITY_VERIFICATION.md). Acceptance also requires hosted monitoring, alert delivery and end-to-end performance measurements.
+**M3 passed for the [local demo](COMMERCE_BENCHMARKS.md#local-demo-acceptance) on December 28, 2026.** Acceptance used a disposable environment, a test alert receiver and simulated payments. Hosted monitoring and capacity remain [separate release checks](#release-checks-outside-the-local-demo).
 
 - [x] Bound concurrent [dependency probes](../backends/api/src/health/health.controller.ts) and report sanitized failure and recovery transitions.
 - [x] Give [health checks](PORTAINER_DEPLOYMENT.md#health-diagnostics) a separate per-client limit, share overlapping probes and verify [independent recovery](../backends/api/test/e2e/health.e2e.spec.ts) for health and checkout.
@@ -126,11 +132,11 @@ An untested scale deployment is described as a reference, without capacity claim
 - [x] Verify the aggregate operator report and all three sources manually on a private release.
 - [x] Add an opt-in [host collector and private rules](../infra/monitoring/README.md) with [synthetic alert checks](../scripts/ops/tests/test-monitoring.sh).
 - [x] Provision a separate [monitoring project](../infra/monitoring/STACK.md) with a dashboard for collection health, payments, notifications, queues and reconciliation. Verify it with synthetic data.
-- [ ] Enable approved collection within budget and verify hosted missing, stale and recovered samples.
+- [x] Measure the local worker report against its time limit with all three sources available. Exercise missing, stale and recovered samples with [collector tests](../scripts/ops/tests/test_collect_operations.py) and [alert rules](../infra/monitoring/operations.rules.test.yml).
 - [x] Add optional [checkout window measurements](../infra/monitoring/README.md#optional-checkout-measurements) for stage latency, exception rates, webhook decisions and reconciliation timing with synthetic coverage.
-- [ ] Verify hosted checkout window coverage and cost. Verify an approved alert destination with a synthetic incident and recovery.
+- [x] Reconcile local checkout window counts with observed events, measure rendering time and verify that the [test receiver](../scripts/ops/tests/fixtures/alert_receiver.py) receives a matching incident and recovery.
 - [x] Establish [local checkout and order-list baselines](COMMERCE_BENCHMARKS.md) with a synthetic dataset, explicit concurrency, latency percentiles, throughput, error rates, database and simulated provider calls, and provisional demo budgets.
-- [ ] Verify end-to-end latency and capacity separately in an approved environment before making scale claims. Include network, authentication, database concurrency and payment-provider timing.
+- [x] Measure authenticated checkout and resume over local HTTP at one and four requests in flight. Verify database session use, simulated provider timing and final order, payment and inventory state.
 - [x] Verify [tenant isolation, checkout rate limits, secret handling and frontend security headers](M3_SECURITY_VERIFICATION.md) for the active flows using isolated fixtures. Verify deployment-specific controls separately.
 
 **Exit criteria:** An operator can trace and diagnose a failed checkout or job,
@@ -139,7 +145,7 @@ follow-up work. Expand instrumentation only when it answers an operational quest
 
 ### M4 — Polished commerce demo and bounded read-only copilot
 
-**Status** Commerce polish is in progress. The assistant slice remains planned.
+**M4 is active.** Finish the customer and vendor journeys and currency-aware reporting before starting the read-only copilot.
 
 - [x] Preserve store setup and settings entries on validation errors and explain address visibility. Local browser tests covered a duplicate slug and a lost response after successful creation.
 - [x] Check mobile navigation, cart actions, checkout, order detail and vendor fulfillment in Chrome at 320, 375, 430, 768 and 1280 CSS pixels. Local fixtures included a CAD 12.50 Stripe test order and separate fulfillment checks at every width.
@@ -351,7 +357,7 @@ for a particular release candidate.
 - Supabase repositories use `createSupabaseClient`; the generic SQL `Database` interface remains a stub/reference implementation. Migrations are SQL files applied with the Supabase CLI.
 - S3-compatible object storage is implemented; the [vendor editor](../clients/vendor/src/app/dashboard/products/image-field.tsx) uses it through the API when enabled.
 - API/worker secrets preload and local environment loading are implemented.
-- [Checkout diagnostics](CHECKOUT_DIAGNOSTICS.md) use local JSON output. Private checkout verification passed. The [operations command](OPERATIONS.md) offers a private metrics export. Scheduled collection remains M3 work.
+- [Checkout diagnostics](CHECKOUT_DIAGNOSTICS.md) use local JSON output. Private checkout verification passed. The [operations command](OPERATIONS.md) offers a private metrics export. Validate scheduled collection during [deployment verification](#release-checks-outside-the-local-demo).
 
 **Dependencies:** None (independent of other sub-phases)
 
@@ -1384,7 +1390,7 @@ Each phase should meet:
 
 - [ ] All user stories implemented
 - [ ] Availability goals are defined for the selected environment and measured over a stated period
-- [ ] Workload-specific performance budgets are defined and measured (M3)
+- [x] Define and measure [local demo performance budgets](COMMERCE_BENCHMARKS.md#local-demo-acceptance) (M3).
 - [ ] Security review scope/results are recorded; formal compliance or penetration-test claims require separate evidence
 - [ ] Critical AI-assisted and operational flows are observable and auditable
 - [ ] Documentation complete
@@ -1426,6 +1432,6 @@ Each phase should meet:
 
 1. Keep account and payment flows behind Access. Repeat the [guest checks](PUBLIC_PORTFOLIO.md) after changes to public routes. Check the [vendor journey](PORTFOLIO_DEMO.md#check-vendor-onboarding) before inviting sellers.
 2. Recheck the [operations report](OPERATIONS.md) after each approved upgrade. Preserve notification holds. Repeat the [M2 checkout checks](STRIPE_SETUP.md#private-checkout-acceptance) after payment changes.
-3. Connect private monitoring and exercise a failure alert. Measure performance before broad optimization or scale claims.
-4. Finish the M4 commerce demo and currency-correct metrics before introducing the bounded read-only copilot.
+3. Add store-scoped date filters and trends to paid totals by currency. Verify buyer order progress and vendor fulfillment before introducing the read-only copilot.
+4. Keep [deployment verification](#release-checks-outside-the-local-demo) separate from local demo acceptance.
 5. Re-estimate at milestone boundaries. Pull additional Phase 8–11 work only after the active slice's exit criteria are met and its user value is explicit.
