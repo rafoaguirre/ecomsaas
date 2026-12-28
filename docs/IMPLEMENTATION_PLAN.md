@@ -111,7 +111,7 @@ An untested scale deployment is described as a reference, without capacity claim
 
 ### M3 — Operational visibility and measured performance
 
-**Status** In progress. The selected test release passed health, recovery and operator access checks. The private API checkout trace passed with simulated email. Manual operator checks passed on a private release. [Local service benchmarks](COMMERCE_BENCHMARKS.md) and [isolated commerce security checks](M3_SECURITY_VERIFICATION.md) cover the active flows. Hosted monitoring, alert delivery and end-to-end performance remain open.
+**Status** In progress. Verified health and recovery, checkout tracing with simulated email, operator diagnostics, [local service benchmarks](COMMERCE_BENCHMARKS.md) and [isolated commerce security checks](M3_SECURITY_VERIFICATION.md). Acceptance also requires hosted monitoring, alert delivery and end-to-end performance measurements.
 
 - [x] Bound concurrent [dependency probes](../backends/api/src/health/health.controller.ts) and report sanitized failure and recovery transitions.
 - [x] Give [health checks](PORTAINER_DEPLOYMENT.md#health-diagnostics) a separate per-client limit, share overlapping probes and verify [independent recovery](../backends/api/test/e2e/health.e2e.spec.ts) for health and checkout.
@@ -131,7 +131,7 @@ An untested scale deployment is described as a reference, without capacity claim
 - [ ] Verify hosted checkout window coverage and cost. Verify an approved alert destination with a synthetic incident and recovery.
 - [x] Establish [local checkout and order-list baselines](COMMERCE_BENCHMARKS.md) with a synthetic dataset, explicit concurrency, latency percentiles, throughput, error rates, database and simulated provider calls, and provisional demo budgets.
 - [ ] Verify end-to-end latency and capacity separately in an approved environment before making scale claims. Include network, authentication, database concurrency and payment-provider timing.
-- [x] Verify [tenant isolation, checkout rate limits, secret handling and frontend security headers](M3_SECURITY_VERIFICATION.md) for the active flows using isolated fixtures. Recheck the deployed boundaries on the next approved release.
+- [x] Verify [tenant isolation, checkout rate limits, secret handling and frontend security headers](M3_SECURITY_VERIFICATION.md) for the active flows using isolated fixtures. Verify deployment-specific controls separately.
 
 **Exit criteria:** An operator can trace and diagnose a failed checkout or job,
 critical failures are visible, and measured performance has documented budgets and
@@ -1308,9 +1308,9 @@ idle floor. No profile guarantees zero total installation cost.
 - [ ] Alerts for checkout degradation, payment webhook failures, and worker processor failure spikes
 - [ ] Runbook links from dashboards or docs to likely remediation steps
 
-### 11.3 Security and Hardening
+### 11.3 Application security review
 
-**Goal:** Address the highest-value production hardening items.
+**Goal:** Review access controls, input validation and dependency checks for the supported application flows.
 
 **Deliverables:**
 

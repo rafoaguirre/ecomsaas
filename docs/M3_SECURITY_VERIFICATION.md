@@ -36,6 +36,6 @@ The existing CI jobs run these suites on pull requests that change code. A faile
 
 ## Evidence limits
 
-These checks cover the application and migration behavior in the fixtures. Hosted grants, proxy client identity, headers after TLS termination and limits across multiple instances require separate evidence. The rate limiter stores counters per process. The private image policy covers image sources only. This review establishes no general security certification.
+These results apply to the application and migrations in the test fixtures. The rate-limit tests cover one process. The private page policy checks cover image sources. Verify permissions, client identity, response headers and rate limits separately for each deployment.
 
-Keep M3 open for [hosted collection and alert delivery](../infra/monitoring/STACK.md#alerting-and-verification) and [end-to-end performance](COMMERCE_BENCHMARKS.md). The local benchmarks remain opt-in and independent of these tests.
+M3 has separate acceptance criteria for [monitoring and alert delivery](../infra/monitoring/STACK.md#alerting-and-verification) and [end-to-end performance](COMMERCE_BENCHMARKS.md). The local benchmarks remain opt-in and independent of these tests.

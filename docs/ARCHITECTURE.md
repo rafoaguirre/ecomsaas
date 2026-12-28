@@ -530,7 +530,7 @@ use the original boolean client or the versioned-v2 JSON client. Earlier
 unversioned JSON clients require patched images before rollback. Follow the
 [upgrade procedure and target table](../infra/terraform/README.md#backend-upgrade-and-rollback).
 
-> **Note:** This is a portfolio project with security being added progressively. Initial implementation focuses on core functionality with basic security measures. Production-grade security hardening will be implemented in later phases.
+The [commerce verification guide](M3_SECURITY_VERIFICATION.md) documents how the tests exercise API permissions, database policies and browser responses with synthetic data. Deployment-specific controls require separate verification.
 
 ### Current Security Measures
 
@@ -545,7 +545,7 @@ unversioned JSON clients require patched images before rollback. Follow the
 - Graceful shutdown hooks
 - CI secret scanning (Gitleaks)
 
-### Future Security Enhancements
+### Additional security considerations
 
 - Advanced RBAC (Role-Based Access Control)
 - JWT validation hardening options:
