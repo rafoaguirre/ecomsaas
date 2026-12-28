@@ -6,55 +6,55 @@ interface OrderTimelineProps {
   updatedAt: string;
 }
 
-const TERMINAL_NEGATIVE = new Set(['CANCELLED', 'REFUNDED', 'PARTIALLY_REFUNDED']);
-
 export function OrderTimeline({ currentStatus, createdAt, updatedAt }: OrderTimelineProps) {
-  const isNegativeTerminal = TERMINAL_NEGATIVE.has(currentStatus);
-
-  // Find the index of the current status in the happy-path timeline
-  const currentIdx = TIMELINE_STATUSES.indexOf(currentStatus as (typeof TIMELINE_STATUSES)[number]);
+  // The order snapshot can't tell us how far a cancelled or refunded order progressed.
+  const steps = TIMELINE_STATUSES.some((status) => status === currentStatus)
+    ? TIMELINE_STATUSES
+    : ['CANCELLED', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(currentStatus)
+      ? ['PLACED', currentStatus]
+      : [currentStatus];
+  const current = steps.findIndex((status) => status === currentStatus);
 
   return (
     <div className="space-y-4">
-      {/* Happy-path timeline */}
-      <ol className="relative border-l-2 border-neutral-200 pl-6">
-        {TIMELINE_STATUSES.map((status, idx) => {
-          const cfg = ORDER_STATUS_CONFIG[status];
-          const isPast = !isNegativeTerminal && currentIdx >= 0 && idx <= currentIdx;
-          const isCurrent = !isNegativeTerminal && idx === currentIdx;
-
+      <ol aria-label="Order progress" className="ml-1 border-l-2 border-neutral-200 pl-5">
+        {steps.map((status, index) => {
+          const active = index === current;
           return (
-            <li key={status} className="relative mb-6 last:mb-0">
-              {/* Dot */}
+            <li
+              key={status}
+              aria-current={active ? 'step' : undefined}
+              className="relative mb-4 last:mb-0"
+            >
               <span
-                className={`absolute -left-[calc(1.5rem+5px)] flex h-3 w-3 items-center justify-center rounded-full ring-4 ring-white ${
-                  isCurrent ? 'bg-brand-500' : isPast ? 'bg-green-500' : 'bg-neutral-300'
+                aria-hidden="true"
+                className={`absolute -left-[27px] top-1 h-3 w-3 rounded-full ring-4 ring-white ${
+                  active ? 'bg-brand-600' : index < current ? 'bg-green-600' : 'bg-neutral-300'
                 }`}
               />
-              <div className="flex items-center justify-between">
-                <p className={`text-sm font-medium ${isPast ? 'text-foreground' : 'text-muted'}`}>
-                  {cfg?.label ?? status}
-                </p>
-                {isCurrent && (
-                  <span className="text-xs text-muted">{formatDateTime(updatedAt)}</span>
-                )}
-                {idx === 0 && !isCurrent && isPast && (
-                  <span className="text-xs text-muted">{formatDateTime(createdAt)}</span>
+              <div className="flex flex-wrap items-center gap-x-2 text-sm font-medium">
+                <span className={index > current ? 'text-muted' : 'text-foreground'}>
+                  {ORDER_STATUS_CONFIG[status]?.label ?? status}
+                </span>
+                {active && (
+                  <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs text-brand-600">
+                    Current
+                  </span>
                 )}
               </div>
+              {status === 'PLACED' && (
+                <time dateTime={createdAt} className="text-xs text-muted">
+                  {formatDateTime(createdAt)}
+                </time>
+              )}
             </li>
           );
         })}
       </ol>
-
-      {/* Terminal negative state banner */}
-      {isNegativeTerminal && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3">
-          <p className="text-sm font-medium text-red-800">
-            {ORDER_STATUS_CONFIG[currentStatus]?.label ?? currentStatus}
-          </p>
-          <p className="mt-0.5 text-xs text-red-600">{formatDateTime(updatedAt)}</p>
-        </div>
+      {updatedAt !== createdAt && (
+        <p className="text-xs text-muted">
+          Last updated <time dateTime={updatedAt}>{formatDateTime(updatedAt)}</time>
+        </p>
       )}
     </div>
   );

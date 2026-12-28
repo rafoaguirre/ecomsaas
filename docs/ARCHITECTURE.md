@@ -172,7 +172,7 @@ The source graph check in `scripts/ops/tests/architecture.test.mjs` enforces pac
 - Nest authenticates requests, maps checkout input and verifies webhook signatures through the gateway. `StartCheckout` and `HandlePaymentEvent` orchestrate application ports. Clients consume shared contracts with minor-unit strings.
 - `PlaceOrder` batches distinct active products. Placement checks eligibility and price again under lock. Explicit inventory changes compare the prior inventory. Renames omit inventory.
 - Vendor transitions require paid orders except for pending cash. Manual cancellation, refunds and variant checkout are unavailable until their full workflows exist. Verified payment commands and stale cleanup own financial transitions.
-- Vendor reporting groups ledger-backed paid totals by currency and store. Shared queries select the first store deterministically and surface read failures.
+- The [revenue query](../supabase/migrations/20261228000001_vendor_paid_revenue.sql) checks store ownership and counts each order on its first matching paid receipt. It returns current and previous totals by currency as text in minor units. The vendor dashboard uses integer arithmetic for changes and shows read failures separately from empty results.
 
 Keep the modular API, optional worker, and Supabase Auth. Use one low-cost profile for routine release proof. Additional services or packages should follow demonstrated needs. These improvements support DRY, focused responsibilities, dependency inversion, and KISS without changing the core architecture.
 

@@ -145,7 +145,7 @@ follow-up work. Expand instrumentation only when it answers an operational quest
 
 ### M4 — Polished commerce demo and bounded read-only copilot
 
-**M4 is active.** Finish the customer and vendor journeys and currency-aware reporting before starting the read-only copilot.
+**M4 is active.** Verify private image delivery and resolve seller privacy and policy decisions before the read-only copilot.
 
 - [x] Preserve store setup and settings entries on validation errors and explain address visibility. Local browser tests covered a duplicate slug and a lost response after successful creation.
 - [x] Check mobile navigation, cart actions, checkout, order detail and vendor fulfillment in Chrome at 320, 375, 430, 768 and 1280 CSS pixels. Local fixtures included a CAD 12.50 Stripe test order and separate fulfillment checks at every width.
@@ -161,8 +161,8 @@ follow-up work. Expand instrumentation only when it answers an operational quest
 
 - [x] Add [vendor image uploads](PORTFOLIO_DEMO.md#manage-a-product-image), main image replacement and removal, private storefront display and inline price validation. Local browser, API and database fixtures cover retry, disclosure boundaries and stale edits.
 - [ ] Verify the private [product image journey](PORTFOLIO_DEMO.md#manage-a-product-image) with the selected S3-compatible bucket and approved read origin after a separate release.
-- [ ] Add date filters and trends to the store-scoped, currency-aware paid totals.
-- [ ] Demonstrate customer order progress, vendor fulfillment, and useful loading/error/empty states on supported screen sizes.
+- [x] Compare [paid revenue](../clients/vendor/src/app/dashboard/revenue-card.tsx) by store and currency across equal UTC periods. [Database tests](../test/db/order-isolation.test.mjs) cover receipt dates, duplicates and store isolation. [Dashboard tests](../clients/vendor/src/app/dashboard/revenue.test.ts) cover filters, exact amounts and unavailable reports.
+- [x] Demonstrate [buyer order progress and vendor fulfillment](PORTFOLIO_DEMO.md#check-order-progress-and-fulfillment) with local fixtures. Loading, error, empty, cancelled and in-transit layouts fit all five supported widths. The isolated shipment form preserved tracking details after a rejected update.
 - [ ] Ship a vendor-scoped, read-only assistant for a small set of store/catalog/order questions, using existing application/API boundaries and auditable tool execution.
 - [ ] Decide whether a separate MCP service is justified by a concrete client/protocol requirement before creating another deployable backend.
 - [ ] Add repeatable grounding, tenant-isolation, prompt-injection, and tool-failure evaluations plus one browser demo of the read-only assistant.
@@ -655,7 +655,7 @@ Vendor actions use `clients/vendor/src/lib/server-api-client.ts` on the server. 
 - [ ] Recent orders widget on dashboard _(order listing/detail pages exist separately)_
 - [x] Quick actions (add product, etc.)
 - [x] Store status indicator
-- [ ] Charts and date-range comparisons _(later Phase 10.1 scope)_
+- [ ] Charts _(later Phase 10.1 scope)_
 
 ### 4.3 Product Management UI
 
@@ -1199,7 +1199,7 @@ and completed background automation.
 
 **Epic Definition:**
 
-- **Problem** The dashboard reports all-time counts and paid totals by currency. Date ranges, trends and actionable operational context remain open.
+- **Problem** Vendors can compare paid totals by currency across date ranges. Product performance and stock risks still require separate investigation.
 - **Primary User:** Vendor
 - **Outcome:** Vendors can see store health, sales performance, and operational issues from one screen.
 
@@ -1208,7 +1208,7 @@ and completed background automation.
 - [x] Basic live product/order counts and revenue query
 - [x] Group paid totals by currency and exclude cancelled and fully or partially refunded orders
 - [ ] Average order value, top products, and low-stock risk metrics (later analytics scope)
-- [ ] Date-range filters and previous-period comparison
+- [x] Date-range filters and previous-period comparison
 - [ ] Dashboard cards plus at least two chart views
 - [ ] Drill-down links from dashboard widgets into orders/products screens
 
@@ -1432,6 +1432,6 @@ Each phase should meet:
 
 1. Keep account and payment flows behind Access. Repeat the [guest checks](PUBLIC_PORTFOLIO.md) after changes to public routes. Check the [vendor journey](PORTFOLIO_DEMO.md#check-vendor-onboarding) before inviting sellers.
 2. Recheck the [operations report](OPERATIONS.md) after each approved upgrade. Preserve notification holds. Repeat the [M2 checkout checks](STRIPE_SETUP.md#private-checkout-acceptance) after payment changes.
-3. Add store-scoped date filters and trends to paid totals by currency. Verify buyer order progress and vendor fulfillment before introducing the read-only copilot.
+3. Verify the private product image journey, decide which business address details are public and confirm the Privacy Policy and Terms links. Repeat the [order walkthrough](PORTFOLIO_DEMO.md#check-order-progress-and-fulfillment) on the next private release.
 4. Keep [deployment verification](#release-checks-outside-the-local-demo) separate from local demo acceptance.
 5. Re-estimate at milestone boundaries. Pull additional Phase 8–11 work only after the active slice's exit criteria are met and its user value is explicit.

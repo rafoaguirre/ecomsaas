@@ -1,5 +1,6 @@
 import { ListCell } from '@/components/list-cell';
 import Link from 'next/link';
+import { OrderStatus } from '@ecomsaas/domain';
 import {
   ShadcnBadge,
   ShadcnCard,
@@ -13,13 +14,14 @@ import { StatusFilter } from './status-filter';
 import { paymentLabel, ORDER_STATUS_CONFIG, formatMoney, formatDate } from './order-utils';
 
 interface PageProps {
-  searchParams: Promise<{ status?: string }>;
+  searchParams: Promise<{ status?: string | string[] }>;
 }
 
 export default async function OrdersPage({ searchParams }: PageProps) {
   const storeId = await requireStoreId();
   const supabase = await createClient();
   const params = await searchParams;
+  const status = Object.values(OrderStatus).find((value) => value === params.status);
 
   let query = supabase
     .from('orders')
@@ -30,8 +32,8 @@ export default async function OrdersPage({ searchParams }: PageProps) {
     .order('created_at', { ascending: false })
     .limit(100);
 
-  if (params.status) {
-    query = query.eq('status', params.status);
+  if (status) {
+    query = query.eq('status', status);
   }
 
   const { data: orders, error } = await query;
@@ -58,7 +60,7 @@ export default async function OrdersPage({ searchParams }: PageProps) {
         </div>
       </div>
 
-      <StatusFilter currentStatus={params.status} />
+      <StatusFilter currentStatus={status} />
 
       {items.length === 0 ? (
         <ShadcnCard>
@@ -79,13 +81,21 @@ export default async function OrdersPage({ searchParams }: PageProps) {
               </svg>
             </div>
             <h3 className="text-lg font-semibold text-gray-900">
-              {params.status ? 'No matching orders' : 'No orders yet'}
+              {status ? 'No matching orders' : 'No orders yet'}
             </h3>
             <p className="mt-1 max-w-sm text-sm text-gray-500">
-              {params.status
-                ? 'Try a different status filter or clear the filter to see all orders.'
+              {status
+                ? 'Try a different status or view all orders.'
                 : 'When customers place orders at your store, they will appear here.'}
             </p>
+            {status && (
+              <Link
+                href="/dashboard/orders"
+                className="mt-3 text-sm font-medium text-brand-600 underline"
+              >
+                Clear filter
+              </Link>
+            )}
           </ShadcnCardContent>
         </ShadcnCard>
       ) : (
@@ -140,6 +150,7 @@ export default async function OrdersPage({ searchParams }: PageProps) {
                       <ListCell className="text-right">
                         <Link
                           href={`/dashboard/orders/${order.id}`}
+                          aria-label={`View order ${order.reference_id}`}
                           className="inline-block py-2 text-sm font-medium text-brand-600 hover:text-brand-700"
                         >
                           View

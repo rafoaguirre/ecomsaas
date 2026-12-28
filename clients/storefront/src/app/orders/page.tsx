@@ -72,6 +72,9 @@ export default async function OrderHistoryPage() {
             <p className="mt-1 max-w-sm text-sm text-muted">
               When you place orders, they will appear here.
             </p>
+            <Link href="/" className="mt-3 text-sm font-medium text-brand-600 underline">
+              Browse the marketplace
+            </Link>
           </ShadcnCardContent>
         </ShadcnCard>
       ) : (
@@ -96,7 +99,7 @@ export default async function OrderHistoryPage() {
                         {order.storeName} &middot; {formatDate(order.created_at)}
                       </p>
                     </div>
-                    <div className="ml-auto flex shrink-0 items-center gap-3 whitespace-nowrap text-right sm:block">
+                    <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-3 text-right [overflow-wrap:anywhere] sm:block">
                       <p className="font-semibold text-foreground">
                         {formatMoney(order.total_amount, order.total_currency)}
                       </p>
@@ -104,7 +107,7 @@ export default async function OrderHistoryPage() {
                         order.payment_method === 'STRIPE' &&
                         (order.payment_status === 'PENDING' ||
                           order.payment_status === 'CANCELLED') && (
-                          <span className="text-sm font-medium text-brand-700 underline">
+                          <span className="text-sm font-medium text-brand-600 underline">
                             {order.payment_status === 'CANCELLED'
                               ? 'Review reservation'
                               : 'Review payment'}

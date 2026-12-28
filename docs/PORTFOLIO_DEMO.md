@@ -6,6 +6,17 @@ The recording uses local production builds with synthetic sessions, a disposable
 
 For anonymous visitors, stage the [public storefront profile](PUBLIC_PORTFOLIO.md) on the same stack. It uses the tagged sample listings below. Check for an existing import first. The vendor dashboard and actual checkout stay private.
 
+## Check order progress and fulfillment
+
+Use a synthetic paid order in separate buyer and vendor sessions. Refresh the buyer’s order after each vendor update.
+
+1. In the vendor dashboard, start processing, mark the order packed and choose **Ship Order**. Enter a carrier and tracking number, then confirm shipment. A rejected update should retain both fields. If the result is uncertain, reload the order before retrying.
+2. In **My Orders**, open the same order. Check the current step, carrier and tracking details. Mark the order delivered and then complete it as the vendor. Verify each change as the buyer.
+3. Check a payment hold and a cancelled or refunded order separately. Vendors should see why fulfillment is unavailable. Cancelled and refunded orders should show no future delivery steps.
+4. Check the loading message, failed read with retry, empty history and empty vendor filter. At 320, 375, 430, 768 and 1280 CSS pixels, check that prices stay readable and any horizontal scrolling stays within the item table.
+
+Local verification used [buyer](../clients/storefront/src/app/orders/progress.test.ts) and [vendor](../clients/vendor/src/app/dashboard/orders/fulfillment.test.ts) rendering tests, offline Safari previews with production CSS at all five widths, and a simulated shipment rejection and retry. Repeat the connected two-session journey before release.
+
 ## Check vendor onboarding
 
 Use a disposable private project for this journey, with a separate test vendor from the three catalog owners. Use synthetic business details. The full storefront can display a store's address.

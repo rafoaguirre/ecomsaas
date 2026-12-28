@@ -111,6 +111,12 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
         <p className="mt-1 text-sm text-muted">
           Placed on {formatDateTime(order.created_at)} &middot; {store.name}
         </p>
+        <a
+          href="#order-progress"
+          className="mt-2 inline-block text-sm font-medium text-brand-600 underline lg:hidden"
+        >
+          View order progress
+        </a>
       </div>
 
       {payment.method === 'STRIPE' &&
@@ -141,7 +147,7 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
             </ShadcnCardHeader>
             <ShadcnCardContent className="p-0">
               <div className="overflow-x-auto" role="region" aria-label="Order items" tabIndex={0}>
-                <table className="w-full min-w-72 text-sm">
+                <table className="w-full text-sm [&_td:not(:first-child)]:whitespace-nowrap [&_th]:[overflow-wrap:normal]">
                   <thead>
                     <tr className="border-b border-neutral-200 text-left text-muted">
                       <th className="px-2 sm:px-6 py-3 font-medium">Product</th>
@@ -223,7 +229,10 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
           </ShadcnCard>
 
           {/* Shipping / Fulfillment info */}
-          {(fulfillment.trackingNumber || fulfillment.address) && (
+          {(fulfillment.trackingNumber ||
+            fulfillment.carrier ||
+            fulfillment.address ||
+            order.status === 'IN_TRANSIT') && (
             <ShadcnCard>
               <ShadcnCardHeader>
                 <ShadcnCardTitle className="text-base">Shipping</ShadcnCardTitle>
@@ -236,10 +245,16 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
                       <dd className="text-foreground">{fulfillment.type}</dd>
                     </div>
                   )}
-                  {fulfillment.trackingNumber && (
+                  {(fulfillment.trackingNumber || order.status === 'IN_TRANSIT') && (
                     <div>
-                      <dt className="text-muted">Tracking Number</dt>
-                      <dd className="font-mono text-foreground">{fulfillment.trackingNumber}</dd>
+                      <dt className="text-muted">Tracking number</dt>
+                      <dd>
+                        {fulfillment.trackingNumber ? (
+                          <span className="font-mono">{fulfillment.trackingNumber}</span>
+                        ) : (
+                          'The store hasn’t provided a tracking number.'
+                        )}
+                      </dd>
                     </div>
                   )}
                   {fulfillment.carrier && (
@@ -268,7 +283,9 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
           {/* Order Tracking Timeline */}
           <ShadcnCard>
             <ShadcnCardHeader>
-              <ShadcnCardTitle className="text-base">Order Tracking</ShadcnCardTitle>
+              <ShadcnCardTitle id="order-progress" className="text-base">
+                Order Tracking
+              </ShadcnCardTitle>
             </ShadcnCardHeader>
             <ShadcnCardContent>
               <OrderTimeline

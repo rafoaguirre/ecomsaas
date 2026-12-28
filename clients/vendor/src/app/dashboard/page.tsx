@@ -9,8 +9,14 @@ import {
   ShadcnCardHeader,
   ShadcnCardTitle,
 } from '@ecomsaas/ui/shadcn';
+import { revenueRange, type RevenueQuery } from './revenue';
+import { RevenueCard } from './revenue-card';
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<RevenueQuery>;
+}) {
   const { vendorProfile, store } = await requireVendorContext();
   const supabase = await createClient();
 
@@ -28,23 +34,15 @@ export default async function DashboardPage() {
     .eq('store_id', store.id);
 
   if (productError || orderError) throw new Error('Dashboard counts unavailable');
-  const { data: totals, error } = await supabase.rpc('vendor_paid_totals', {
-    p_store_id: store.id,
-  });
-  if (error) throw new Error('Revenue totals unavailable');
-  const formattedRevenue =
-    (totals as { currency: string; amount: string }[])
-      .map(({ currency, amount }) => {
-        const units = BigInt(amount);
-        return (
-          currency +
-          ' ' +
-          (units / BigInt(100)).toLocaleString('en-US') +
-          '.' +
-          String(units % BigInt(100)).padStart(2, '0')
-        );
-      })
-      .join(' · ') || '—';
+  const today = new Date().toISOString().slice(0, 10);
+  const range = revenueRange(await searchParams, today);
+  const revenue =
+    !range.invalid &&
+    (await supabase.rpc('vendor_paid_revenue', {
+      p_store_id: store.id,
+      p_from: range.from,
+      p_to: range.to,
+    }));
 
   const stats = [
     {
@@ -87,26 +85,6 @@ export default async function DashboardPage() {
         </svg>
       ),
     },
-    {
-      label: 'Revenue',
-      value: formattedRevenue,
-      description: 'Verified payments excluding refunded orders',
-      icon: (
-        <svg
-          className="h-5 w-5 text-brand-500"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={1.5}
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-          />
-        </svg>
-      ),
-    },
   ];
 
   return (
@@ -132,7 +110,7 @@ export default async function DashboardPage() {
       </div>
 
       {/* Stats cards */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2">
         {stats.map((stat) => (
           <ShadcnCard key={stat.label}>
             <ShadcnCardContent className="p-6">
@@ -150,6 +128,12 @@ export default async function DashboardPage() {
           </ShadcnCard>
         ))}
       </div>
+
+      <RevenueCard
+        today={today}
+        range={range}
+        totals={revenue && Array.isArray(revenue.data) ? revenue.data : null}
+      />
 
       {/* Store info card */}
       <ShadcnCard>

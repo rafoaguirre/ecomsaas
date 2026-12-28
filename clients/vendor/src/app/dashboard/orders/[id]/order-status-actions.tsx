@@ -1,9 +1,8 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 import { ShadcnButton, ShadcnInput, ShadcnLabel } from '@ecomsaas/ui/shadcn';
-import { updateOrderStatus, type OrderActionState } from '../actions';
-import { useEffect, useState } from 'react';
+import { updateOrderStatus } from '../actions';
 
 const labels: Record<string, string> = {
   CONFIRMED: 'Confirm Order',
@@ -20,121 +19,105 @@ interface OrderStatusActionsProps {
   allowed: string[];
 }
 
-export function OrderStatusActions({ orderId, currentStatus, allowed }: OrderStatusActionsProps) {
-  const transitions = allowed.map((status) => ({
-    status,
-    label: labels[status],
-    destructive: false,
-  }));
-  const [showShippingForm, setShowShippingForm] = useState(false);
-  const [state, formAction, isPending] = useActionState<OrderActionState, FormData>(
-    updateOrderStatus,
-    null
-  );
-
-  // Reset shipping form when status changes (after a successful update)
-  useEffect(() => {
-    setShowShippingForm(false);
-  }, [currentStatus]);
-
-  if (!transitions || transitions.length === 0) {
-    return null;
+function fulfillmentMessage(status: string) {
+  switch (status) {
+    case 'COMPLETED':
+      return 'Fulfillment is complete.';
+    case 'CANCELLED':
+    case 'REFUNDED':
+    case 'PARTIALLY_REFUNDED':
+      return 'Fulfillment is closed for this order.';
+    default:
+      return 'Fulfillment is on hold. Check the payment and order status before shipping.';
   }
+}
+
+export function OrderStatusActions({ orderId, currentStatus, allowed }: OrderStatusActionsProps) {
+  const [state, formAction, pending] = useActionState(updateOrderStatus, null);
+  const [shipping, setShipping] = useState(false);
+  // React resets uncontrolled fields even when the action returns a validation error.
+  const [trackingNumber, setTrackingNumber] = useState('');
+  const [carrier, setCarrier] = useState('');
 
   return (
     <div className="space-y-3">
-      <h3 className="text-sm font-medium text-gray-700">Update Status</h3>
-
       {state?.error && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-red-700">
           {state.error}
         </p>
       )}
       {state?.success && (
-        <p role="status" className="text-sm text-green-600">
+        <p role="status" className="text-sm text-green-700">
           {state.success}
         </p>
       )}
-
-      {/* Shipping form for IN_TRANSIT transition */}
-      {showShippingForm && (
-        <form action={formAction} className="space-y-3 rounded-lg border border-gray-200 p-4">
-          <input type="hidden" name="orderId" value={orderId} />
-          <input type="hidden" name="status" value="IN_TRANSIT" />
-          <div>
-            <ShadcnLabel htmlFor="trackingNumber">Tracking Number</ShadcnLabel>
-            <ShadcnInput
-              id="trackingNumber"
-              name="trackingNumber"
-              placeholder="e.g. 1Z999AA10123456784"
-              className="mt-1"
-            />
-          </div>
-          <div>
-            <ShadcnLabel htmlFor="carrier">Carrier</ShadcnLabel>
-            <ShadcnInput
-              id="carrier"
-              name="carrier"
-              placeholder="e.g. UPS, FedEx, USPS"
-              className="mt-1"
-            />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <ShadcnButton type="submit" disabled={isPending}>
-              {isPending ? 'Updating…' : 'Ship Order'}
-            </ShadcnButton>
+      {allowed.length === 0 && (
+        <p className="text-sm text-gray-700">{fulfillmentMessage(currentStatus)}</p>
+      )}
+      {allowed.map((status) => {
+        const shipment = status === 'IN_TRANSIT';
+        if (shipment && !shipping) {
+          return (
             <ShadcnButton
+              key={status}
               type="button"
-              variant="secondary"
-              onClick={() => setShowShippingForm(false)}
+              size="sm"
+              disabled={pending}
+              onClick={() => setShipping(true)}
             >
-              Cancel
+              {labels[status]}
             </ShadcnButton>
-          </div>
-        </form>
-      )}
-
-      {!showShippingForm && (
-        <div className="flex flex-wrap gap-2">
-          {transitions.map((t) => {
-            // For shipping, show the form instead of submitting directly
-            if (t.status === 'IN_TRANSIT') {
-              return (
+          );
+        }
+        return (
+          <form key={status} action={formAction} className="space-y-3">
+            <input type="hidden" name="orderId" value={orderId} />
+            <input type="hidden" name="status" value={status} />
+            {shipment && (
+              <>
+                <div>
+                  <ShadcnLabel htmlFor="trackingNumber">Tracking number (optional)</ShadcnLabel>
+                  <ShadcnInput
+                    id="trackingNumber"
+                    name="trackingNumber"
+                    className="mt-1"
+                    value={trackingNumber}
+                    onChange={(event) => setTrackingNumber(event.target.value)}
+                    readOnly={pending}
+                  />
+                </div>
+                <div>
+                  <ShadcnLabel htmlFor="carrier">Carrier (optional)</ShadcnLabel>
+                  <ShadcnInput
+                    id="carrier"
+                    name="carrier"
+                    className="mt-1"
+                    value={carrier}
+                    onChange={(event) => setCarrier(event.target.value)}
+                    readOnly={pending}
+                  />
+                </div>
+              </>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <ShadcnButton type="submit" size="sm" disabled={pending}>
+                {pending ? 'Updating…' : shipment ? 'Confirm shipment' : labels[status]}
+              </ShadcnButton>
+              {shipment && (
                 <ShadcnButton
-                  key={t.status}
-                  variant={t.destructive ? 'ghost' : 'primary'}
+                  type="button"
                   size="sm"
-                  className={
-                    t.destructive ? 'text-red-600 hover:text-red-700 hover:bg-red-50' : undefined
-                  }
-                  onClick={() => setShowShippingForm(true)}
-                  disabled={isPending}
+                  variant="secondary"
+                  disabled={pending}
+                  onClick={() => setShipping(false)}
                 >
-                  {t.label}
+                  Cancel
                 </ShadcnButton>
-              );
-            }
-
-            return (
-              <form key={t.status} action={formAction}>
-                <input type="hidden" name="orderId" value={orderId} />
-                <input type="hidden" name="status" value={t.status} />
-                <ShadcnButton
-                  type="submit"
-                  variant={t.destructive ? 'ghost' : 'primary'}
-                  size="sm"
-                  className={
-                    t.destructive ? 'text-red-600 hover:text-red-700 hover:bg-red-50' : undefined
-                  }
-                  disabled={isPending}
-                >
-                  {isPending ? 'Updating…' : t.label}
-                </ShadcnButton>
-              </form>
-            );
-          })}
-        </div>
-      )}
+              )}
+            </div>
+          </form>
+        );
+      })}
     </div>
   );
 }
