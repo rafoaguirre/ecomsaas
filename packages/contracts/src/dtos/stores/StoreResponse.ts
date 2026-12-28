@@ -11,7 +11,9 @@ export interface PublicStoreResponse {
   id: string;
   name: string;
   description?: string;
-  address: Address;
+  address: Pick<Address, 'city' | 'province' | 'country'> &
+    Partial<Pick<Address, 'street' | 'street2' | 'postalCode'>>;
+  showFullAddress: boolean;
   slug: string;
   storeType: StoreType;
   isActive: boolean;

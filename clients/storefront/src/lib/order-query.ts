@@ -10,7 +10,7 @@ export async function customerOrder(id: string) {
 
   const { data: order, error } = await supabase
     .from('orders')
-    .select('*, order_items(*), stores(name, email, address)')
+    .select('*, order_items(*), buyer_store')
     .eq('id', id)
     .eq('user_id', user.id)
     .maybeSingle();
@@ -18,12 +18,12 @@ export async function customerOrder(id: string) {
 
   if (!order) notFound();
 
-  const storeRaw = order.stores as unknown as
-    | { name: string; email: string | null; address: Record<string, string> }
-    | { name: string; email: string | null; address: Record<string, string> }[];
-  const store = Array.isArray(storeRaw)
-    ? (storeRaw[0] ?? { name: 'Unknown', email: null, address: {} })
-    : (storeRaw ?? { name: 'Unknown', email: null, address: {} });
+  const store = order.buyer_store as {
+    name: string;
+    email: string | null;
+    address: Record<string, string>;
+  } | null;
+  if (!store) throw new Error('Order store unavailable');
 
   return { order, store, user };
 }

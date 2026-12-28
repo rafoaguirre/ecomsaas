@@ -19,12 +19,20 @@ function publicCover(store: StoreModel) {
 }
 
 export function toPublicStoreResponse(store: StoreModel): PublicStoreResponse {
+  const showFullAddress = store.metadata.showFullAddress === true;
+  const { city, province, country, street, street2, postalCode } = store.address;
   return {
     ...publicCover(store),
     id: store.id,
     name: store.name,
     description: store.description,
-    address: store.address,
+    showFullAddress,
+    address: {
+      city,
+      province,
+      country,
+      ...(showFullAddress ? { street, street2, postalCode } : {}),
+    },
     slug: store.slug,
     storeType: store.storeType,
     isActive: store.isActive,

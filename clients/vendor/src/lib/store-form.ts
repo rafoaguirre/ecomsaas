@@ -12,7 +12,7 @@ export type StoreResult = {
   success?: string;
 };
 export const addressNotice =
-  'Use a business address suitable for public display. Customers can see your full address.';
+  'By default, only your city, province and country are public. Buyer invoices always include your full business address.';
 export function slugify(text: string) {
   return text
     .toLowerCase()
@@ -47,12 +47,16 @@ export function readStoreForm(data: FormData, mode: 'details' | 'create' | 'sett
       fields.phone = 'Enter a phone number with 5–30 characters.';
   }
   const storeType = text('storeType');
+  const showFullAddress = data.get('showFullAddress');
   const payload = {
     name,
     description: text('description') || undefined,
     email: email || undefined,
     phoneNumber: phone || undefined,
     ...(includeAddress ? { address } : {}),
+    ...(mode === 'settings' && (showFullAddress === 'true' || showFullAddress === 'false')
+      ? { metadata: { showFullAddress: showFullAddress === 'true' } }
+      : {}),
     ...(mode === 'settings'
       ? { isActive: data.get('isActive') === 'on', storeType: storeType || undefined }
       : { slug, storeType: storeType || 'GENERAL' }),

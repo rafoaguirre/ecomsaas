@@ -59,9 +59,10 @@ export interface StoreRepository {
    * Save a store (create or update).
    *
    * @param store - StoreModel instance to persist
+   * @param previous - Store read before editing, omitted when creating
    * @returns Result with saved StoreModel
    */
-  save(store: StoreModel): Promise<Result<StoreModel, Error>>;
+  save(store: StoreModel, previous?: StoreModel): Promise<Result<StoreModel, Error>>;
 
   /**
    * Delete a store by ID.

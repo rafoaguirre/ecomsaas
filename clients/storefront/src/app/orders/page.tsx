@@ -15,33 +15,24 @@ export default async function OrderHistoryPage() {
   const { data: orders, error } = await supabase
     .from('orders')
     .select(
-      'id, reference_id, status, payment_status:payment->>status, payment_method:payment->>method, total_amount, total_currency, created_at, store_id, stores(name)'
+      'id, reference_id, status, payment_status:payment->>status, payment_method:payment->>method, total_amount, total_currency, created_at, store_name:buyer_store->>name'
     )
     .eq('user_id', user.id)
     .order('created_at', { ascending: false })
     .limit(100);
 
   if (error) throw new Error('Order history unavailable');
-  const items = (
-    (orders ?? []) as unknown as Array<{
-      id: string;
-      reference_id: string;
-      status: string;
-      payment_status: string | null;
-      payment_method: string | null;
-      total_amount: number;
-      total_currency: string;
-      created_at: string;
-      store_id: string;
-      stores: { name: string } | { name: string }[];
-    }>
-  ).map((o) => {
-    const store = Array.isArray(o.stores) ? o.stores[0] : o.stores;
-    return {
-      ...o,
-      storeName: store?.name ?? 'Unknown Store',
-    };
-  });
+  const items = (orders ?? []) as unknown as Array<{
+    id: string;
+    reference_id: string;
+    status: string;
+    payment_status: string | null;
+    payment_method: string | null;
+    total_amount: number;
+    total_currency: string;
+    created_at: string;
+    store_name: string | null;
+  }>;
 
   return (
     <section className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
@@ -96,7 +87,8 @@ export default async function OrderHistoryPage() {
                         </span>
                       </div>
                       <p className="mt-1 text-sm text-muted">
-                        {order.storeName} &middot; {formatDate(order.created_at)}
+                        {order.store_name ?? 'Unknown Store'} &middot;{' '}
+                        {formatDate(order.created_at)}
                       </p>
                     </div>
                     <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-3 text-right [overflow-wrap:anywhere] sm:block">

@@ -6,6 +6,7 @@ import { ShadcnBadge } from '@ecomsaas/ui/shadcn';
 import { fetchStoreBySlug, fetchStoreProducts, ListingNotFound } from '@/lib/api';
 import { CatalogUnavailable } from '@/components/catalog-unavailable';
 import { STORE_TYPE_LABELS } from '@/lib/constants';
+import { formatAddress } from '@/lib/order-utils';
 import { ProductCard } from '@/components/product-card';
 import { catalogImage } from '@ecomsaas/api-client';
 
@@ -46,9 +47,14 @@ export default async function StorePage({ params }: PageProps) {
 
   const address = store.address;
   const cover = catalogImage(store.coverImage);
-  const cityLine = address
-    ? [address.city, address.province, address.country].filter(Boolean).join(', ')
-    : null;
+  // Older APIs returned a full address without a publication preference.
+  const location =
+    address &&
+    formatAddress(
+      'showFullAddress' in store && store.showFullAddress === true
+        ? { ...address }
+        : { city: address.city, province: address.province, country: address.country }
+    );
 
   return (
     <>
@@ -99,7 +105,7 @@ export default async function StorePage({ params }: PageProps) {
               )}
 
               <div className="mt-3 flex flex-wrap items-center gap-4 text-sm text-muted">
-                {cityLine && <span>{cityLine}</span>}
+                {location && <span>{location}</span>}
                 <span>
                   Joined{' '}
                   {new Date(store.createdAt).toLocaleDateString('en-US', {

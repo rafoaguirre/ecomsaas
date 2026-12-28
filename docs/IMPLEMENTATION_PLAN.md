@@ -145,7 +145,7 @@ follow-up work. Expand instrumentation only when it answers an operational quest
 
 ### M4 — Polished commerce demo and bounded read-only copilot
 
-**M4 is active.** Verify private image delivery and resolve seller privacy and policy decisions before the read-only copilot.
+**M4 is active.** Verify private image delivery and confirm the Privacy Policy and Terms of Service before the read-only copilot.
 
 - [x] Preserve store setup and settings entries on validation errors and explain address visibility. Local browser tests covered a duplicate slug and a lost response after successful creation.
 - [x] Check mobile navigation, cart actions, checkout, order detail and vendor fulfillment in Chrome at 320, 375, 430, 768 and 1280 CSS pixels. Local fixtures included a CAD 12.50 Stripe test order and separate fulfillment checks at every width.
@@ -156,7 +156,7 @@ follow-up work. Expand instrumentation only when it answers an operational quest
 - [x] Add [inventory controls](PORTFOLIO_DEMO.md#manage-inventory) and protect stock edits against reservations and releases. Cover direct links to hidden catalog entries and retryable failures with local browser checks.
 - [x] Preserve vendor drafts on failed saves. [Browser tests](../test/browser/inventory-retry.test.mjs) cover rejected creates and edits, zero stock on retry and the reload requirement after a conflict.
 - [x] Verify [inventory and hidden links](PORTFOLIO_DEMO.md#check-vendor-onboarding) in a private release. The dashboard and buyer pages reflected the final reservation, stale edits, one cancellation release, and missing-page recovery after hiding the listing and store.
-- [ ] Before onboarding real sellers, approve the public business address policy. The public store API and invoice include the full address. If only locality should be public, revise the public contract, mapper and database read policies, then verify invoices separately.
+- [x] Let sellers [choose address visibility](PORTFOLIO_DEMO.md#check-seller-address-visibility) per store. The API and storefront default to city, province and country. [Database tests](../test/db/order-isolation.test.mjs) cover direct reads and buyer access. [Invoice tests](../clients/storefront/src/app/orders/progress.test.ts) verify the full business address.
 - [ ] Obtain approved Privacy Policy and Terms of Service content or destinations. Restore the footer links and verify both while signed out.
 
 - [x] Add [vendor image uploads](PORTFOLIO_DEMO.md#manage-a-product-image), main image replacement and removal, private storefront display and inline price validation. Local browser, API and database fixtures cover retry, disclosure boundaries and stale edits.
@@ -677,7 +677,7 @@ Vendor actions use `clients/vendor/src/lib/server-api-client.ts` on the server. 
 
 **Goal:** Store configuration interface
 
-**Status** Store details, contact information, activation and business address share a validated form.
+**Status** Store details, contact information, activation and business address share a validated form. Sellers can opt in to publishing their full address in Store Settings.
 
 **Deliverables:**
 
@@ -1432,6 +1432,6 @@ Each phase should meet:
 
 1. Keep account and payment flows behind Access. Repeat the [guest checks](PUBLIC_PORTFOLIO.md) after changes to public routes. Check the [vendor journey](PORTFOLIO_DEMO.md#check-vendor-onboarding) before inviting sellers.
 2. Recheck the [operations report](OPERATIONS.md) after each approved upgrade. Preserve notification holds. Repeat the [M2 checkout checks](STRIPE_SETUP.md#private-checkout-acceptance) after payment changes.
-3. Verify the private product image journey, decide which business address details are public and confirm the Privacy Policy and Terms links. Repeat the [order walkthrough](PORTFOLIO_DEMO.md#check-order-progress-and-fulfillment) on the next private release.
+3. Verify the private product image journey, check seller address visibility and confirm the Privacy Policy and Terms links. Repeat the [order walkthrough](PORTFOLIO_DEMO.md#check-order-progress-and-fulfillment) on the next private release.
 4. Keep [deployment verification](#release-checks-outside-the-local-demo) separate from local demo acceptance.
 5. Re-estimate at milestone boundaries. Pull additional Phase 8–11 work only after the active slice's exit criteria are met and its user value is explicit.

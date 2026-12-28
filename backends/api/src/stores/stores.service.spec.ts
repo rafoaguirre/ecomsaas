@@ -76,6 +76,28 @@ describe('StoresService', () => {
     expect(result).not.toHaveProperty('metadata');
   });
 
+  it.each([undefined, false, 'true', true])(
+    'publishes only opted-in address fields (%s)',
+    async (showFullAddress) => {
+      const address = { ...baseStore.address, street2: 'Unit 2', internalNote: 'private' };
+      const store = StoreModel.fromData({ ...baseStore, address, metadata: { showFullAddress } });
+      vi.mocked(getStore.execute).mockResolvedValue(ok(store));
+
+      for (const result of [
+        await service.getByIdPublic(store.id),
+        await service.getBySlugPublic(store.slug),
+      ]) {
+        expect(result.showFullAddress).toBe(showFullAddress === true);
+        expect(result.address).toEqual(
+          showFullAddress === true
+            ? { ...baseStore.address, street2: 'Unit 2' }
+            : { city: 'Halifax', province: 'NS', country: 'CA' }
+        );
+      }
+      expect((await service.getBySlugForVendor(store.slug, vendorUser)).address).toEqual(address);
+    }
+  );
+
   it.each([
     ['/catalog/demo-store.webp', '/catalog/demo-store.webp'],
     ['/catalog/other-store.webp', undefined],

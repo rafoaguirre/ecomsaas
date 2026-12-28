@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import CustomerOrderDetailPage from './[id]/page';
 import OrderHistoryPage from './page';
+import InvoicePage from './[id]/invoice/page';
 import LoadingOrders from './loading';
 import OrdersError from './error';
 
@@ -14,18 +15,25 @@ const order = {
   updated_at: '2026-03-05T14:00:00Z',
   fulfillment: { carrier: 'Sample Express' },
 };
-vi.mock('@/lib/order-query', () => ({
-  customerOrder: () => ({ order, store: { name: 'Tea Shop' }, user: { id: 'buyer' } }),
-}));
+const select = vi.fn().mockReturnThis();
+const seller = {
+  name: 'Tea Shop',
+  address: {
+    street: '12 Sample Lane',
+    city: 'Town',
+    province: 'NS',
+    postalCode: 'B1A1A1',
+    country: 'CA',
+  },
+};
 vi.mock('@/lib/cart-provider', () => ({ CartBoundary: () => null }));
 vi.mock('./[id]/order-recovery', () => ({ OrderRecovery: () => null }));
 vi.mock('@/lib/supabase/server', () => ({
   createClient: () => ({
     auth: { getUser: () => ({ data: { user: { id: 'buyer' } } }) },
     from: () => ({
-      select() {
-        return this;
-      },
+      select,
+      maybeSingle: () => ({ data: { ...order, buyer_store: seller } }),
       eq() {
         return this;
       },
@@ -48,6 +56,15 @@ async function detail(status: string) {
     await CustomerOrderDetailPage({ params: Promise.resolve({ id: order.id }) })
   );
 }
+
+it('keeps the order-scoped seller address on the buyer invoice and off the detail page', async () => {
+  const html = renderToStaticMarkup(
+    await InvoicePage({ params: Promise.resolve({ id: order.id }) })
+  );
+  expect(select).toHaveBeenCalledWith(expect.stringContaining('buyer_store'));
+  expect(html).toContain('12 Sample Lane, Town, NS, B1A1A1, CA');
+  expect(await detail('IN_TRANSIT')).not.toContain('12 Sample Lane');
+});
 
 it('marks the current shipping step and shows a carrier even without a tracking number', async () => {
   const html = await detail('IN_TRANSIT');

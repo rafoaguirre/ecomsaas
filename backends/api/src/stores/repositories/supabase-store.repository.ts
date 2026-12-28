@@ -198,20 +198,32 @@ export class SupabaseStoreRepository implements StoreRepository, InitialStoreRep
     return this.toStoreModel(data);
   }
 
-  async save(store: StoreModel): Promise<Result<StoreModel, Error>> {
-    const { data, error } = await this.supabase
-      .from('stores')
-      .upsert(this.payload(store))
+  async save(store: StoreModel, previous?: StoreModel): Promise<Result<StoreModel, Error>> {
+    const stores = this.supabase.from('stores');
+    const payload = this.payload(store);
+    // Reject a stale whole-store save if another request changed address visibility.
+    const write = previous
+      ? stores
+          .update(payload)
+          .eq('id', store.id)
+          .filter(
+            'metadata',
+            previous.metadata.showFullAddress === true ? 'cs' : 'not.cs',
+            '{"showFullAddress":true}'
+          )
+      : stores.insert(payload);
+    const { data, error } = await write
       .select('*, vendor_profiles!inner(business_name)')
-      .limit(1)
-      .single<StoreRow>();
+      .returns<StoreRow[]>();
 
     if (error) {
       if (error.code === '23505') return err(new ConcurrencyError('Record already exists'));
       return err(new Error(`Failed to save store: ${error.message}`));
     }
 
-    return ok(this.toStoreModel(data));
+    if (!data[0])
+      return err(new ConcurrencyError('Store visibility changed. Reload before saving.'));
+    return ok(this.toStoreModel(data[0]));
   }
 
   async delete(id: string): Promise<Result<void, Error>> {

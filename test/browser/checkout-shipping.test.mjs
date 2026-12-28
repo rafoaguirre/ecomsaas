@@ -13,7 +13,9 @@ async function reservation(t, conflict = false) {
   };
   const id = randomUUID(),
     storeId = randomUUID(),
-    productId = randomUUID();
+    productId = randomUUID(),
+    itemId = randomUUID();
+  const createdAt = new Date().toISOString();
   const items = [{ productId, quantity: 1 }];
   const payment = {
     method: 'STRIPE',
@@ -39,10 +41,10 @@ async function reservation(t, conflict = false) {
   const posts = [];
   const otherStore = randomUUID();
   let reads = 0;
-  let transition;
+  let settleAfterDetail;
   const path = '/api/v1/stores/' + storeId + '/checkout/' + id + '/recover';
   const server = createServer(async (req, res) => {
-    const pathname = new URL(req.url, 'http://localhost').pathname;
+    const { pathname, searchParams } = new URL(req.url, 'http://localhost');
     const metadata = { paymentSetup: 'started', fingerprint: fingerprint() };
     const status =
       payment.status === 'PAID'
@@ -65,25 +67,28 @@ async function reservation(t, conflict = false) {
       return send(user);
     }
     if (pathname === '/rest/v1/orders') {
-      // Let the page render pending, then hold the refreshed summary while
-      // the browser independently sees the settled order through the API.
-      if (transition && payment.status === transition.status) await transition.refresh;
+      const fields = searchParams.get('select')?.split(',') ?? [];
+      const seller = {
+        name: 'Tea Shop',
+        address: { street: '12 Seller Lane', postalCode: 'B1A1A1' },
+      };
       send([
         {
           ...common,
           user_id: user.id,
           store_id: storeId,
           reference_id: 'ORD-1',
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-          stores: { name: 'Tea Shop' },
+          created_at: createdAt,
+          updated_at: createdAt,
+          buyer_store: fields.includes('buyer_store') ? seller : undefined,
+          store_name: fields.includes('store_name:buyer_store->>name') ? seller.name : undefined,
           subtotal_amount: 500,
           subtotal_currency: 'CAD',
           total_amount: 500,
           total_currency: 'CAD',
           order_items: [
             {
-              id: randomUUID(),
+              id: itemId,
               product_id: productId,
               product_name: 'Tea',
               quantity: 1,
@@ -95,7 +100,8 @@ async function reservation(t, conflict = false) {
           ],
         },
       ]);
-      if (transition) payment.status = transition.status;
+      if (settleAfterDetail && searchParams.get('id') === 'eq.' + id)
+        payment.status = settleAfterDetail;
       return;
     }
     if (pathname === '/api/v1/orders/' + id) {
@@ -171,13 +177,39 @@ async function reservation(t, conflict = false) {
     productId,
     otherStore,
     reads: () => reads,
-    settleDuringLoad(status) {
-      const { promise, resolve } = Promise.withResolvers();
-      transition = { status, refresh: promise };
-      return resolve;
+    async settleDuringLoad(status) {
+      settleAfterDetail = status;
+      const started = Promise.withResolvers();
+      const refresh = Promise.withResolvers();
+      // Hold the browser's refresh after its independent order check, before
+      // Next starts streaming a response. Leave the first navigation alone.
+      await page.route(
+        (url) => url.pathname === '/orders/' + id,
+        async (route) => {
+          if (reads > 0) {
+            started.resolve();
+            await refresh.promise;
+          }
+          await route.continue();
+        }
+      );
+      return { started: started.promise, release: refresh.resolve };
     },
   };
 }
+
+test('buyer history shows the store name and the printable invoice includes its address', async (t) => {
+  const { page, origin, payment } = await reservation(t);
+  payment.status = 'PAID';
+  await page.goto(origin + '/orders');
+  const main = page.getByRole('main');
+  const order = main.getByRole('link', { name: /ORD-1.*Tea Shop/ });
+  await order.waitFor();
+  assert.doesNotMatch(await main.innerText(), /Seller Lane/);
+  await order.click();
+  await main.getByRole('link', { name: 'View printable invoice' }).click();
+  await main.getByText('12 Seller Lane, B1A1A1').waitFor();
+});
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 test(
@@ -373,23 +405,27 @@ for (const [terminal, heading, label] of [
       const cart = await saved(key);
       const attempt = await saved(attemptKey);
       assert.ok(cart && attempt);
-      const releaseRefresh = fixture.settleDuringLoad(terminal);
+      const refresh = await fixture.settleDuringLoad(terminal);
+      const summary = page.getByRole('main');
       try {
         await submit();
         await page.getByRole('link', { name: 'Review existing order' }).click();
         await page.getByText(/The order status changed/).waitFor();
-        await page.getByText('Payment pending', { exact: true }).waitFor();
+        await refresh.started;
+        await summary.getByText('Payment pending', { exact: true }).waitFor();
         for (const action of ['Allow a new purchase', 'Resume checkout', 'Cancel reservation'])
           assert.equal(await button(page, action).count(), 0);
         assert.equal(await saved(attemptKey), attempt);
         assert.equal(await saved(key), cart);
         assert.equal(posts.length, 2);
       } finally {
-        releaseRefresh();
+        refresh.release();
       }
-      await page.getByRole('heading', { name: heading, exact: true }).waitFor();
-      await page.getByText(label, { exact: true }).waitFor();
-      assert.equal(await page.getByText('Payment pending', { exact: true }).count(), 0);
+      await summary.getByRole('heading', { name: heading, exact: true }).waitFor();
+      await summary.getByText(label, { exact: true }).waitFor();
+      assert.equal(await summary.getByText('Payment pending', { exact: true }).count(), 0);
+      const pending = page.getByText('Payment pending', { exact: true });
+      assert.equal(await pending.filter({ visible: true }).count(), 0);
       await button(page, 'Allow a new purchase').click();
       await page.getByText(/Earlier checkout link removed/).waitFor();
       assert.equal(await saved(attemptKey), null);

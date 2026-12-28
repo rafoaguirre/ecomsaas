@@ -50,6 +50,32 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+it('shows street and postal code only with an explicit opt-in, including during an API upgrade', async () => {
+  const address = {
+    street: '12 Sample Lane',
+    street2: 'Unit 4',
+    city: 'Town',
+    province: 'NS',
+    postalCode: 'B1A1A1',
+    country: 'CA',
+  };
+  for (const showFullAddress of [undefined, true, false]) {
+    get.mockImplementation(async (url: string) =>
+      Response.json(
+        url.includes('/stores/slug/')
+          ? { ...store, address, showFullAddress }
+          : { products: [], totalCount: 0 }
+      )
+    );
+    const html = await renderStore();
+    if (showFullAddress) expect(html).toContain('12 Sample Lane, Unit 4, Town, NS, B1A1A1, CA');
+    else {
+      expect(html).toContain('Town, NS, CA');
+      expect(html).not.toMatch(/Sample Lane|Unit 4|B1A1A1/);
+    }
+  }
+});
+
 it('only displays seller identity and product metadata after matching both records', async () => {
   backend(store);
   expect(await generateMetadata(props)).toHaveProperty('title', 'Roast — EcomSaaS');
