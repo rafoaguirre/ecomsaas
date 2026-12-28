@@ -41,7 +41,7 @@ async function reservation(t, conflict = false) {
   const posts = [];
   const otherStore = randomUUID();
   let reads = 0;
-  let transition;
+  let settleAfterDetail;
   const path = '/api/v1/stores/' + storeId + '/checkout/' + id + '/recover';
   const server = createServer(async (req, res) => {
     const { pathname, searchParams } = new URL(req.url, 'http://localhost');
@@ -72,13 +72,6 @@ async function reservation(t, conflict = false) {
         name: 'Tea Shop',
         address: { street: '12 Seller Lane', postalCode: 'B1A1A1' },
       };
-      // Only the requested detail page can settle the fixture. A history
-      // prefetch must neither trigger the change nor block the refresh.
-      const change = searchParams.get('id') === 'eq.' + id ? transition : undefined;
-      if (change && payment.status === change.status) {
-        change.started();
-        await change.refresh;
-      }
       send([
         {
           ...common,
@@ -107,7 +100,8 @@ async function reservation(t, conflict = false) {
           ],
         },
       ]);
-      if (change) payment.status = change.status;
+      if (settleAfterDetail && searchParams.get('id') === 'eq.' + id)
+        payment.status = settleAfterDetail;
       return;
     }
     if (pathname === '/api/v1/orders/' + id) {
@@ -183,10 +177,22 @@ async function reservation(t, conflict = false) {
     productId,
     otherStore,
     reads: () => reads,
-    settleDuringLoad(status) {
+    async settleDuringLoad(status) {
+      settleAfterDetail = status;
       const started = Promise.withResolvers();
       const refresh = Promise.withResolvers();
-      transition = { status, started: started.resolve, refresh: refresh.promise };
+      // Hold the browser's refresh after its independent order check, before
+      // Next starts streaming a response. Leave the first navigation alone.
+      await page.route(
+        (url) => url.pathname === '/orders/' + id,
+        async (route) => {
+          if (reads > 0) {
+            started.resolve();
+            await refresh.promise;
+          }
+          await route.continue();
+        }
+      );
       return { started: started.promise, release: refresh.resolve };
     },
   };
@@ -399,7 +405,7 @@ for (const [terminal, heading, label] of [
       const cart = await saved(key);
       const attempt = await saved(attemptKey);
       assert.ok(cart && attempt);
-      const refresh = fixture.settleDuringLoad(terminal);
+      const refresh = await fixture.settleDuringLoad(terminal);
       const summary = page.getByRole('main');
       try {
         await submit();
