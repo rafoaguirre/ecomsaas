@@ -70,9 +70,13 @@ async function reservation(t, conflict = false) {
         name: 'Tea Shop',
         address: { street: '12 Seller Lane', postalCode: 'B1A1A1' },
       };
-      // Let the page render pending, then hold the refreshed summary while
-      // the browser independently sees the settled order through the API.
-      if (transition && payment.status === transition.status) await transition.refresh;
+      // Only the requested detail page can settle the fixture. A history
+      // prefetch must neither trigger the change nor block the refresh.
+      const change = searchParams.get('id') === 'eq.' + id ? transition : undefined;
+      if (change && payment.status === change.status) {
+        change.started();
+        await change.refresh;
+      }
       send([
         {
           ...common,
@@ -101,7 +105,7 @@ async function reservation(t, conflict = false) {
           ],
         },
       ]);
-      if (transition) payment.status = transition.status;
+      if (change) payment.status = change.status;
       return;
     }
     if (pathname === '/api/v1/orders/' + id) {
@@ -178,9 +182,10 @@ async function reservation(t, conflict = false) {
     otherStore,
     reads: () => reads,
     settleDuringLoad(status) {
-      const { promise, resolve } = Promise.withResolvers();
-      transition = { status, refresh: promise };
-      return resolve;
+      const started = Promise.withResolvers();
+      const refresh = Promise.withResolvers();
+      transition = { status, started: started.resolve, refresh: refresh.promise };
+      return { started: started.promise, release: refresh.resolve };
     },
   };
 }
@@ -390,11 +395,12 @@ for (const [terminal, heading, label] of [
       const cart = await saved(key);
       const attempt = await saved(attemptKey);
       assert.ok(cart && attempt);
-      const releaseRefresh = fixture.settleDuringLoad(terminal);
+      const refresh = fixture.settleDuringLoad(terminal);
       try {
         await submit();
         await page.getByRole('link', { name: 'Review existing order' }).click();
         await page.getByText(/The order status changed/).waitFor();
+        await refresh.started;
         await page.getByText('Payment pending', { exact: true }).waitFor();
         for (const action of ['Allow a new purchase', 'Resume checkout', 'Cancel reservation'])
           assert.equal(await button(page, action).count(), 0);
@@ -402,9 +408,15 @@ for (const [terminal, heading, label] of [
         assert.equal(await saved(key), cart);
         assert.equal(posts.length, 2);
       } finally {
-        releaseRefresh();
+        refresh.release();
       }
-      await page.getByRole('heading', { name: heading, exact: true }).waitFor();
+      try {
+        await page.getByRole('heading', { name: heading, exact: true }).waitFor();
+      } catch (error) {
+        const updated = await page.getByText(label, { exact: true }).isVisible();
+        t.diagnostic(`Summary updated: ${updated}, buyer order reads: ${fixture.reads()}`);
+        throw error;
+      }
       await page.getByText(label, { exact: true }).waitFor();
       assert.equal(await page.getByText('Payment pending', { exact: true }).count(), 0);
       await button(page, 'Allow a new purchase').click();
