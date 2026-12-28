@@ -42,7 +42,7 @@ async function reservation(t, conflict = false) {
   let transition;
   const path = '/api/v1/stores/' + storeId + '/checkout/' + id + '/recover';
   const server = createServer(async (req, res) => {
-    const pathname = new URL(req.url, 'http://localhost').pathname;
+    const { pathname, searchParams } = new URL(req.url, 'http://localhost');
     const metadata = { paymentSetup: 'started', fingerprint: fingerprint() };
     const status =
       payment.status === 'PAID'
@@ -65,6 +65,11 @@ async function reservation(t, conflict = false) {
       return send(user);
     }
     if (pathname === '/rest/v1/orders') {
+      const fields = searchParams.get('select')?.split(',') ?? [];
+      const seller = {
+        name: 'Tea Shop',
+        address: { street: '12 Seller Lane', postalCode: 'B1A1A1' },
+      };
       // Let the page render pending, then hold the refreshed summary while
       // the browser independently sees the settled order through the API.
       if (transition && payment.status === transition.status) await transition.refresh;
@@ -76,7 +81,8 @@ async function reservation(t, conflict = false) {
           reference_id: 'ORD-1',
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
-          stores: { name: 'Tea Shop' },
+          buyer_store: fields.includes('buyer_store') ? seller : undefined,
+          store_name: fields.includes('store_name:buyer_store->>name') ? seller.name : undefined,
           subtotal_amount: 500,
           subtotal_currency: 'CAD',
           total_amount: 500,
@@ -178,6 +184,17 @@ async function reservation(t, conflict = false) {
     },
   };
 }
+
+test('buyer history shows the store name and the printable invoice includes its address', async (t) => {
+  const { page, origin, id, payment } = await reservation(t);
+  payment.status = 'PAID';
+  await page.goto(origin + '/orders');
+  await page.getByText(/Tea Shop/).waitFor();
+  assert.doesNotMatch(await page.getByRole('main').innerText(), /Seller Lane/);
+  await page.goto(origin + '/orders/' + id);
+  await page.getByRole('link', { name: 'View printable invoice' }).click();
+  await page.getByText('12 Seller Lane, B1A1A1').waitFor();
+});
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 test(
