@@ -16,8 +16,8 @@ export async function updateOrderStatus(
 
   const orderId = formData.get('orderId') as string;
   const status = formData.get('status') as string;
-  const trackingNumber = formData.get('trackingNumber') as string | null;
-  const carrier = formData.get('carrier') as string | null;
+  const trackingNumber = formData.get('trackingNumber')?.toString().trim();
+  const carrier = formData.get('carrier')?.toString().trim();
 
   if (!orderId || !status) {
     return { error: 'Missing required fields.' };

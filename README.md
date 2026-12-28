@@ -113,7 +113,7 @@ The December 2026 rebaseline prioritizes completing and proving the commerce jou
 | **M1.5 — Portfolio demo**                                | Complete. [Guest checkout](docs/PUBLIC_PORTFOLIO.md) verified. Buyer accounts, vendor tools and Stripe tests stay private.                   |
 | **M2 — Resumable checkout**                              | Passed [private checkout acceptance](docs/STRIPE_SETUP.md#private-checkout-acceptance), including shipping edits, cancellation and recovery. |
 | **M3 — Operational visibility and measured performance** | Passed [local demo acceptance](docs/COMMERCE_BENCHMARKS.md#local-demo-acceptance) and [isolated security checks][m3-tests].                  |
-| **M4 — Commerce demo and bounded copilot**               | Active. Revenue comparisons are available. Finish buyer and vendor journeys before the read-only copilot.                                    |
+| **M4 — Commerce demo and bounded copilot**               | Active. Revenue comparisons and order progress are available. Seller readiness and the read-only copilot remain.                             |
 
 [m3-tests]: docs/M3_SECURITY_VERIFICATION.md
 
@@ -123,6 +123,7 @@ Retain Supabase authentication, the modular API and worker, and the existing dep
 
 - Actual API/worker image startup and database recovery paths have local regression coverage using synthetic external-service credentials. Live GCP IAM, DNS/TLS activation, deployed health, and capacity remain environment verification work.
 - Checkout requires a secure origin and browser support for Web Locks. Buyers can [cancel eligible unpaid reservations](docs/STRIPE_SETUP.md#buyer-cancellation-and-support) from My Orders. See the [M2 evidence and limits](docs/STRIPE_SETUP.md#private-checkout-acceptance).
+- [Order tracking and fulfillment](docs/PORTFOLIO_DEMO.md#check-order-progress-and-fulfillment) show buyers the current step and shipping details. Vendors can see when fulfillment is on hold and keep their tracking details after a rejected update.
 - The vendor dashboard shows all-time paid revenue by currency. Choose the last 7 or 30 days or enter an inclusive UTC date range to compare each currency with the preceding period of equal length. Presets include today. Each order counts on its first matching paid receipt. Cancelled and refunded orders, including partial refunds, are excluded. Product and order counts stay unfiltered.
 - A [private checkout trace](docs/CHECKOUT_DIAGNOSTICS.md) linked a test payment, verified webhook, queue and simulated delivery. The worker can report aggregate payment, delivery and queue health in JSON or Prometheus format. The [standalone monitoring project](infra/monitoring/STACK.md) provisions a private dashboard and alert rules. Hosted collection and delivery remain separate operator tasks.
 - Before upgrading a Redis-backed stack, check for legacy repeatable jobs and follow the [queue upgrade and rollback steps](docs/PORTAINER_DEPLOYMENT.md#queue-upgrade-and-rollback).
