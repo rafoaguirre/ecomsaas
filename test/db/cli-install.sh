@@ -79,7 +79,11 @@ sql -c 'select pg_reload_conf()' >/dev/null
 release_test tls
 [[ $(sql -c "select last_error, email_attempts, email_suspended from public.notification_deliveries
   where idempotency_key='existing'") == 'preserved|0|f' ]]
-[[ $(sql -c 'set role service_role; select public.backend_ready_20261224() and public.backend_ready_20261225() and public.backend_ready_20261226()') == t ]]
+[[ $(sql -c 'set role service_role; select public.backend_ready_20261224() and public.backend_ready_20261225() and public.backend_ready_20261226() and public.backend_ready_20261229()') == t ]]
+# Exercise the client functions under their runtime role after a real upgrade.
+[[ $(sql -c 'set role authenticated;
+  select public.buyer_store(null::public.orders) is null
+    and not exists (select from public.vendor_paid_revenue(p_store_id => null, p_from => null, p_to => null))') == t ]]
 [[ $(sql -c "set role service_role; select public.operator_health_v1()->>'delivery_failed'") == 1 ]]
 for role in anon authenticated; do
   [[ $(sql -c "select has_function_privilege('$role','public.operator_health_v1()','EXECUTE')") == f ]]

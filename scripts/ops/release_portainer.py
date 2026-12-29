@@ -248,6 +248,26 @@ def request(origin, path, key=None, payload=None, raw=False, access=False, chall
         conn.close()
 
 
+def require_release_schema(env):
+    # Use the operator-approved Supabase endpoint and credentials only. Never
+    # follow redirects or include a response body in deployment output.
+    origin = https_origin(setting('SUPABASE_URL'))
+    key = setting('SUPABASE_SERVICE_ROLE_KEY')
+    require(origin.geturl() == env['SUPABASE_URL'] and key == env['SUPABASE_SERVICE_ROLE_KEY'],
+            'Confirm the Supabase origin and service credential for this stack.')
+    headers = {'apikey': key, 'Content-Type': 'application/json'}
+    if not key.startswith('sb_secret_'):
+        headers['Authorization'] = 'Bearer ' + key
+    conn = http.client.HTTPSConnection(origin.hostname, origin.port, timeout=10)
+    try:
+        conn.request('POST', '/rest/v1/rpc/backend_ready_20261229', b'{}', headers)
+        response = conn.getresponse()
+        require(response.status == 200 and response.read(64).strip() == b'true',
+                'Check Supabase access and apply schema migrations through 20261229000002.')
+    finally:
+        conn.close()
+
+
 def valid_anon(value):
     if re.fullmatch(r'sb_publishable_[A-Za-z0-9_-]+', value):
         return True
@@ -630,8 +650,10 @@ def main():
                 'Current stack differs from its receipt. Review before deploying.')
         baseline = target.sample(current, args.tunnel, startup=False)
         require(baseline, 'Current containers are incomplete or unhealthy. Inspect before publishing.')
+        require_release_schema(before[1])
         release = publish(sha, registry, platform, fingerprint)
         exact_main(sha)
+        require_release_schema(before[1])
         if args.tunnel:
             check_challenges(before[1], args.public_storefront)
             if args.public_storefront:

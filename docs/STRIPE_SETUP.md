@@ -127,7 +127,7 @@ If two older unpaid orders already reserve the same quantities at this store, sh
 
 ### Interrupted payments and upgrades
 
-Apply migrations through `20261226000002_operator_health.sql` before the API and worker. Check `public.backend_ready_20261226()` under the service role. Release the storefront after the API, then reload open checkout tabs. Roll back compatible images together and retain the schema and earlier readiness checks. Keep the service-only `checkout_conflicts` records on rollback. Older placement callers honor recorded refusals and block concurrent duplicates. Only the upgraded backend records new refusals durably.
+Apply migrations through `20261229000002_commerce_readiness.sql` before the API and worker. Check `public.backend_ready_20261229()` under the service role. Release the storefront after the API, then reload open checkout tabs. Roll back compatible images together and retain the schema and earlier readiness checks. Keep the service-only `checkout_conflicts` records on rollback. Older placement callers honor recorded refusals and block concurrent duplicates. Only the upgraded backend records new refusals durably.
 
 - **Original browser.** A saved attempt can restore a missing link through the authenticated lookup. The saved purchase needs the original cart lines and the current confirmed address. Conflicting or malformed evidence blocks approval.
 - **New device or cleared storage.** Open the original order. The authenticated order read provides the review details. Only **Continue to payment** requests the existing intent through `POST /api/v1/stores/:storeId/checkout/:orderId/recover` in `resume` mode. It cannot create an order, reserve stock or replace an intent. No cart quantities are inferred from the order.

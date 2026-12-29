@@ -22,7 +22,7 @@ Keep host ports distinct. Only the storefront and vendor dashboard need HTTPS ro
 
 Set `STOREFRONT_URL` and `VENDOR_URL` in the stack to distinct, lowercase HTTPS origins without paths, credentials, trailing slashes or default ports. Use a different origin for Supabase. Both clients read settings at runtime and Compose derives API CORS from the two web URLs. When domains change, update proxy routes, Supabase redirect allowlists, stack variables and any probe allowlist, then redeploy the containers and reload open tabs. Reuse the same image digests.
 
-Prepare a separate Supabase test project. Use the [pinned workspace CLI](../README.md#database-setup) from the operator checkout. Apply migrations through `20261228000002` and confirm `select public.backend_ready_20261226();` returns true as the service role. Follow the [upgrade and rollback procedure](../infra/terraform/README.md#backend-upgrade-and-rollback) for existing data. Follow the [Supabase Auth runbook](SUPABASE_AUTH.md) to select a signing mode, allow both clients' email return URLs and update the installed Compose template before digest-only releases. The worker runs both queues and cron. Disable competing schedulers for the same database.
+Prepare a separate Supabase test project. Use the [pinned workspace CLI](../README.md#database-setup) from the operator checkout. Apply migrations through `20261229000002` and confirm `select public.backend_ready_20261229();` returns true as the service role. Follow the [upgrade and rollback procedure](../infra/terraform/README.md#backend-upgrade-and-rollback) for existing data. Follow the [Supabase Auth runbook](SUPABASE_AUTH.md) to select a signing mode, allow both clients' email return URLs and update the installed Compose template before digest-only releases. The worker runs both queues and cron. Disable competing schedulers for the same database.
 
 The [vendor inventory editor](PORTFOLIO_DEMO.md#manage-inventory) uses the existing catalog migration. Upgrade the API and vendor dashboard together. An older API rejects the new inventory comparison fields. Reload open editors and verify a stale save, a last-unit reservation and a hidden storefront link after the upgrade.
 
@@ -261,6 +261,8 @@ git pull --ff-only
 git log -1 --oneline
 ./scripts/ops/release-portainer.sh deploy
 ```
+
+For `deploy`, set the approved `SUPABASE_URL` and inject `SUPABASE_SERVICE_ROLE_KEY` from your secret manager into the operator process only. Both must match the selected stack. Keep credentials out of the build file and command history. The updater calls the service-only `backend_ready_20261229()` through PostgREST before publication and again before the stack update. A missing function or grant stops deployment. The updater never applies migrations. Standalone `publish`, `check` and `rollback` remain independent of this new probe. For manual upgrades run the same check before switching images. Verify [the buyer and vendor flows](PORTFOLIO_DEMO.md#check-store-edits-and-list-navigation) with synthetic accounts.
 
 Before publishing, the updater checks the existing stack, test credentials, origins, receipt, live digests and container health. It rechecks main and the stack after publication. The updater compares each expected container's ID, restart count and start time before and after publishing. A restart, replacement or unhealthy sample stops the update. A stable historical restart count on the current release is allowed. These checks sample the stack at two points. Rollback remains available independently.
 
