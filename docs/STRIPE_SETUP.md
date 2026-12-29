@@ -142,6 +142,8 @@ Apply migrations through `20261226000002_operator_health.sql` before the API and
 - Test in a separate browser profile signed in as the same buyer. Open the same pending order in both profiles. Confirm that competing Pay actions yield one approval, the return verifies only the correct account and the second profile’s cart remains intact.
 - Test with a two-store basket. Interrupt the second successful placement response, reload order history and verify the same order and intent. Open one payment in two tabs. Change its quantity and verify both forms close. With an unchanged basket, repeat while a status read is delayed. Confirm one successful payment and one inventory deduction per store, including after signed webhook replay. Test a decline followed by a deliberate retry separately.
 
+Keep the [loading screen](<../clients/storefront/src/app/orders/(history)/loading.tsx>) scoped to My Orders. Sharing its Suspense boundary with order detail can leave a pending summary visible after a refresh. The [browser tests](../test/browser/checkout-shipping.test.mjs) check that both payment and cancellation update the summary before the buyer can clear the rejected attempt.
+
 ### Private checkout acceptance
 
 **M2 passed in Stripe test mode.** In the private deployment, concurrent browser tabs rejected a stale address change. Payment approval blocked further edits. A signed success settled an order without a browser return. Replaying the event later left one paid ledger entry and one stock deduction. Cancellation in a second tab refreshed the stale page and returned inventory once. Clearing a refused attempt preserved the cart. Signed-out, unrelated buyer, vendor and guest checks preserved access boundaries.
