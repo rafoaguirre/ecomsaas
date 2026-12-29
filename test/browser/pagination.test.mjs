@@ -20,8 +20,8 @@ async function roundTrip(page, prefix, size, { open, back }) {
   await last.waitFor();
   assert.equal(await extra.count(), 0);
   await next.click();
+  await page.waitForURL(second.href);
   await extra.waitFor();
-  assert.equal(page.url(), second.href);
   assert.equal(await last.count(), 0);
   assert.equal(await next.count(), 0);
 
@@ -90,6 +90,10 @@ for (const client of ['storefront', 'vendor']) {
     }
     const { origin, page } = await openAccount(t, client, handle, { store });
     await page.goto(origin + (store ? '/dashboard/orders?status=PLACED' : '/orders'));
+    // Buyer history streams before the authenticated layout is interactive.
+    // Wait for the header to finish resolving the browser session before clicking.
+    if (client === 'storefront')
+      await page.getByRole('button', { name: /^Shopping cart,/ }).waitFor();
     await roundTrip(page, 'ORD-', 100, {
       open: page.getByRole('link', { name: /ORD-101/ }),
       back: page.getByRole('link', { name: 'Back to Orders' }),
