@@ -177,6 +177,17 @@ it('offers a retry instead of claiming an unavailable store is missing or empty'
   expect(await render()).not.toMatch(/<button|internal details/);
 });
 
+it.each([
+  { offset: '20', suffix: '?offset=20' },
+  { offset: '21', suffix: '' },
+  { offset: ['20', '40'], suffix: '' },
+])('preserves only valid catalog offsets on retry ($offset)', async ({ offset, suffix }) => {
+  backend({}, product, 503);
+  expect(await renderStore(offset)).toContain(`href="/stores/coffee${suffix}"`);
+  const detail = await ProductDetailPage({ ...props, searchParams: Promise.resolve({ offset }) });
+  expect(renderToStaticMarkup(detail)).toContain(`href="/stores/coffee/products/item${suffix}"`);
+});
+
 it('shows the empty state only after a successful empty product lookup', async () => {
   get.mockImplementation(async (url: string) =>
     Response.json(url.includes('/stores/slug/') ? store : { products: [], totalCount: 0 })

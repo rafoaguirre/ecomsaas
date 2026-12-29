@@ -129,7 +129,9 @@ for (const client of ['storefront', 'vendor']) {
           }
         : { storeId: store.id, price: { amount: '500', currency: 'CAD' } }),
     }));
+    let unavailable = false;
     function handle(req, { pathname, searchParams }, send) {
+      if (unavailable) return send({}, 503);
       if (pathname === '/api/v1/stores/slug/tea') return send(store);
       const detail = products.find((item) => '/api/v1/products/' + item.id === pathname);
       if (detail) return send(detail);
@@ -154,5 +156,19 @@ for (const client of ['storefront', 'vendor']) {
           ? page.getByRole('button', { name: 'Cancel' })
           : page.locator('nav').getByRole('link', { name: store.name, exact: true }),
     });
+
+    if (client === 'storefront') {
+      for (const path of ['/stores/tea', '/stores/tea/products/' + products[20].id]) {
+        const url = origin + path + '?offset=20';
+        unavailable = true;
+        await page.goto(url);
+        const retry = page.getByRole('link', { name: 'Try again' });
+        await retry.waitFor();
+        unavailable = false;
+        await retry.click();
+        await page.getByText('Tea 21', { exact: true }).filter({ visible: true }).first().waitFor();
+        assert.equal(page.url(), url);
+      }
+    }
   });
 }

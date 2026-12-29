@@ -1,7 +1,14 @@
 import Link from 'next/link';
+import { pageHref } from '@ecomsaas/ui/shadcn';
 
-export function CatalogUnavailable({ slug, id }: { slug: string; id?: string }) {
-  const store = `/stores/${encodeURIComponent(slug)}`;
+interface CatalogUnavailableProps {
+  basePath: string;
+  offset: number;
+  id?: string;
+}
+
+export function CatalogUnavailable({ basePath, offset, id }: CatalogUnavailableProps) {
+  const path = id ? `${basePath}/products/${encodeURIComponent(id)}` : basePath;
   return (
     <section className="mx-auto max-w-2xl space-y-4 px-4 py-12" role="alert">
       <h1 className="text-2xl font-bold">
@@ -9,7 +16,7 @@ export function CatalogUnavailable({ slug, id }: { slug: string; id?: string }) 
       </h1>
       <p>Try again to check the seller and current availability.</p>
       <div className="flex flex-wrap gap-4">
-        <a className="underline" href={id ? `${store}/products/${encodeURIComponent(id)}` : store}>
+        <a className="underline" href={pageHref(path, offset)}>
           Try again
         </a>
         <Link href="/" className="underline">

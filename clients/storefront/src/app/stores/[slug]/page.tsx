@@ -45,7 +45,7 @@ export default async function StorePage({ params, searchParams }: PageProps) {
     products = await fetchStoreProducts(store.id, { offset: page.offset, limit: page.pageSize });
   } catch (error) {
     if (error instanceof ListingNotFound) notFound();
-    return <CatalogUnavailable slug={slug} />;
+    return <CatalogUnavailable basePath={basePath} offset={page.offset} />;
   }
 
   if (page.offset && !products.products.length) redirect(basePath);

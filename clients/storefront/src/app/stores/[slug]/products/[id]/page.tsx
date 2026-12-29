@@ -33,13 +33,14 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 export default async function ProductDetailPage({ params, searchParams }: PageProps) {
   const { slug, id } = await params;
   const page = pageWindow((await searchParams)?.offset, CATALOG_PAGE_SIZE);
-  const storeHref = pageHref(`/stores/${encodeURIComponent(slug)}`, page.offset);
+  const basePath = `/stores/${encodeURIComponent(slug)}`;
+  const storeHref = pageHref(basePath, page.offset);
 
   let listing;
   try {
     listing = await fetchListing(slug, id);
   } catch {
-    return <CatalogUnavailable slug={slug} id={id} />;
+    return <CatalogUnavailable basePath={basePath} offset={page.offset} id={id} />;
   }
   if (!listing) notFound();
   const { store, product } = listing;
