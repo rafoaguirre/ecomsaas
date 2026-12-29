@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { CreateProduct } from './CreateProduct';
+import { CreateProduct, ProductCreationCheckError } from './CreateProduct';
 import {
   StoreModel,
   ProductModel,
@@ -80,6 +80,30 @@ describe('CreateProduct Use Case', () => {
       expect(mockStoreRepository.findById).toHaveBeenCalledWith('store-123');
       expect(mockProductRepository.slugExists).toHaveBeenCalledWith('store-123', 'test-product');
       expect(mockProductRepository.save).toHaveBeenCalled();
+    });
+
+    it('reports a failed lookup without exposing repository details or attempting a write', async () => {
+      vi.mocked(mockStoreRepository.findById).mockRejectedValue(new Error('private details'));
+
+      const result = await createProduct.execute(mockProductInput);
+
+      expect(result.isErr()).toBe(true);
+      if (result.isErr()) {
+        expect(result.error).toBeInstanceOf(ProductCreationCheckError);
+        expect(result.error.message).not.toContain('private details');
+      }
+      expect(mockProductRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('propagates a failure validating the saved row without classifying it as a rejection', async () => {
+      vi.mocked(mockStoreRepository.findById).mockResolvedValue(
+        ok(StoreModel.create(mockStoreData))
+      );
+      vi.mocked(mockProductRepository.slugExists).mockResolvedValue(false);
+      const failure = new ValidationError('Invalid saved row');
+      vi.mocked(mockProductRepository.save).mockRejectedValue(failure);
+
+      await expect(createProduct.execute(mockProductInput)).rejects.toBe(failure);
     });
 
     it('should fail when store does not exist', async () => {

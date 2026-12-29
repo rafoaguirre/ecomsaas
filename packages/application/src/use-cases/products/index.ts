@@ -1,4 +1,4 @@
-export { CreateProduct } from './CreateProduct';
+export { CreateProduct, ProductCreationCheckError } from './CreateProduct';
 export { GetProduct } from './GetProduct';
 export type { GetProductInput } from './GetProduct';
 export { ProcessLowStockAlerts } from './ProcessLowStockAlerts';

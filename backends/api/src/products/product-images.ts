@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { BadRequestException } from '@nestjs/common';
+import { ProductCreationCheckError } from '@ecomsaas/application/use-cases';
 import { PublicServiceUnavailableException } from '../common/public-service-unavailable.exception';
 import { ConcurrencyError, DomainError, type Image } from '@ecomsaas/domain';
 import { encodeProductImage } from './product-image';
@@ -96,7 +97,9 @@ export async function prepareProductImage(
     // A transport error can mean that the DB committed but the reply was lost.
     // Only undo a new write on a definitive rejection. Never delete old artwork.
     async discardIfRejected(error: Error) {
-      if (error instanceof DomainError) await storage.objects.delete(key).catch(() => undefined);
+      if (error instanceof DomainError || error instanceof ProductCreationCheckError) {
+        await storage.objects.delete(key).catch(() => undefined);
+      }
     },
   };
 }

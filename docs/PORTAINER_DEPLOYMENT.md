@@ -66,7 +66,7 @@ Use a dedicated bucket for public product artwork. Set `STORAGE_PROVIDER=s3` and
 
 When switching providers, copy existing objects with their keys intact and keep the read base stable. Verify an existing product and saved cart before retiring the old origin.
 
-Images are public assets. Removal and replacement preserve the previous object because saved carts or other records may reference it. On a confirmed validation failure or edit conflict, the API tries to delete only the newly uploaded object. A lost database response or failed cleanup can leave an unused object. Review references before any storage cleanup. Rollback retains the objects and uses the previous template and image digests.
+Images are public assets. Removal and replacement preserve the previous object because saved carts or other records may reference it. The API tries to delete only the new upload if a store or slug lookup fails before insertion, validation fails, or an edit conflicts. If the database response is lost, the API keeps the upload because the write may have succeeded. This or a failed deletion can leave an unused object. Review references before any storage cleanup. Rollback retains the objects and uses the previous template and image digests.
 
 ## Optional Cloudflare Tunnel
 
