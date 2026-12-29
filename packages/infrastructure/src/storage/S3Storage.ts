@@ -11,9 +11,9 @@ import type { Storage, StorageMetadata, StorageObject } from './Storage';
 import { StorageError } from './Storage';
 
 export interface S3StorageOptions {
-  /** S3/MinIO bucket name. */
+  /** S3-compatible bucket name. */
   bucket: string;
-  /** AWS region or MinIO region placeholder. @default 'us-east-1' */
+  /** AWS region or 'auto' for Cloudflare R2. @default 'us-east-1' */
   region?: string;
   /** Custom endpoint URL — required for MinIO or other S3-compatible stores. */
   endpoint?: string;
@@ -36,7 +36,7 @@ export interface S3StorageOptions {
 /**
  * S3-compatible storage adapter.
  *
- * Works with AWS S3, MinIO, and any S3-compatible object store.
+ * Uses the same client for AWS S3 and compatible endpoints such as Cloudflare R2.
  * Implements the `Storage` interface for dependency injection.
  *
  * @example
@@ -97,7 +97,8 @@ export class S3Storage implements Storage {
           Bucket: this.bucket,
           Key: key,
           Body: body,
-          ChecksumAlgorithm: 'CRC32',
+          // Single PUTs use a full-object checksum supported by both R2 and S3.
+          ChecksumAlgorithm: 'CRC64NVME',
           ContentType: metadata.contentType,
         })
       );

@@ -256,12 +256,21 @@ describe('Product images (HTTP)', () => {
   });
 });
 
-it('uses the configured S3 adapter only for the upload and saves a separate public read URL', async () => {
-  const uploads: { method?: string; path?: string; type?: string; data: Buffer }[] = [];
+it('signs path-style uploads, publishes the read URL and deletes only rejected uploads', async () => {
+  const requests: {
+    method?: string;
+    path?: string;
+    type?: string;
+    checksum?: string | string[];
+    signedForAuto: boolean;
+    data: Buffer;
+  }[] = [];
   const bucket = createServer(async (req, res) => {
-    uploads.push({
+    requests.push({
       method: req.method,
-      path: req.url,
+      path: req.url?.split('?')[0],
+      checksum: req.headers['x-amz-checksum-crc64nvme'],
+      signedForAuto: !!req.headers.authorization?.includes('/auto/s3/aws4_request'),
       type: req.headers['content-type'],
       data: await buffer(req),
     });
@@ -278,7 +287,7 @@ it('uses the configured S3 adapter only for the upload and saves a separate publ
     vi.stubEnv('STORAGE_BUCKET', 'fixture');
     vi.stubEnv('STORAGE_ENDPOINT', 'http://127.0.0.1:' + address.port);
     vi.stubEnv('STORAGE_FORCE_PATH_STYLE', 'true');
-    vi.stubEnv('STORAGE_REGION', 'us-east-1');
+    vi.stubEnv('STORAGE_REGION', 'auto');
     vi.stubEnv('STORAGE_PUBLIC_BASE_URL', cdn + '/catalog/');
     vi.stubEnv('STOREFRONT_IMAGE_ORIGINS', cdn);
     vi.stubEnv('AWS_ACCESS_KEY_ID', randomUUID());
@@ -298,27 +307,41 @@ it('uses the configured S3 adapter only for the upload and saves a separate publ
     })
       .png()
       .toBuffer();
-    const result = await request(fixture.app.getHttpServer())
-      .post('/api/v1/products')
-      .set('Authorization', authHeader('admin', { role: 'Admin' }))
-      .field(
-        'product',
-        JSON.stringify({
-          storeId: store.id,
-          name: 'Cup',
-          price: { amount: '550', currency: 'CAD' },
-        })
-      )
-      .attach('image', photo, 'cup.png')
-      .expect(201);
-    expect(uploads).toHaveLength(1);
-    const upload = uploads[0]!;
+    const api = request(fixture.app.getHttpServer());
+    const save = () =>
+      api
+        .post('/api/v1/products')
+        .set('Authorization', authHeader('admin', { role: 'Admin' }))
+        .field(
+          'product',
+          JSON.stringify({
+            storeId: store.id,
+            name: 'Cup',
+            price: { amount: '550', currency: 'CAD' },
+          })
+        )
+        .attach('image', photo, 'cup.png');
+    const result = await save().expect(201);
+    expect(requests).toHaveLength(1);
+    const upload = requests[0]!;
+    expect(upload.signedForAuto).toBe(true);
+    expect(upload.checksum).toMatch(/^[A-Za-z0-9+/]{11}=$/);
     expect(upload.method).toBe('PUT');
     expect(upload.type).toBe('image/webp');
     expect(upload.data.toString('ascii', 8, 12)).toBe('WEBP');
-    const path = upload.path?.split('?')[0];
+    const path = upload.path;
     expect(path).toMatch(/^\/fixture\/products\/[a-f0-9-]{36}\.webp$/);
-    expect(result.body.images[0].src).toEqual(cdn + '/catalog' + path?.slice('/fixture'.length));
+    const src = cdn + '/catalog' + path?.slice('/fixture'.length);
+    expect(result.body.images[0].src).toBe(src);
+    db.maybeSingle.mockResolvedValueOnce({ data: db.insert.mock.calls[0]![0], error: null });
+    const listing = await api.get('/api/v1/products/' + result.body.id).expect(200);
+    expect(listing.body.images).toEqual([{ src, main: true }]);
+
+    db.single.mockResolvedValueOnce({ data: null, error: { code: '23505' } });
+    await save().expect(400);
+    expect(requests.map((req) => req.method)).toEqual(['PUT', 'PUT', 'DELETE']);
+    expect(requests[1]!.path).not.toBe(path);
+    expect(requests[2]!.path).toBe(requests[1]!.path);
   } finally {
     vi.unstubAllEnvs();
     bucket.close();
