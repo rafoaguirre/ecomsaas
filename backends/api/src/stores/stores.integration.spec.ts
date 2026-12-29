@@ -61,7 +61,7 @@ describe('Stores integration', () => {
         const body = UpdateStoreRequestSchema.parse({
           phoneNumber: '2222222',
           expected: { phoneNumber: null },
-          metadata: { showFullAddress: !showFullAddress },
+          metadata: { ...original.metadata, showFullAddress: !showFullAddress },
         });
         const result = await new UpdateStore(repo).execute({ id: original.id, ...body });
         const [url, options] = request.mock.calls[0] ?? [];
@@ -79,6 +79,22 @@ describe('Stores integration', () => {
       }
     }
   );
+
+  it('does not write the joined vendor name when a client returns store metadata', async () => {
+    const original = StoreModel.fromData(storeData);
+    const client = createSupabaseClient({ url: 'https://store.example.test', key: 'fixture' });
+    const rpc = vi.spyOn(client, 'rpc').mockImplementation(() => {
+      throw new Error('Unexpected write');
+    });
+    const repo = new SupabaseStoreRepository(client);
+    vi.spyOn(repo, 'findById').mockResolvedValue(ok(original));
+    const saved = await new UpdateStore(repo).execute({
+      id: original.id,
+      metadata: original.metadata,
+    });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(saved).toEqual(ok(original));
+  });
 
   it('wires service -> use case and returns mapped store response', async () => {
     const getStore = {

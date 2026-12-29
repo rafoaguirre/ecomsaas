@@ -73,16 +73,17 @@ function settingsPatch(store: StoreModel, { previous, changes, expected }: Store
     patch[column] = store[key];
     baseline[column] = key in originals ? originals[key] : (previous[key] ?? null);
   }
-  // Send only the specific metadata keys being edited, never the joined vendor name.
-  if (changes.metadata) {
+  // vendorName comes from the joined profile, even if the client echoes it back.
+  const metadata = { ...changes.metadata };
+  delete metadata.vendorName;
+  const keys = Object.keys(metadata);
+  if (keys.length) {
     const saved: Record<string, unknown> = {
       ...previous.metadata,
       showFullAddress: expected?.showFullAddress ?? previous.metadata.showFullAddress === true,
     };
-    patch.metadata = changes.metadata;
-    baseline.metadata = Object.fromEntries(
-      Object.keys(changes.metadata).map((key) => [key, saved[key] ?? null])
-    );
+    patch.metadata = metadata;
+    baseline.metadata = Object.fromEntries(keys.map((key) => [key, saved[key] ?? null]));
   }
   return { p_changes: patch, p_expected: baseline };
 }
