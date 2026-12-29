@@ -11,12 +11,20 @@ language sql stable security invoker set search_path = pg_catalog as $$
       where pronamespace = to_regnamespace('auth') and proname = 'uid' and pronargs = 0
         and has_function_privilege('authenticated', oid, 'EXECUTE')
     )
-    -- Order detail embeds all line items. API repositories read complete rows.
-    and has_table_privilege('authenticated', 'public.orders', 'SELECT')
-    and has_table_privilege('authenticated', 'public.order_items', 'SELECT')
-    and has_table_privilege(current_user, 'public.vendor_profiles', 'SELECT')
-    and has_table_privilege(current_user, 'public.stores', 'SELECT')
-    and has_table_privilege(current_user, 'public.products', 'SELECT')
+    -- Whole-row reads can use a table grant or equivalent column grants.
+    and not exists (
+      select from (values
+        ('authenticated', 'public.orders'::regclass),
+        ('authenticated', 'public.order_items'::regclass),
+        (current_user, 'public.orders'::regclass),
+        (current_user, 'public.order_items'::regclass),
+        (current_user, 'public.vendor_profiles'::regclass),
+        (current_user, 'public.stores'::regclass),
+        (current_user, 'public.products'::regclass)
+      ) as required(role_name, relation)
+      join pg_attribute on attrelid = relation and attnum > 0 and not attisdropped
+      where has_column_privilege(role_name, relation, attnum, 'SELECT') is not true
+    )
     -- Accept column grants for dashboard projections and the invoker's update.
     and not exists (
       select from (values

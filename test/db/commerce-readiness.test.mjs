@@ -44,16 +44,23 @@ test('current release requires the functions and grants used by both clients and
     await missing('revoke usage on schema public from public, authenticated');
     await missing('revoke execute on function auth.uid() from public, authenticated');
     for (const table of ['orders', 'order_items', 'vendor_profiles', 'stores', 'products']) {
-      await missing(`revoke select on public.${table} from authenticated`);
-    }
-    for (const table of ['stores', 'vendor_profiles', 'products']) {
-      await missing(`revoke select on public.${table} from service_role`);
+      for (const role of ['authenticated', 'service_role']) {
+        await missing(`revoke select on public.${table} from ${role}`);
+      }
     }
     await missing('revoke update on public.stores from service_role');
     await check(true, 'restored schema');
 
     // Installations with narrower grants still support the settings RPC and dashboard.
+    const {
+      rows: [order],
+    } = await db.query(`
+      select string_agg(quote_ident(column_name), ',') as columns
+      from information_schema.columns where table_schema='public' and table_name='orders'
+    `);
     await db.exec(`
+      revoke select on public.orders from authenticated;
+      grant select (${order.columns}) on public.orders to authenticated;
       revoke select on public.vendor_profiles from authenticated;
       grant select (id, user_id, verification_status, onboarding_completed)
         on public.vendor_profiles to authenticated;
@@ -62,6 +69,7 @@ test('current release requires the functions and grants used by both clients and
         store_type, is_active, operating_hours, metadata) on public.stores to service_role;
     `);
     await check(true, 'sufficient column grants');
+    await missing('revoke select (id) on public.orders from authenticated');
     await missing('revoke update (metadata) on public.stores from service_role');
     await missing('revoke select (user_id) on public.vendor_profiles from authenticated');
   } finally {
