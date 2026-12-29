@@ -1,28 +1,21 @@
 import type { NotFoundError } from '@ecomsaas/domain';
 import { type StoreModel, type Result, ok, err } from '@ecomsaas/domain';
-import type { StoreType } from '@ecomsaas/domain/enums';
-import type { Address, OperatingHours } from '@ecomsaas/domain/value-objects';
-import type { StoreRepository } from '../../ports';
+import type { StoreEdit, StoreRepository } from '../../ports';
 
-export interface UpdateStoreInput {
+export type UpdateStoreInput = StoreEdit['changes'] & {
   id: string;
-  name?: string;
-  description?: string;
-  email?: string;
-  phoneNumber?: string;
-  phoneCountryCode?: string;
-  address?: Address;
-  storeType?: StoreType;
-  isActive?: boolean;
-  operatingHours?: OperatingHours[];
-  metadata?: Record<string, unknown>;
-}
+  expected?: StoreEdit['expected'];
+};
 
 export class UpdateStore {
   constructor(private readonly storeRepository: StoreRepository) {}
 
-  async execute(input: UpdateStoreInput): Promise<Result<StoreModel, NotFoundError | Error>> {
-    const findResult = await this.storeRepository.findById(input.id);
+  async execute({
+    id,
+    expected,
+    ...input
+  }: UpdateStoreInput): Promise<Result<StoreModel, NotFoundError | Error>> {
+    const findResult = await this.storeRepository.findById(id);
 
     if (findResult.isErr()) {
       return err(findResult.error);
@@ -49,7 +42,11 @@ export class UpdateStore {
     }
 
     store = store.editDetails(input);
-    const saveResult = await this.storeRepository.save(store, findResult.value);
+    const saveResult = await this.storeRepository.save(store, {
+      previous: findResult.value,
+      changes: input,
+      expected,
+    });
 
     if (saveResult.isErr()) {
       return err(saveResult.error);

@@ -33,6 +33,21 @@ export const CreateStoreRequestSchema = z.object({
 });
 
 export const UpdateStoreRequestSchema = z.object({
+  expected: z
+    .object({
+      name: z.string(),
+      description: z.string().nullable(),
+      email: z.string().nullable(),
+      phoneNumber: z.string().nullable(),
+      storeType: z.nativeEnum(StoreType),
+      isActive: z.boolean(),
+      // Older stores can have incomplete addresses. Preserve the saved JSON for comparison.
+      address: z.record(z.string(), z.unknown()),
+      showFullAddress: z.boolean(),
+    })
+    .partial()
+    .strict()
+    .optional(),
   name: z.string().min(1).optional(),
   description: z.string().optional(),
   email: EmailSchema.optional(),

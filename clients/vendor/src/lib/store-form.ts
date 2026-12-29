@@ -11,6 +11,18 @@ export type StoreResult = {
   signIn?: boolean;
   success?: string;
 };
+export interface Store {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  email: string | null;
+  phone_number: string | null;
+  store_type: string;
+  is_active: boolean;
+  showFullAddress: boolean;
+  address: Partial<Record<(typeof addressFields)[number], string>> | null;
+}
 export const addressNotice =
   'By default, only your city, province and country are public. Buyer invoices always include your full business address.';
 export function slugify(text: string) {
@@ -62,6 +74,39 @@ export function readStoreForm(data: FormData, mode: 'details' | 'create' | 'sett
       : { slug, storeType: storeType || 'GENERAL' }),
   };
   return { payload, fields };
+}
+// Compare against what this tab rendered, retaining the raw originals for the
+// database check. Empty optional inputs have always meant "keep the saved value".
+export function storePatch(store: Store, payload: ReturnType<typeof readStoreForm>['payload']) {
+  const original = {
+    name: store.name,
+    description: store.description,
+    email: store.email,
+    phoneNumber: store.phone_number,
+    storeType: store.store_type,
+    isActive: store.is_active,
+  };
+  const submitted: Partial<typeof original> = payload;
+  const changes: Record<string, unknown> = {};
+  const expected: Record<string, unknown> = {};
+  for (const key of Object.keys(original) as (keyof typeof original)[]) {
+    const value = submitted[key];
+    const saved = original[key];
+    if (value !== undefined && value !== (typeof saved === 'string' ? saved.trim() : saved)) {
+      changes[key] = value;
+      expected[key] = saved;
+    }
+  }
+  const address = payload.address;
+  if (address && addressFields.some((key) => address[key] !== store.address?.[key]?.trim())) {
+    changes.address = { ...store.address, ...address };
+    expected.address = store.address ?? {};
+  }
+  if (payload.metadata && payload.metadata.showFullAddress !== store.showFullAddress) {
+    changes.metadata = payload.metadata;
+    expected.showFullAddress = store.showFullAddress;
+  }
+  return { ...changes, expected };
 }
 export function fieldFailure(fields: FieldErrors): StoreResult {
   return { error: 'Check the highlighted fields and try again.', fields };

@@ -1,3 +1,4 @@
+import { UpdateStoreRequestSchema } from '@ecomsaas/validation/schemas';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { GetStore, CreateStore, UpdateStore } from '@ecomsaas/application/use-cases';
@@ -41,22 +42,37 @@ describe('Stores integration', () => {
   it.each([true, false])(
     'rejects a save racing a visibility change from %s',
     async (showFullAddress) => {
-      const original = StoreModel.fromData({ ...storeData, metadata: { showFullAddress } });
-      const request = vi.fn().mockResolvedValue(Response.json([]));
+      const original = StoreModel.fromData({
+        ...storeData,
+        metadata: { ...storeData.metadata, showFullAddress },
+        phoneNumber: '1111111',
+      });
+      const request = vi
+        .fn()
+        .mockResolvedValue(
+          Response.json({ code: '40001', message: 'Store changed' }, { status: 409 })
+        );
       vi.stubGlobal('fetch', request);
       try {
         const repo = new SupabaseStoreRepository(
           createSupabaseClient({ url: 'https://store.example.test', key: 'fixture' })
         );
         vi.spyOn(repo, 'findById').mockResolvedValue(ok(original));
-        const result = await new UpdateStore(repo).execute({ id: original.id, name: 'Later edit' });
+        const body = UpdateStoreRequestSchema.parse({
+          phoneNumber: '2222222',
+          expected: { phoneNumber: null },
+          metadata: { showFullAddress: !showFullAddress },
+        });
+        const result = await new UpdateStore(repo).execute({ id: original.id, ...body });
         const [url, options] = request.mock.calls[0] ?? [];
-        expect(options.method).toBe('PATCH');
-        const filters = new URL(url).searchParams;
-        expect(filters.get('id')).toBe('eq.' + original.id);
-        expect(filters.get('metadata')).toBe(
-          (showFullAddress ? 'cs.' : 'not.cs.') + '{"showFullAddress":true}'
-        );
+        expect(options.method).toBe('POST');
+        expect(new URL(url).pathname).toBe('/rest/v1/rpc/edit_store_settings');
+        expect(JSON.parse(options.body)).toEqual({
+          p_id: original.id,
+          p_vendor_profile_id: original.vendorProfileId,
+          p_expected: { phone_number: null, metadata: { showFullAddress } },
+          p_changes: { phone_number: '2222222', metadata: { showFullAddress: !showFullAddress } },
+        });
         expect(result.isErr() && result.error).toBeInstanceOf(ConcurrencyError);
       } finally {
         vi.unstubAllGlobals();

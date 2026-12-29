@@ -1,6 +1,10 @@
 import { ConcurrencyError, ValidationError } from '@ecomsaas/domain';
 import { Inject, Injectable } from '@nestjs/common';
-import type { StoreRepository, InitialStoreRepository } from '@ecomsaas/application/ports';
+import type {
+  StoreRepository,
+  InitialStoreRepository,
+  StoreEdit,
+} from '@ecomsaas/application/ports';
 import { NotFoundError, StoreModel, err, ok, type Result } from '@ecomsaas/domain';
 import type { SupabaseClient } from '@ecomsaas/infrastructure/database';
 import { SUPABASE_CLIENT } from '../../database';
@@ -45,6 +49,42 @@ function getVendorName(
   }
 
   return vendorProfiles.business_name ?? undefined;
+}
+
+const settingsColumns = {
+  name: 'name',
+  description: 'description',
+  email: 'email',
+  phoneNumber: 'phone_number',
+  phoneCountryCode: 'phone_country_code',
+  address: 'address',
+  storeType: 'store_type',
+  isActive: 'is_active',
+  operatingHours: 'operating_hours',
+} as const satisfies Record<Exclude<keyof StoreEdit['changes'], 'metadata'>, keyof StoreRow>;
+
+function settingsPatch(store: StoreModel, { previous, changes, expected }: StoreEdit) {
+  const originals: Record<string, unknown> = expected ?? {};
+  const baseline: Record<string, unknown> = {};
+  const patch: Record<string, unknown> = {};
+  for (const key of Object.keys(settingsColumns) as (keyof typeof settingsColumns)[]) {
+    if (changes[key] === undefined) continue;
+    const column = settingsColumns[key];
+    patch[column] = store[key];
+    baseline[column] = key in originals ? originals[key] : (previous[key] ?? null);
+  }
+  // Send only the specific metadata keys being edited, never the joined vendor name.
+  if (changes.metadata) {
+    const saved: Record<string, unknown> = {
+      ...previous.metadata,
+      showFullAddress: expected?.showFullAddress ?? previous.metadata.showFullAddress === true,
+    };
+    patch.metadata = changes.metadata;
+    baseline.metadata = Object.fromEntries(
+      Object.keys(changes.metadata).map((key) => [key, saved[key] ?? null])
+    );
+  }
+  return { p_changes: patch, p_expected: baseline };
 }
 
 @Injectable()
@@ -198,32 +238,26 @@ export class SupabaseStoreRepository implements StoreRepository, InitialStoreRep
     return this.toStoreModel(data);
   }
 
-  async save(store: StoreModel, previous?: StoreModel): Promise<Result<StoreModel, Error>> {
-    const stores = this.supabase.from('stores');
-    const payload = this.payload(store);
-    // Reject a stale whole-store save if another request changed address visibility.
-    const write = previous
-      ? stores
-          .update(payload)
-          .eq('id', store.id)
-          .filter(
-            'metadata',
-            previous.metadata.showFullAddress === true ? 'cs' : 'not.cs',
-            '{"showFullAddress":true}'
-          )
-      : stores.insert(payload);
+  async save(store: StoreModel, edit?: StoreEdit): Promise<Result<StoreModel, Error>> {
+    const patch = edit && settingsPatch(store, edit);
+    if (edit && patch && !Object.keys(patch.p_changes).length) return ok(edit.previous);
+    const write = patch
+      ? this.supabase.rpc('edit_store_settings', {
+          p_id: store.id,
+          p_vendor_profile_id: store.vendorProfileId,
+          ...patch,
+        })
+      : this.supabase.from('stores').insert(this.payload(store));
     const { data, error } = await write
       .select('*, vendor_profiles!inner(business_name)')
-      .returns<StoreRow[]>();
+      .single<StoreRow>();
 
-    if (error) {
-      if (error.code === '23505') return err(new ConcurrencyError('Record already exists'));
-      return err(new Error(`Failed to save store: ${error.message}`));
-    }
-
-    if (!data[0])
-      return err(new ConcurrencyError('Store visibility changed. Reload before saving.'));
-    return ok(this.toStoreModel(data[0]));
+    if (error?.code === '40001')
+      return err(new ConcurrencyError('Store changed. Reload before saving.'));
+    if (error?.code === '23505') return err(new ConcurrencyError('Record already exists'));
+    if (error || !data)
+      return err(new Error(`Failed to save store: ${error?.message ?? 'no result'}`));
+    return ok(this.toStoreModel(data));
   }
 
   async delete(id: string): Promise<Result<void, Error>> {

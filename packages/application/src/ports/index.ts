@@ -1,4 +1,4 @@
-export type { StoreRepository, InitialStoreRepository } from './StoreRepository';
+export type { StoreRepository, InitialStoreRepository, StoreEdit } from './StoreRepository';
 export type { ProductRepository, ProductEdits, ProductEditBaseline } from './ProductRepository';
 export type { OrderRepository } from './OrderRepository';
 export type { OrderPlacementStore, CheckoutConflictStore } from './OrderPlacementStore';
