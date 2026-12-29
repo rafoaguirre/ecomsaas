@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import {
+  pageHref,
   ShadcnBadge,
   buttonVariants,
   ShadcnCard,
@@ -12,6 +13,8 @@ import { vendorOrder } from '@/lib/order-query';
 import { vendorTransitions } from '@ecomsaas/domain';
 import { OrderStatusActions } from './order-status-actions';
 import {
+  orderListState,
+  type OrderSearchParams,
   paymentLabel,
   ORDER_STATUS_CONFIG,
   formatMoney,
@@ -21,10 +24,12 @@ import {
 
 interface PageProps {
   params: Promise<{ id: string }>;
+  searchParams: Promise<OrderSearchParams>;
 }
 
-export default async function OrderDetailPage({ params }: PageProps) {
+export default async function OrderDetailPage({ params, searchParams }: PageProps) {
   const { id } = await params;
+  const { page, filters } = orderListState(await searchParams);
   const { order, fulfillment } = await vendorOrder(id);
   const items = (order.order_items ?? []) as Array<{
     id: string;
@@ -62,7 +67,7 @@ export default async function OrderDetailPage({ params }: PageProps) {
       {/* Header */}
       <div>
         <Link
-          href="/dashboard/orders"
+          href={pageHref('/dashboard/orders', page.offset, filters)}
           className="mb-2 inline-flex items-center text-sm text-gray-500 hover:text-gray-700"
         >
           <svg
@@ -226,7 +231,11 @@ export default async function OrderDetailPage({ params }: PageProps) {
               />
               {(allowed.length > 0 || order.status === 'COMPLETED') && (
                 <Link
-                  href={`/dashboard/orders/${order.id}/packing-slip`}
+                  href={pageHref(
+                    `/dashboard/orders/${order.id}/packing-slip`,
+                    page.offset,
+                    filters
+                  )}
                   className={buttonVariants({
                     variant: 'secondary',
                     className: 'mt-3 w-full whitespace-normal text-center',

@@ -1,20 +1,21 @@
 import Image from 'next/image';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ShadcnBadge } from '@ecomsaas/ui/shadcn';
+import { Pagination, pageHref, ShadcnBadge } from '@ecomsaas/ui/shadcn';
 import { fetchStoreBySlug, fetchStoreProducts, ListingNotFound } from '@/lib/api';
 import { CatalogUnavailable } from '@/components/catalog-unavailable';
 import { STORE_TYPE_LABELS } from '@/lib/constants';
 import { formatAddress } from '@/lib/order-utils';
 import { ProductCard } from '@/components/product-card';
-import { catalogImage } from '@ecomsaas/api-client';
+import { CATALOG_PAGE_SIZE, catalogImage, pageWindow } from '@ecomsaas/api-client';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ offset?: string | string[] }>;
 }
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+export async function generateMetadata({ params }: Pick<PageProps, 'params'>): Promise<Metadata> {
   const { slug } = await params;
   try {
     const store = await fetchStoreBySlug(slug);
@@ -32,18 +33,22 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
 }
 
-export default async function StorePage({ params }: PageProps) {
+export default async function StorePage({ params, searchParams }: PageProps) {
   const { slug } = await params;
+  const page = pageWindow((await searchParams).offset, CATALOG_PAGE_SIZE);
+  const basePath = `/stores/${encodeURIComponent(slug)}`;
 
   let store;
   let products;
   try {
     store = await fetchStoreBySlug(slug);
-    products = await fetchStoreProducts(store.id);
+    products = await fetchStoreProducts(store.id, { offset: page.offset, limit: page.pageSize });
   } catch (error) {
     if (error instanceof ListingNotFound) notFound();
     return <CatalogUnavailable slug={slug} />;
   }
+
+  if (page.offset && !products.products.length) redirect(basePath);
 
   const address = store.address;
   const cover = catalogImage(store.coverImage);
@@ -130,7 +135,11 @@ export default async function StorePage({ params }: PageProps) {
         {products.products.length > 0 ? (
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {products.products.map((product) => (
-              <ProductCard key={product.id} product={product} storeSlug={slug} />
+              <ProductCard
+                key={product.id}
+                product={product}
+                href={pageHref(`${basePath}/products/${product.id}`, page.offset)}
+              />
             ))}
           </div>
         ) : (
@@ -141,6 +150,12 @@ export default async function StorePage({ params }: PageProps) {
             </p>
           </div>
         )}
+        <Pagination
+          Link={Link}
+          basePath={basePath}
+          {...page}
+          hasMore={page.offset + page.pageSize < products.totalCount}
+        />
       </section>
     </>
   );

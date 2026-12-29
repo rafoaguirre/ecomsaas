@@ -128,6 +128,14 @@ export class SupabaseProductRepository implements ProductRepository {
 
     const { data, error, count } = await query.returns<ProductRow[]>();
 
+    if (error?.code === 'PGRST103' && (options?.offset ?? 0) > 0) {
+      // PostgREST omits the count on an out-of-range page. Reuse the same
+      // visibility and category filters to recover it without returning rows.
+      const first = await query.range(0, 0).returns<ProductRow[]>();
+      if (first.error) throw new Error(`Failed to count products by store: ${first.error.message}`);
+      return { data: [], total: first.count ?? 0 };
+    }
+
     if (error) {
       throw new Error(`Failed to list products by store: ${error.message}`);
     }

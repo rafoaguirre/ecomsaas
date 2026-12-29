@@ -1,10 +1,33 @@
+import { ORDER_PAGE_SIZE, newestPage, pageWindow } from '@ecomsaas/api-client';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { ShadcnBadge, ShadcnCard, ShadcnCardContent } from '@ecomsaas/ui/shadcn';
+import {
+  pageHref,
+  Pagination,
+  ShadcnBadge,
+  ShadcnCard,
+  ShadcnCardContent,
+} from '@ecomsaas/ui/shadcn';
 import { createClient } from '@/lib/supabase/server';
 import { paymentLabel, ORDER_STATUS_CONFIG, formatMoney, formatDate } from '@/lib/order-utils';
 
-export default async function OrderHistoryPage() {
+type HistoryOrder = {
+  id: string;
+  reference_id: string;
+  status: string;
+  payment_status: string | null;
+  payment_method: string | null;
+  total_amount: number;
+  total_currency: string;
+  created_at: string;
+  store_name: string | null;
+};
+
+interface PageProps {
+  searchParams: Promise<{ offset?: string | string[] }>;
+}
+
+export default async function OrderHistoryPage({ searchParams }: PageProps) {
   const supabase = await createClient();
   const {
     data: { user },
@@ -12,27 +35,20 @@ export default async function OrderHistoryPage() {
 
   if (!user) redirect('/login?next=/orders');
 
-  const { data: orders, error } = await supabase
+  const page = pageWindow((await searchParams).offset, ORDER_PAGE_SIZE);
+  const query = supabase
     .from('orders')
     .select(
       'id, reference_id, status, payment_status:payment->>status, payment_method:payment->>method, total_amount, total_currency, created_at, store_name:buyer_store->>name'
     )
-    .eq('user_id', user.id)
-    .order('created_at', { ascending: false })
-    .limit(100);
+    .eq('user_id', user.id);
 
-  if (error) throw new Error('Order history unavailable');
-  const items = (orders ?? []) as unknown as Array<{
-    id: string;
-    reference_id: string;
-    status: string;
-    payment_status: string | null;
-    payment_method: string | null;
-    total_amount: number;
-    total_currency: string;
-    created_at: string;
-    store_name: string | null;
-  }>;
+  const { items, hasMore } = await newestPage<HistoryOrder>(
+    query,
+    page,
+    'Order history unavailable'
+  );
+  if (page.offset && !items.length) redirect('/orders');
 
   return (
     <section className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
@@ -73,7 +89,11 @@ export default async function OrderHistoryPage() {
           {items.map((order) => {
             const cfg = ORDER_STATUS_CONFIG[order.status];
             return (
-              <Link key={order.id} href={`/orders/${order.id}`} className="block">
+              <Link
+                key={order.id}
+                href={pageHref(`/orders/${order.id}`, page.offset)}
+                className="block"
+              >
                 <ShadcnCard className="transition-shadow hover:shadow-md">
                   <ShadcnCardContent className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5">
                     <div className="min-w-0 flex-1 basis-52 [overflow-wrap:anywhere]">
@@ -126,6 +146,7 @@ export default async function OrderHistoryPage() {
           })}
         </div>
       )}
+      <Pagination Link={Link} basePath="/orders" {...page} hasMore={hasMore} />
     </section>
   );
 }

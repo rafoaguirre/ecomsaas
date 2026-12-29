@@ -24,3 +24,4 @@ export {
 } from './ui/card';
 export { ShadcnModal } from './ui/modal';
 export type { ShadcnModalProps } from './ui/modal';
+export { Pagination, pageHref } from './ui/pagination';

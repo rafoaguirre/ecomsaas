@@ -3,17 +3,19 @@ import { fetchStores } from '@/lib/api';
 import { StoreCard } from '@/components/store-card';
 import { SearchBar } from '@/components/search-bar';
 import { StoreTypeFilter } from '@/components/store-type-filter';
-import { Pagination } from '@/components/pagination';
+import { Pagination } from '@ecomsaas/ui/shadcn';
+import { CATALOG_PAGE_SIZE, pageWindow } from '@ecomsaas/api-client';
+import Link from 'next/link';
 
 interface PageProps {
-  searchParams: Promise<{ q?: string; storeType?: string; offset?: string }>;
+  searchParams: Promise<{ q?: string; storeType?: string; offset?: string | string[] }>;
 }
 
 export default async function MarketplacePage({ searchParams }: PageProps) {
   const params = await searchParams;
   const q = params.q ?? '';
   const storeType = params.storeType ?? '';
-  const offset = Number(params.offset) || 0;
+  const page = pageWindow(params.offset, CATALOG_PAGE_SIZE);
 
   let stores;
   let error: string | null = null;
@@ -22,8 +24,8 @@ export default async function MarketplacePage({ searchParams }: PageProps) {
     stores = await fetchStores({
       q: q || undefined,
       storeType: storeType || undefined,
-      offset,
-      limit: 20,
+      offset: page.offset,
+      limit: page.pageSize,
       sortBy: 'createdAt',
       sortDirection: 'desc',
     });
@@ -102,9 +104,9 @@ export default async function MarketplacePage({ searchParams }: PageProps) {
 
             <Pagination
               basePath="/"
-              q={q}
-              storeType={storeType}
-              offset={offset}
+              Link={Link}
+              filters={{ q, storeType }}
+              {...page}
               hasMore={stores.hasMore}
             />
           </>

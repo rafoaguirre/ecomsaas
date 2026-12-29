@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { revalidatePath } from 'next/cache';
 import { serverApi } from '@/lib/server-api-client';
 import OrderDetailPage from './[id]/page';
+import PackingSlipPage from './[id]/packing-slip/page';
 import { updateOrderStatus } from './actions';
 import OrdersPage from './page';
 
@@ -16,6 +17,7 @@ const order = {
   payment: { method: 'STRIPE', status: 'PAID' },
 };
 vi.mock('@/lib/order-query', () => ({
+  packingSlip: () => ({ order, fulfillment: { recipientName: 'Test Buyer' } }),
   vendorOrder: () => ({ order, fulfillment: { recipientName: 'Test Buyer' } }),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
@@ -35,7 +37,7 @@ vi.mock('@/lib/supabase/server', () => ({
       order() {
         return this;
       },
-      limit() {
+      range() {
         return this;
       },
       data: [],
@@ -52,8 +54,30 @@ afterEach(() => {
 async function detail(status: string, payment = 'PAID', method = 'STRIPE') {
   order.status = status;
   order.payment = { status: payment, method };
-  return renderToStaticMarkup(await OrderDetailPage({ params: Promise.resolve({ id: order.id }) }));
+  return renderToStaticMarkup(
+    await OrderDetailPage({
+      params: Promise.resolve({ id: order.id }),
+      searchParams: Promise.resolve({}),
+    })
+  );
 }
+
+it('returns from order details and printing to the filtered page, ignoring invalid parameters', async () => {
+  const params = Promise.resolve({ id: order.id });
+  const searchParams = Promise.resolve({ status: 'PACKED', offset: '100' });
+  order.status = 'COMPLETED';
+  const html = renderToStaticMarkup(await OrderDetailPage({ params, searchParams }));
+  expect(html).toContain('href="/dashboard/orders?status=PACKED&amp;offset=100"');
+  expect(html).toContain(
+    'href="/dashboard/orders/order/packing-slip?status=PACKED&amp;offset=100"'
+  );
+  const slip = renderToStaticMarkup(await PackingSlipPage({ params, searchParams }));
+  expect(slip).toContain('href="/dashboard/orders/order?status=PACKED&amp;offset=100"');
+  const invalid = Promise.resolve({ status: 'unknown', offset: ['100', '200'] });
+  expect(renderToStaticMarkup(await OrderDetailPage({ params, searchParams: invalid }))).toContain(
+    'href="/dashboard/orders"'
+  );
+});
 
 it('offers the permitted next step, including cash confirmation, and explains completion', async () => {
   expect(await detail('PLACED', 'PENDING', 'CASH')).toContain('Confirm Order');

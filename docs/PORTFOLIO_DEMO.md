@@ -23,6 +23,11 @@ Local verification used [buyer](../clients/storefront/src/app/orders/progress.te
 2. Enable the setting, save and reload. Check that the street and postal code appear. Disable it, save, then confirm both disappear. The guest portfolio always shows only the locality.
 3. Check the buyer's order history and printable invoice with both settings. The store name should remain visible and the invoice should include the full address. A different account must not be able to read that invoice.
 
+## Check store edits and list navigation
+
+1. Open **Store Settings** in two tabs. Hide the shop in one, then edit only the phone number in the other. Reload and confirm the shop stays hidden with the new phone number. Repeat with competing phone edits. The second save should show a conflict and preserve the draft.
+2. Use a test shop with at least 21 visible products and 101 orders for one buyer in a single status. Use **Next** and **Previous** in both catalogs and both order histories. Open the extra item on the second page. Use the return link or **Cancel** and check that the second page and the vendor order filter are preserved. Check the vendor dashboard revenue and open an invoice as the buyer.
+
 ## Check vendor onboarding
 
 Use a disposable private project for this journey, with a separate test vendor from the three catalog owners. Use synthetic business details. New stores show only city, province and country by default.

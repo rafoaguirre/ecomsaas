@@ -1,7 +1,11 @@
+import { redirect } from 'next/navigation';
+import { CATALOG_PAGE_SIZE, newestPage, pageWindow } from '@ecomsaas/api-client';
 import { ListCell } from '@/components/list-cell';
 import Link from 'next/link';
 import {
   buttonVariants,
+  Pagination,
+  pageHref,
   ShadcnBadge,
   ShadcnCard,
   ShadcnCardContent,
@@ -35,18 +39,35 @@ function StockStatus({ availability, inventory }: { availability: string; invent
   );
 }
 
-export default async function ProductsPage() {
+type ProductRow = {
+  id: string;
+  name: string;
+  description: string | null;
+  images: unknown;
+  price_amount: number;
+  price_currency: string;
+  is_active: boolean;
+  availability: string;
+  inventory: Inventory;
+};
+
+interface PageProps {
+  searchParams: Promise<{ offset?: string | string[] }>;
+}
+
+export default async function ProductsPage({ searchParams }: PageProps) {
   const storeId = await requireStoreId();
   const supabase = await createClient();
 
-  const { data: products, error } = await supabase
+  const page = pageWindow((await searchParams).offset, CATALOG_PAGE_SIZE);
+  const query = supabase
     .from('products')
-    .select('*')
-    .eq('store_id', storeId)
-    .order('created_at', { ascending: false });
-
-  if (error) throw new Error('Product list unavailable');
-  const items = products ?? [];
+    .select(
+      'id, name, description, images, price_amount, price_currency, is_active, availability, inventory'
+    )
+    .eq('store_id', storeId);
+  const { items, hasMore } = await newestPage<ProductRow>(query, page, 'Product list unavailable');
+  if (page.offset && !items.length) redirect('/dashboard/products');
 
   return (
     <div className="space-y-6">
@@ -100,7 +121,7 @@ export default async function ProductsPage() {
         <ShadcnCard>
           <ShadcnCardHeader>
             <ShadcnCardTitle className="text-base">
-              {items.length} product{items.length !== 1 ? 's' : ''}
+              Products {page.offset + 1}–{page.offset + items.length}
             </ShadcnCardTitle>
           </ShadcnCardHeader>
           <ShadcnCardContent className="p-0">
@@ -160,7 +181,7 @@ export default async function ProductsPage() {
                       <ListCell className="text-right">
                         <div className="flex items-center justify-end gap-2">
                           <Link
-                            href={`/dashboard/products/${product.id}`}
+                            href={pageHref(`/dashboard/products/${product.id}`, page.offset)}
                             className={buttonVariants({ variant: 'ghost', size: 'sm' })}
                           >
                             Edit
@@ -176,6 +197,7 @@ export default async function ProductsPage() {
           </ShadcnCardContent>
         </ShadcnCard>
       )}
+      <Pagination Link={Link} basePath="/dashboard/products" {...page} hasMore={hasMore} />
     </div>
   );
 }

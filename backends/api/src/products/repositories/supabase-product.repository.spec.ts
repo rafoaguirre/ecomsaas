@@ -170,3 +170,30 @@ it('merges against exactly the stock the editor saw, including the first edit of
     });
   }
 });
+
+it('treats an offset beyond the store catalog as an empty page and preserves its filtered count', async () => {
+  const query = {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(),
+    range: vi.fn().mockReturnThis(),
+    returns: vi
+      .fn()
+      .mockResolvedValueOnce({ error: { code: 'PGRST103' } })
+      .mockResolvedValueOnce({ error: null, count: 17, data: [{ id: 'first' }] })
+      .mockResolvedValueOnce({ error: { code: '42501', message: 'denied' } }),
+  };
+  const from = vi.fn().mockReturnValue(query);
+  const repo = new SupabaseProductRepository({ from } as never);
+  const options = { activeOnly: true, categoryId: 'category', limit: 20, offset: 20 };
+  await expect(repo.findByStoreId('s', options)).resolves.toEqual({ data: [], total: 17 });
+  expect(from).toHaveBeenCalledExactlyOnceWith('catalog_products_v1');
+  expect(query.eq).toHaveBeenCalledWith('store_id', 's');
+  expect(query.eq).toHaveBeenCalledWith('category_id', 'category');
+  expect(query.order.mock.calls).toEqual([['created_at', { ascending: false }], ['id']]);
+  expect(query.range.mock.calls).toEqual([
+    [20, 39],
+    [0, 0],
+  ]);
+  await expect(repo.findByStoreId('s', options)).rejects.toThrow('denied');
+});

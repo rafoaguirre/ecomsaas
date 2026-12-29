@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { CATALOG_PAGE_SIZE, pageWindow } from '@ecomsaas/api-client';
 import { imageUploadsEnabled } from '@/lib/image-uploads';
 import { CatalogThumbnail } from '../catalog-thumbnail';
 import { notFound } from 'next/navigation';
@@ -6,7 +7,13 @@ import { createClient } from '@/lib/supabase/server';
 import { requireStoreId } from '@/lib/auth';
 import { ProductForm } from '../product-form';
 
-export default async function EditProductPage({ params }: { params: Promise<{ id: string }> }) {
+interface PageProps {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ offset?: string | string[] }>;
+}
+
+export default async function EditProductPage({ params, searchParams }: PageProps) {
+  const { offset } = pageWindow((await searchParams).offset, CATALOG_PAGE_SIZE);
   const { id } = await params;
   const storeId = await requireStoreId();
   const supabase = await createClient();
@@ -35,6 +42,7 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
       </div>
       <ProductForm
         key={product.updated_at}
+        listOffset={offset}
         product={{ ...details, imageVersion }}
         uploadsEnabled={await imageUploadsEnabled()}
         currentImage={
