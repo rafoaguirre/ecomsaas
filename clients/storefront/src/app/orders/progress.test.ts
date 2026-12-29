@@ -2,9 +2,9 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import CustomerOrderDetailPage from './[id]/page';
-import OrderHistoryPage from './page';
+import OrderHistoryPage from './(history)/page';
 import InvoicePage from './[id]/invoice/page';
-import LoadingOrders from './loading';
+import LoadingOrders from './(history)/loading';
 import OrdersError from './error';
 
 const order = {

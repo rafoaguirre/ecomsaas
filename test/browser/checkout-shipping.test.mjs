@@ -413,6 +413,7 @@ for (const [terminal, heading, label] of [
         await page.getByText(/The order status changed/).waitFor();
         await refresh.started;
         await summary.getByText('Payment pending', { exact: true }).waitFor();
+        assert.equal(fixture.reads(), 1);
         for (const action of ['Allow a new purchase', 'Resume checkout', 'Cancel reservation'])
           assert.equal(await button(page, action).count(), 0);
         assert.equal(await saved(attemptKey), attempt);
@@ -423,6 +424,13 @@ for (const [terminal, heading, label] of [
       }
       await summary.getByRole('heading', { name: heading, exact: true }).waitFor();
       await summary.getByText(label, { exact: true }).waitFor();
+      // The new summary must trigger a fresh ownership check before clearing the link.
+      assert.ok(fixture.reads() >= 2);
+      assert.equal(await summary.getByText(/The order status changed/).count(), 0);
+      for (const action of ['Resume checkout', 'Cancel reservation'])
+        assert.equal(await button(page, action).count(), 0);
+      assert.equal(await saved(attemptKey), attempt);
+      assert.equal(await saved(key), cart);
       assert.equal(await summary.getByText('Payment pending', { exact: true }).count(), 0);
       const pending = page.getByText('Payment pending', { exact: true });
       assert.equal(await pending.filter({ visible: true }).count(), 0);
