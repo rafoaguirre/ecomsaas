@@ -1,7 +1,10 @@
+import { redirect } from 'next/navigation';
+import { newestPage } from '@ecomsaas/api-client';
 import { ListCell } from '@/components/list-cell';
 import Link from 'next/link';
-import { OrderStatus } from '@ecomsaas/domain';
 import {
+  pageHref,
+  Pagination,
   ShadcnBadge,
   ShadcnCard,
   ShadcnCardContent,
@@ -11,45 +14,56 @@ import {
 import { createClient } from '@/lib/supabase/server';
 import { requireStoreId } from '@/lib/auth';
 import { StatusFilter } from './status-filter';
-import { paymentLabel, ORDER_STATUS_CONFIG, formatMoney, formatDate } from './order-utils';
+import {
+  orderListState,
+  type OrderSearchParams,
+  paymentLabel,
+  ORDER_STATUS_CONFIG,
+  formatMoney,
+  formatDate,
+} from './order-utils';
+
+type HistoryOrder = {
+  id: string;
+  reference_id: string;
+  status: string;
+  recipient: string | null;
+  payment_status: string | null;
+  payment_method: string | null;
+  total_amount: number;
+  total_currency: string;
+  created_at: string;
+};
 
 interface PageProps {
-  searchParams: Promise<{ status?: string | string[] }>;
+  searchParams: Promise<OrderSearchParams>;
 }
 
 export default async function OrdersPage({ searchParams }: PageProps) {
   const storeId = await requireStoreId();
   const supabase = await createClient();
-  const params = await searchParams;
-  const status = Object.values(OrderStatus).find((value) => value === params.status);
+  const { page, filters } = orderListState(await searchParams);
+  const status = filters?.status;
 
   let query = supabase
     .from('orders')
     .select(
       'id, reference_id, status, payment_status:payment->>status, payment_method:payment->>method, total_amount, total_currency, created_at, recipient:fulfillment->>recipientName'
     )
-    .eq('store_id', storeId)
-    .order('created_at', { ascending: false })
-    .limit(100);
+    .eq('store_id', storeId);
 
   if (status) {
     query = query.eq('status', status);
   }
 
-  const { data: orders, error } = await query;
-
-  if (error) throw new Error('Order history unavailable');
-  const items = (orders ?? []) as Array<{
-    id: string;
-    reference_id: string;
-    status: string;
-    recipient: string | null;
-    payment_status: string | null;
-    payment_method: string | null;
-    total_amount: number;
-    total_currency: string;
-    created_at: string;
-  }>;
+  const { items, hasMore } = await newestPage<HistoryOrder>(
+    query,
+    page,
+    'Order history unavailable'
+  );
+  if (page.offset && !items.length) {
+    redirect(pageHref('/dashboard/orders', 0, filters));
+  }
 
   return (
     <div className="space-y-6">
@@ -102,7 +116,7 @@ export default async function OrdersPage({ searchParams }: PageProps) {
         <ShadcnCard>
           <ShadcnCardHeader>
             <ShadcnCardTitle className="text-base">
-              {items.length} order{items.length !== 1 ? 's' : ''}
+              Orders {page.offset + 1}–{page.offset + items.length}
             </ShadcnCardTitle>
           </ShadcnCardHeader>
           <ShadcnCardContent className="p-0">
@@ -149,7 +163,7 @@ export default async function OrdersPage({ searchParams }: PageProps) {
                       </ListCell>
                       <ListCell className="text-right">
                         <Link
-                          href={`/dashboard/orders/${order.id}`}
+                          href={pageHref(`/dashboard/orders/${order.id}`, page.offset, filters)}
                           aria-label={`View order ${order.reference_id}`}
                           className="inline-block py-2 text-sm font-medium text-brand-600 hover:text-brand-700"
                         >
@@ -164,6 +178,13 @@ export default async function OrdersPage({ searchParams }: PageProps) {
           </ShadcnCardContent>
         </ShadcnCard>
       )}
+      <Pagination
+        Link={Link}
+        basePath="/dashboard/orders"
+        filters={filters}
+        {...page}
+        hasMore={hasMore}
+      />
     </div>
   );
 }

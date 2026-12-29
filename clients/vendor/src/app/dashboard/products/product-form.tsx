@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
   ShadcnButton,
+  pageHref,
   ShadcnCard,
   ShadcnCardContent,
   ShadcnCardDescription,
@@ -29,6 +30,7 @@ import {
 
 interface ProductFormProps {
   product?: ProductData;
+  listOffset?: number;
   uploadsEnabled: boolean;
   currentImage?: ReactNode;
 }
@@ -85,7 +87,12 @@ function preserveDraft(form: HTMLFormElement | null) {
   return () => form.removeEventListener('reset', preventReset);
 }
 
-export function ProductForm({ product, uploadsEnabled, currentImage }: ProductFormProps) {
+export function ProductForm({
+  product,
+  uploadsEnabled,
+  currentImage,
+  listOffset = 0,
+}: ProductFormProps) {
   const isEdit = !!product;
   const router = useRouter();
   const [state, action, pending] = useActionState<ProductState, FormData>(
@@ -106,7 +113,10 @@ export function ProductForm({ product, uploadsEnabled, currentImage }: ProductFo
       {state?.conflict && (
         <p role="alert" className="rounded-md border p-3">
           This product changed during editing.{' '}
-          <a className="underline" href={`/dashboard/products/${product?.id}`}>
+          <a
+            className="underline"
+            href={pageHref(`/dashboard/products/${product?.id}`, listOffset)}
+          >
             Reload the current details
           </a>{' '}
           before saving again.
@@ -239,7 +249,7 @@ export function ProductForm({ product, uploadsEnabled, currentImage }: ProductFo
         <ShadcnButton
           type="button"
           variant="ghost"
-          onClick={() => router.push('/dashboard/products')}
+          onClick={() => router.push(pageHref('/dashboard/products', listOffset))}
         >
           Cancel
         </ShadcnButton>

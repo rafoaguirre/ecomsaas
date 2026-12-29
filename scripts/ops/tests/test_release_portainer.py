@@ -17,7 +17,8 @@ NEW = SHA[:12] + '-' + 'f' * 32
 REG = 'images.example.test:5000'
 API = 'https://api.example.test'
 BODY = (r.REPO / r.COMPOSE).read_text()
-ENV = dict(REGISTRY=REG, NEXT_PUBLIC_API_URL=API, PORTAINER_URL='https://portainer.example.test',
+ENV = dict(SUPABASE_URL='https://db.example.test', SUPABASE_SERVICE_ROLE_KEY='private-fixture',
+           REGISTRY=REG, NEXT_PUBLIC_API_URL=API, PORTAINER_URL='https://portainer.example.test',
            PORTAINER_API_KEY='private-fixture', PORTAINER_STACK_NAME='testing', PORTAINER_STACK_ID='6',
            PORTAINER_ENDPOINT_ID='2', STOREFRONT_URL='https://shop.example.test',
            VENDOR_URL='https://vendor.example.test', NEXT_PUBLIC_SUPABASE_URL='https://db.example.test',
@@ -122,6 +123,12 @@ class ReleaseTests(unittest.TestCase):
         self.real_request = r.request
         self.check_main = r.exact_main
         self.fake = Simulator()
+        connection = patch.object(r.http.client, 'HTTPSConnection')
+        self.database = connection.start()
+        self.addCleanup(connection.stop)
+        self.response = self.database.return_value.getresponse.return_value
+        self.response.status = 200
+        self.response.read.return_value = b'true'
         self.output = io.StringIO()
         profile = [BODY, 'linux/amd64']
         self.rec = dict(registry=REG, commit=SHA, tag=NEW, digests=dict.fromkeys(r.SERVICES, DIG),
@@ -140,6 +147,39 @@ class ReleaseTests(unittest.TestCase):
         previous.parent.mkdir(parents=True)
         previous.write_text(json.dumps(dict(self.rec, tag=OLD, commit='a' * 40,
                                             digests=dict.fromkeys(r.SERVICES, 'sha256:' + 'b' * 64))))
+
+    def test_deploy_checks_current_schema_before_publishing_and_before_stack_write(self):
+        for status, body in [(404, b'{}'), (302, b'true'), (200, b'false'), (200, b'"true"')]:
+            self.response.status = status
+            self.response.read.return_value = body
+            with self.subTest(status=status, body=body), patch.object(r, 'publish') as publish, \
+                    self.assertRaisesRegex(r.Stop, 'schema'):
+                r.main()
+            publish.assert_not_called()
+        self.response.read.side_effect = [b'true', b'false']
+        with patch.object(r, 'publish', return_value=self.rec) as publish, self.assertRaisesRegex(r.Stop, 'schema'):
+            r.main()
+        publish.assert_called_once()
+        self.assertFalse(self.fake.puts)
+        self.assertEqual(self.database.call_args.args[0], 'db.example.test')
+        method, path, _, headers = self.database.return_value.request.call_args.args
+        self.assertEqual((method, path), ('POST', '/rest/v1/rpc/backend_ready_20261229'))
+        self.assertEqual(headers['apikey'], ENV['SUPABASE_SERVICE_ROLE_KEY'])
+        self.assertEqual(headers['Authorization'], 'Bearer ' + headers['apikey'])
+        self.assertNotIn('private-fixture', self.output.getvalue())
+
+    def test_secret_key_probe_uses_only_the_apikey_header_for_authentication(self):
+        with patch.dict(os.environ, SUPABASE_SERVICE_ROLE_KEY='sb_secret_fixture'):
+            r.require_release_schema(dict(SAVED, SUPABASE_SERVICE_ROLE_KEY='sb_secret_fixture'))
+        headers = self.database.return_value.request.call_args.args[3]
+        self.assertEqual(headers['apikey'], 'sb_secret_fixture')
+        self.assertNotIn('Authorization', headers)
+
+    def test_deploy_never_uses_unapproved_supabase_settings(self):
+        for name, wrong in [('SUPABASE_URL', 'https://other.example.test'), ('SUPABASE_SERVICE_ROLE_KEY', 'other')]:
+            with patch.dict(os.environ, {name: wrong}), self.assertRaises(r.Stop):
+                r.main()
+        self.database.assert_not_called()
 
     def test_verify_catalog_even_when_api_and_logins_respond(self):
         self.assertTrue(r.public_checks(self.fake.env))
@@ -597,6 +637,7 @@ class ReleaseTests(unittest.TestCase):
                 r.main()
         self.assertEqual(len(self.fake.puts), 1)
         self.assertEqual(self.fake.health_requests, 2)
+        self.database.assert_not_called()
 
     def test_partial_manual_rollback_repairs_digests_even_with_same_tag(self):
         self.fake.env.update(r.release_vars(self.rec))

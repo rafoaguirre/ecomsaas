@@ -6,13 +6,7 @@ import { AVAILABILITY } from '@/lib/constants';
 import { formatPrice } from '@/lib/formatting';
 import { productImage } from '@ecomsaas/api-client';
 
-export function ProductCard({
-  product,
-  storeSlug,
-}: {
-  product: CatalogProduct;
-  storeSlug: string;
-}) {
+export function ProductCard({ product, href }: { product: CatalogProduct; href: string }) {
   const availability = AVAILABILITY[product.availability] ?? {
     label: product.availability,
     variant: 'secondary' as const,
@@ -21,7 +15,7 @@ export function ProductCard({
 
   return (
     <Link
-      href={`/stores/${storeSlug}/products/${product.id}`}
+      href={href}
       className="group block overflow-hidden rounded-2xl border border-border bg-white shadow-sm transition-all hover:shadow-md hover:border-brand-200"
     >
       {/* Image / placeholder */}

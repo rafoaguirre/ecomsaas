@@ -1,14 +1,22 @@
 import Link from 'next/link';
+import { pageHref } from '@ecomsaas/ui/shadcn';
 import { packingSlip } from '@/lib/order-query';
-import { formatDate, formatAddress } from '../../order-utils';
+import {
+  orderListState,
+  type OrderSearchParams,
+  formatDate,
+  formatAddress,
+} from '../../order-utils';
 import { PrintButton } from './print-button';
 
 interface PageProps {
   params: Promise<{ id: string }>;
+  searchParams: Promise<OrderSearchParams>;
 }
 
-export default async function PackingSlipPage({ params }: PageProps) {
+export default async function PackingSlipPage({ params, searchParams }: PageProps) {
   const { id } = await params;
+  const { page, filters } = orderListState(await searchParams);
   const { order, fulfillment } = await packingSlip(id);
   const storeRaw = order.stores as unknown as
     | { name: string; email: string | null; address: Record<string, string> }
@@ -33,7 +41,7 @@ export default async function PackingSlipPage({ params }: PageProps) {
       {/* Actions — hidden on print */}
       <div className="mb-6 flex flex-wrap gap-3 items-center justify-between print:hidden">
         <Link
-          href={`/dashboard/orders/${id}`}
+          href={pageHref(`/dashboard/orders/${id}`, page.offset, filters)}
           className="inline-flex items-center text-sm text-gray-500 hover:text-gray-700"
         >
           <svg

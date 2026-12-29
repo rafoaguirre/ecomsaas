@@ -132,6 +132,7 @@ export class StoresController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Update a store' })
   @ApiOkResponse({ description: 'Store updated' })
+  @ApiConflictResponse({ description: 'Store settings changed during editing' })
   @ApiBadRequestResponse({ description: 'Validation failed' })
   @ApiNotFoundResponse({ description: 'Store not found' })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })

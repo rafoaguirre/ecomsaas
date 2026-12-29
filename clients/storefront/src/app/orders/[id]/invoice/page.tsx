@@ -1,5 +1,7 @@
 import Link from 'next/link';
+import { ORDER_PAGE_SIZE, pageWindow } from '@ecomsaas/api-client';
 
+import { pageHref } from '@ecomsaas/ui/shadcn';
 import { customerOrder } from '@/lib/order-query';
 import {
   paymentLabel,
@@ -12,10 +14,12 @@ import { PrintButton } from '@/components/print-button';
 
 interface PageProps {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ offset?: string | string[] }>;
 }
 
-export default async function InvoicePage({ params }: PageProps) {
+export default async function InvoicePage({ params, searchParams }: PageProps) {
   const { id } = await params;
+  const { offset } = pageWindow((await searchParams).offset, ORDER_PAGE_SIZE);
   const { order, store, user } = await customerOrder(id);
   const payment = (order.payment ?? {}) as { method?: string; status?: string };
   const items = (order.order_items ?? []) as Array<{
@@ -48,7 +52,7 @@ export default async function InvoicePage({ params }: PageProps) {
       {/* Actions — hidden on print */}
       <div className="mb-6 flex flex-wrap gap-3 items-center justify-between print:hidden">
         <Link
-          href={`/orders/${id}`}
+          href={pageHref(`/orders/${id}`, offset)}
           className="inline-flex items-center text-sm text-muted hover:text-foreground"
         >
           <svg

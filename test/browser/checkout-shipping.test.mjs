@@ -1,16 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { createServer } from 'node:http';
 import { json } from 'node:stream/consumers';
 import test from 'node:test';
-import { openWeb } from './web-fixture.mjs';
+import { openAccount } from './web-fixture.mjs';
 
 async function reservation(t, conflict = false) {
-  const user = {
-    id: randomUUID(),
-    email: 'buyer@example.test',
-    app_metadata: { role: 'Customer' },
-  };
   const id = randomUUID(),
     storeId = randomUUID(),
     productId = randomUUID(),
@@ -43,8 +37,7 @@ async function reservation(t, conflict = false) {
   let reads = 0;
   let settleAfterDetail;
   const path = '/api/v1/stores/' + storeId + '/checkout/' + id + '/recover';
-  const server = createServer(async (req, res) => {
-    const { pathname, searchParams } = new URL(req.url, 'http://localhost');
+  async function handle(req, { pathname, searchParams }, send, user) {
     const metadata = { paymentSetup: 'started', fingerprint: fingerprint() };
     const status =
       payment.status === 'PAID'
@@ -53,19 +46,6 @@ async function reservation(t, conflict = false) {
           ? 'CANCELLED'
           : 'PLACED';
     const common = { id, status, payment, fulfillment, metadata };
-    const send = (data, code = 200) => {
-      res.writeHead(code, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(data));
-    };
-    if (pathname === '/auth/v1/user') {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader(
-        'Access-Control-Allow-Headers',
-        req.headers['access-control-request-headers'] ?? '*'
-      );
-      if (req.method === 'OPTIONS') return res.writeHead(204).end();
-      return send(user);
-    }
     if (pathname === '/rest/v1/orders') {
       const fields = searchParams.get('select')?.split(',') ?? [];
       const seller = {
@@ -150,21 +130,8 @@ async function reservation(t, conflict = false) {
       return send({ kind: 'updated', fingerprint: fingerprint() });
     }
     return send({}, 404);
-  });
-  const { origin, page } = await openWeb(t, 'storefront', server);
-  const session = {
-    user,
-    access_token: 'test-session',
-    refresh_token: 'fixture',
-    expires_at: Math.floor(Date.now() / 1000) + 3600,
-  };
-  await page.context().addCookies([
-    {
-      name: 'ecom-storefront-session',
-      value: 'base64-' + Buffer.from(JSON.stringify(session)).toString('base64url'),
-      url: origin,
-    },
-  ]);
+  }
+  const { origin, page, user } = await openAccount(t, 'storefront', handle);
   return {
     page,
     origin,

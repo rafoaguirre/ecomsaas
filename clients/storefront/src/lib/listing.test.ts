@@ -11,12 +11,14 @@ vi.mock('server-only', () => ({}));
 vi.mock('./portfolio/audience', () => ({ publicVisitor: vi.fn(), requirePrivate: vi.fn() }));
 vi.mock('./portfolio/gateway', () => ({ internal: vi.fn() }));
 vi.mock('next/navigation', () => ({
+  redirect(path: string) {
+    throw new Error('redirect ' + path);
+  },
   notFound() {
     throw new Error('not found');
   },
 }));
 vi.mock('next/link', () => ({ default: 'a' }));
-vi.mock('@ecomsaas/ui/shadcn', () => ({ ShadcnBadge: 'span' }));
 vi.mock('@/components/add-to-cart-button', () => ({
   AddToCartButton: ({ disabled, store }: { disabled: boolean; store: { name: string } }) =>
     React.createElement('button', { disabled }, store.name),
@@ -33,7 +35,8 @@ const product = {
 };
 const props = { params: Promise.resolve({ slug: store.slug, id: product.id }) };
 const render = async () => renderToStaticMarkup(await ProductDetailPage(props));
-const renderStore = async () => renderToStaticMarkup(await StorePage(props));
+const renderStore = async (offset?: string | string[]) =>
+  renderToStaticMarkup(await StorePage({ ...props, searchParams: Promise.resolve({ offset }) }));
 const get = vi.fn();
 function backend(shop: unknown, item = product, status = 200) {
   get.mockImplementation(async (url: string) =>
@@ -134,7 +137,9 @@ it('validates guest pairs against the restricted projection without falling back
 });
 it('does not fetch path-like identifiers', async () => {
   expect(await fetchListing('..', 'item')).toBeNull();
-  await expect(StorePage({ params: Promise.resolve({ slug: '..' }) })).rejects.toThrow('not found');
+  await expect(
+    StorePage({ params: Promise.resolve({ slug: '..' }), searchParams: Promise.resolve({}) })
+  ).rejects.toThrow('not found');
   expect(get).not.toHaveBeenCalled();
 });
 
@@ -172,9 +177,68 @@ it('offers a retry instead of claiming an unavailable store is missing or empty'
   expect(await render()).not.toMatch(/<button|internal details/);
 });
 
+it.each([
+  { offset: '20', suffix: '?offset=20' },
+  { offset: '21', suffix: '' },
+  { offset: ['20', '40'], suffix: '' },
+])('preserves only valid catalog offsets on retry ($offset)', async ({ offset, suffix }) => {
+  backend({}, product, 503);
+  expect(await renderStore(offset)).toContain(`href="/stores/coffee${suffix}"`);
+  const detail = await ProductDetailPage({ ...props, searchParams: Promise.resolve({ offset }) });
+  expect(renderToStaticMarkup(detail)).toContain(`href="/stores/coffee/products/item${suffix}"`);
+});
+
 it('shows the empty state only after a successful empty product lookup', async () => {
   get.mockImplementation(async (url: string) =>
     Response.json(url.includes('/stores/slug/') ? store : { products: [], totalCount: 0 })
   );
   expect(await renderStore()).toContain('No products yet');
+});
+
+it('pages through a store catalog without dropping the 21st product or losing the store slug', async () => {
+  const items = Array.from({ length: 21 }, (_, i) => ({ ...product, id: 'item-' + (i + 1) }));
+  get.mockImplementation(async (url: string) => {
+    if (url.includes('/stores/slug/')) return Response.json(store);
+    const offset = Number(new URL(url).searchParams.get('offset'));
+    return Response.json({ products: items.slice(offset, offset + 20), totalCount: items.length });
+  });
+
+  const first = await renderStore();
+  expect(first).toContain('Products (21)');
+  expect(first).toContain('href="/stores/coffee?offset=20"');
+  expect(first).not.toContain('item-21');
+  const second = await renderStore('20');
+  expect(get).toHaveBeenLastCalledWith(
+    expect.stringContaining('/stores/shop-id/products?offset=20&limit=20'),
+    expect.anything()
+  );
+  expect(second).toContain('href="/stores/coffee/products/item-21?offset=20"');
+  expect(second).toContain('href="/stores/coffee"');
+  expect(second).not.toMatch(/item-20|offset=40/);
+  await expect(renderStore('40')).rejects.toThrow('redirect /stores/coffee');
+  backend(store);
+  const detail = await ProductDetailPage({
+    ...props,
+    searchParams: Promise.resolve({ offset: '20' }),
+  });
+  expect(renderToStaticMarkup(detail)).toContain('href="/stores/coffee?offset=20"');
+});
+
+it('pages the guest catalog only within the public store projection', async () => {
+  vi.mocked(publicVisitor).mockResolvedValue(true);
+  const items = Array.from({ length: 21 }, (_, i) => ({
+    ...product,
+    storeId: store.slug,
+    id: 'guest-' + (i + 1),
+  }));
+  vi.mocked(internal).mockImplementation(async () =>
+    Response.json({
+      stores: [{ ...store, id: store.slug }],
+      products: [{ ...product, storeId: 'other-shop', id: 'other-item' }, ...items],
+    })
+  );
+  const second = await renderStore('20');
+  expect(second).toContain('guest-21');
+  expect(second).not.toMatch(/guest-20|other-item/);
+  expect(get).not.toHaveBeenCalled();
 });

@@ -1,8 +1,10 @@
 import { OrderRecovery } from './order-recovery';
 import { CartBoundary } from '@/lib/cart-provider';
 import Link from 'next/link';
+import { ORDER_PAGE_SIZE, pageWindow } from '@ecomsaas/api-client';
 
 import {
+  pageHref,
   ShadcnBadge,
   ShadcnCard,
   ShadcnCardContent,
@@ -22,10 +24,12 @@ import { OrderTimeline } from './order-timeline';
 
 interface PageProps {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ offset?: string | string[] }>;
 }
 
-export default async function CustomerOrderDetailPage({ params }: PageProps) {
+export default async function CustomerOrderDetailPage({ params, searchParams }: PageProps) {
   const { id } = await params;
+  const { offset } = pageWindow((await searchParams).offset, ORDER_PAGE_SIZE);
   const { order, store, user } = await customerOrder(id);
   const items = (order.order_items ?? []) as Array<{
     id: string;
@@ -83,7 +87,7 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
       {/* Header */}
       <div className="mb-6">
         <Link
-          href="/orders"
+          href={pageHref('/orders', offset)}
           className="mb-2 inline-flex items-center text-sm text-muted hover:text-foreground"
         >
           <svg
@@ -321,7 +325,7 @@ export default async function CustomerOrderDetailPage({ params }: PageProps) {
           <ShadcnCard>
             <ShadcnCardContent className="p-5">
               <Link
-                href={`/orders/${order.id}/invoice`}
+                href={pageHref(`/orders/${order.id}/invoice`, offset)}
                 className="block rounded-md border border-border px-3 py-2 text-center text-sm font-medium hover:bg-neutral-50"
               >
                 View printable invoice

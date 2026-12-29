@@ -8,10 +8,12 @@ cli="$PWD/tools/db/node_modules/.bin/supabase"
 [[ -x "$cli" ]] || { echo 'Install the database tools with pnpm install --frozen-lockfile.' >&2; exit 1; }
 work=$(mktemp -d)
 cleanup() {
+  if [[ -n $rest ]]; then docker stop -t 2 "$rest" >/dev/null || echo "PostgREST cleanup failed" >&2; fi
   if [[ -n $cid ]]; then docker stop -t 2 "$cid" >/dev/null || echo "Container cleanup failed" >&2; fi
   rm -rf -- "$work"
 }
 cid=
+rest=
 trap cleanup EXIT
 
 # Never use a linked project, a remote Docker context or a caller-provided database.
@@ -53,6 +55,7 @@ for file in supabase/migrations/*.sql; do
   if [[ $name < 20261225000001 ]]; then cp "$file" "$work/supabase/migrations/"; fi
 done
 push_migrations
+sql < test/db/fixtures/commerce-grants.sql
 sql -c "insert into auth.users(email) values ('buyer@example.test')"
 sql -c "insert into public.notification_deliveries(channel,idempotency_key,status,last_error)
   values ('email.order-confirmation','existing','failed','preserved')"
@@ -79,7 +82,11 @@ sql -c 'select pg_reload_conf()' >/dev/null
 release_test tls
 [[ $(sql -c "select last_error, email_attempts, email_suspended from public.notification_deliveries
   where idempotency_key='existing'") == 'preserved|0|f' ]]
-[[ $(sql -c 'set role service_role; select public.backend_ready_20261224() and public.backend_ready_20261225() and public.backend_ready_20261226()') == t ]]
+[[ $(sql -c 'set role service_role; select public.backend_ready_20261224() and public.backend_ready_20261225() and public.backend_ready_20261226() and public.backend_ready_20261229()') == t ]]
+# Exercise the client functions under their runtime role after a real upgrade.
+[[ $(sql -c 'set role authenticated;
+  select public.buyer_store(null::public.orders) is null
+    and not exists (select from public.vendor_paid_revenue(p_store_id => null, p_from => null, p_to => null))') == t ]]
 [[ $(sql -c "set role service_role; select public.operator_health_v1()->>'delivery_failed'") == 1 ]]
 for role in anon authenticated; do
   [[ $(sql -c "select has_function_privilege('$role','public.operator_health_v1()','EXECUTE')") == f ]]
@@ -94,3 +101,41 @@ push_migrations
 [[ $(sql -c "$history") == "$before" ]]
 [[ $(sql -c 'select to_jsonb(p) from public.profiles p') == "$buyer" ]]
 echo 'CLI install, shipping upgrade and repeat push passed.'
+
+# Exercise the actual HTTP boundary. The test service role is reachable only
+# on loopback inside the disposable database container's network namespace.
+postgrest=public.ecr.aws/supabase/postgrest:v14.3@sha256:7c5840727ad683b0fdbfb9810930665b34f8b44884a4dc740aa8844748a2b85e
+rest=$(PGPASSWORD="$(cat "$work/password")" docker run --rm -d --network "container:$cid" \
+  -e PGPASSWORD -e PGRST_DB_URI=postgres://postgres@127.0.0.1:5432/postgres \
+  -e PGRST_SERVER_HOST=127.0.0.1 -e PGRST_DB_ANON_ROLE=service_role "$postgrest")
+for attempt in {1..30}; do
+  if docker exec "$cid" wget -q -T 2 -O /dev/null http://127.0.0.1:3000/; then break; fi
+  if [[ $attempt == 30 ]]; then echo 'PostgREST failed to start' >&2; exit 1; fi
+  sleep 1
+done
+
+sql <<'SQL'
+insert into auth.users(email,raw_user_meta_data)
+  values ('settings@example.test','{"role":"Vendor","business_name":"Merchant"}');
+insert into public.stores(vendor_profile_id,name,slug,is_active)
+  select id,'Tea','tea',false from public.vendor_profiles;
+SQL
+edit_phone() {
+  local body
+  body=$(sql -c "select json_build_object('p_id', id, 'p_vendor_profile_id', vendor_profile_id,
+    'p_expected', json_build_object('phone_number', null),
+    'p_changes', json_build_object('phone_number', '$1')) from public.stores where slug='tea'")
+  # Use the API's embedded select and enforce a deadline even if the server retries.
+  {
+    printf '%s\r\n' 'POST /rpc/edit_store_settings?select=*,vendor_profiles!inner(business_name) HTTP/1.1' \
+      'Host: 127.0.0.1' 'Accept: application/vnd.pgrst.object+json' 'Content-Type: application/json' \
+      'Connection: close' "Content-Length: ${#body}" ''
+    printf '%s' "$body"
+  } | docker exec -i "$cid" timeout 5 nc 127.0.0.1 3000
+}
+first=$(edit_phone 5551111)
+[[ $first == 'HTTP/1.1 200 '* ]]
+stale=$(edit_phone 5552222)
+[[ $stale == 'HTTP/1.1 409 '* && $stale == *'"code":"PT409"'* ]]
+[[ $(sql -c "select phone_number, is_active from public.stores where slug='tea'") == '5551111|f' ]]
+echo 'PostgREST returned a conflict and preserved the newer store settings.'

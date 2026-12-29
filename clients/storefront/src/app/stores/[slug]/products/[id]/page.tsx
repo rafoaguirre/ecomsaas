@@ -2,16 +2,17 @@ import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { ProductImage } from '@/components/product-image';
 import Link from 'next/link';
-import { ShadcnBadge } from '@ecomsaas/ui/shadcn';
+import { pageHref, ShadcnBadge } from '@ecomsaas/ui/shadcn';
 import { fetchListing } from '@/lib/api';
 import { AVAILABILITY } from '@/lib/constants';
 import { formatPrice } from '@/lib/formatting';
-import { productImage } from '@ecomsaas/api-client';
+import { CATALOG_PAGE_SIZE, pageWindow, productImage } from '@ecomsaas/api-client';
 import { AddToCartButton } from '@/components/add-to-cart-button';
 import { CatalogUnavailable } from '@/components/catalog-unavailable';
 
 interface PageProps {
   params: Promise<{ slug: string; id: string }>;
+  searchParams?: Promise<{ offset?: string | string[] }>;
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -29,14 +30,17 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
 }
 
-export default async function ProductDetailPage({ params }: PageProps) {
+export default async function ProductDetailPage({ params, searchParams }: PageProps) {
   const { slug, id } = await params;
+  const page = pageWindow((await searchParams)?.offset, CATALOG_PAGE_SIZE);
+  const basePath = `/stores/${encodeURIComponent(slug)}`;
+  const storeHref = pageHref(basePath, page.offset);
 
   let listing;
   try {
     listing = await fetchListing(slug, id);
   } catch {
-    return <CatalogUnavailable slug={slug} id={id} />;
+    return <CatalogUnavailable basePath={basePath} offset={page.offset} id={id} />;
   }
   if (!listing) notFound();
   const { store, product } = listing;
@@ -60,7 +64,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
               Marketplace
             </Link>
             <span>/</span>
-            <Link href={`/stores/${slug}`} className="hover:text-foreground">
+            <Link href={storeHref} className="hover:text-foreground">
               {store.name}
             </Link>
             <span>/</span>
@@ -162,7 +166,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
                 </div>
                 <div>
                   <Link
-                    href={`/stores/${slug}`}
+                    href={storeHref}
                     className="text-sm font-semibold text-foreground hover:text-brand-600"
                   >
                     {store.name}

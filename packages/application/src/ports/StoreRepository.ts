@@ -1,5 +1,35 @@
 import type { StoreModel, Result, NotFoundError } from '@ecomsaas/domain';
 
+export interface StoreEdit {
+  previous: StoreModel;
+  changes: Partial<
+    Pick<
+      StoreModel,
+      | 'name'
+      | 'description'
+      | 'email'
+      | 'phoneNumber'
+      | 'phoneCountryCode'
+      | 'address'
+      | 'storeType'
+      | 'isActive'
+      | 'operatingHours'
+      | 'metadata'
+    >
+  >;
+  /** Missing originals default to the snapshot read by the use case. */
+  expected?: {
+    name?: string;
+    description?: string | null;
+    email?: string | null;
+    phoneNumber?: string | null;
+    storeType?: StoreModel['storeType'];
+    isActive?: boolean;
+    address?: Partial<StoreModel['address']>;
+    showFullAddress?: boolean;
+  };
+}
+
 export interface InitialStoreRepository {
   /** Serialize setup for this owner and return their first existing or newly committed store. */
   completeInitialStore(userId: string, draft: StoreModel): Promise<StoreModel>;
@@ -59,10 +89,10 @@ export interface StoreRepository {
    * Save a store (create or update).
    *
    * @param store - StoreModel instance to persist
-   * @param previous - Store read before editing, omitted when creating
+   * @param edit - Fields to persist and compare atomically, omitted when creating
    * @returns Result with saved StoreModel
    */
-  save(store: StoreModel, previous?: StoreModel): Promise<Result<StoreModel, Error>>;
+  save(store: StoreModel, edit?: StoreEdit): Promise<Result<StoreModel, Error>>;
 
   /**
    * Delete a store by ID.

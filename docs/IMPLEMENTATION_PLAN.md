@@ -14,12 +14,12 @@ The deployment branch includes fixes for Terraform secret identities, GitHub
 OIDC trust and CI promotion, domain/TLS routing, runtime dependency packaging,
 Portainer Redis wiring, payment-recovery transactions, and notification lease
 recovery. Regression coverage includes application failure paths, PostgreSQL
-recovery/RPC-permission checks, Terraform wiring, and image-publication ordering.
+recovery and permissions, [store conflicts over PostgREST](../test/db/cli-install.sh), Terraform wiring, and image-publication ordering.
 Actual API and worker images have been started and exercised, including HTTP
 startup, Redis-backed consumption, restart, and duplicate-delivery paths using
 synthetic external-service credentials. Terraform validation and PostgreSQL
 upgrade/rollback compatibility regressions also passed. Apply the pending
-migrations through `20261226000002` using the [pinned CLI](../README.md#database-setup) before the updated backend images, with producers paused
+migrations through `20261229000002` using the [pinned CLI](../README.md#database-setup) before the updated backend images, with producers paused
 and consumers drained as described in the [upgrade runbook](../infra/terraform/README.md#backend-upgrade-and-rollback).
 Live GCP IAM, domain ownership, certificate activation, provider integrations,
 and capacity remain environment validation work. Local image checks do not
@@ -147,6 +147,7 @@ follow-up work. Expand instrumentation only when it answers an operational quest
 
 **M4 is active.** Verify private image delivery and confirm the Privacy Policy and Terms of Service before the read-only copilot.
 
+- [x] Protect [concurrent store edits](../test/db/store-settings.test.mjs), page [product and order lists](../test/browser/pagination.test.mjs) and check [client database dependencies](../test/db/commerce-readiness.test.mjs) before release.
 - [x] Preserve store setup and settings entries on validation errors and explain address visibility. Local browser tests covered a duplicate slug and a lost response after successful creation.
 - [x] Check mobile navigation, cart actions, checkout, order detail and vendor fulfillment in Chrome at 320, 375, 430, 768 and 1280 CSS pixels. Local fixtures included a CAD 12.50 Stripe test order and separate fulfillment checks at every width.
 - [x] Offer [sign-out during vendor setup](../clients/vendor/src/app/onboarding/page.tsx) independently of store form validation.

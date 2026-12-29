@@ -9,3 +9,4 @@ export {
 } from './create-api-client';
 export { imageOrigins, runtimeValue, publicSettings, serverApiOrigin } from './runtime';
 export { catalogImage, productImage } from './catalog-image';
+export { CATALOG_PAGE_SIZE, ORDER_PAGE_SIZE, pageWindow, newestPage } from './pagination';

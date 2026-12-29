@@ -11,6 +11,7 @@ import {
 } from '@ecomsaas/ui/shadcn';
 import {
   addressFields,
+  singleLineInput,
   addressNotice,
   detailFields,
   fieldOrder,
@@ -20,20 +21,9 @@ import {
   storeFailure,
   type Field,
   type StoreResult,
+  type Store,
 } from '@/lib/store-form';
 
-export interface Store {
-  id: string;
-  name: string;
-  slug: string;
-  description: string | null;
-  email: string | null;
-  phone_number: string | null;
-  store_type: string;
-  is_active: boolean;
-  showFullAddress: boolean;
-  address: Partial<Record<(typeof addressFields)[number], string>> | null;
-}
 const labels: Record<Field, string> = {
   name: 'Store name',
   slug: 'Store URL slug',
@@ -76,7 +66,9 @@ export function StoreForm({
     description: store?.description ?? '',
     email: store?.email ?? '',
     phone: store?.phone_number ?? '',
-    ...store?.address,
+    ...Object.fromEntries(
+      addressFields.map((key) => [key, singleLineInput(store?.address?.[key])])
+    ),
   };
   useEffect(() => {
     if (!focusError.current || !result.error || pending) return;
@@ -98,8 +90,7 @@ export function StoreForm({
     // An unrelated save from an older tab must never republish the address.
     if (store && addressVisibility !== undefined)
       data.set('showFullAddress', String(addressVisibility));
-    const unchanged =
-      store && addressFields.every((k) => data.get(k) === (store.address?.[k] ?? ''));
+    const unchanged = store && addressFields.every((k) => data.get(k) === initial[k]);
     if (unchanged) for (const k of addressFields) data.delete(k);
     const { fields } = readStoreForm(data, store ? 'settings' : detailsOnly ? 'details' : 'create');
     if (!el.checkValidity()) {
@@ -241,7 +232,8 @@ export function StoreForm({
           {result.success}
         </p>
       )}
-      <fieldset className="min-w-0 space-y-5" disabled={pending}>
+      {/* Revalidated defaults and the next edit baseline must advance together. */}
+      <fieldset key={JSON.stringify(store)} className="min-w-0 space-y-5" disabled={pending}>
         <div hidden={!store && step === 2}>
           <ShadcnCard className="space-y-5 p-4 sm:p-6">
             <h2 className="font-display text-lg font-semibold">Store details</h2>

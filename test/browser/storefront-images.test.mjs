@@ -42,7 +42,7 @@ function catalogServer() {
     ['/api/v1/products/kettle', product],
   ]);
   return createServer((req, res) => {
-    const result = pages.get(req.url);
+    const result = pages.get(new URL(req.url, 'http://127.0.0.1').pathname);
     res.writeHead(result ? 200 : 404, { 'content-type': 'application/json' });
     res.end(JSON.stringify(result ?? {}));
   });
