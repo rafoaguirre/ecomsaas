@@ -50,7 +50,10 @@ test('store settings compare and write only edited fields under the same lock', 
       { code: 'PT409' }
     );
     await assert.rejects(
-      edit({ metadata: { showFullAddress: true } }, { metadata: { showFullAddress: true } }),
+      edit(
+        { address: store.address, metadata: { showFullAddress: true } },
+        { metadata: { showFullAddress: true } }
+      ),
       { code: 'PT409' }
     );
     const restored = await edit({ is_active: false }, { is_active: true });
@@ -58,6 +61,29 @@ test('store settings compare and write only edited fields under the same lock', 
     assert.equal(restored.name, 'Tea');
     assert.equal(restored.phone_number, '5555555');
     assert.deepEqual(restored.metadata, saved.metadata);
+
+    // Two tabs start with the same private address. Neither save order may
+    // publish a different address from the one the vendor reviewed.
+    const hidden = { metadata: { showFullAddress: false } };
+    const publish = { metadata: { showFullAddress: true } };
+    const first = { address: { street: 'First' } };
+    const second = { address: { street: 'Second' } };
+    const initial = { address: store.address, ...hidden };
+    await assert.rejects(edit({ address: store.address }, first), { code: '22023' });
+    await assert.rejects(edit(hidden, publish), { code: '22023' });
+    await edit(initial, first);
+    await assert.rejects(edit(initial, publish), { code: 'PT409' });
+    const reviewed = { ...first, ...hidden };
+    await edit(reviewed, publish);
+    await assert.rejects(edit(reviewed, second), { code: 'PT409' });
+    const visible = await edit({ phone_number: '5555555' }, { phone_number: '5557777' });
+    assert.deepEqual(visible.address, first.address);
+    assert.equal(visible.metadata.showFullAddress, true);
+    const privateStore = await edit(publish, hidden);
+    assert.equal(privateStore.metadata.showFullAddress, false);
+    const combined = await edit(reviewed, { ...second, ...publish });
+    assert.deepEqual(combined.address, second.address);
+    assert.equal(combined.metadata.showFullAddress, true);
   } finally {
     await db.close();
   }

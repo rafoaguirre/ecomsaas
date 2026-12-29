@@ -21,7 +21,12 @@ export interface Store {
   store_type: string;
   is_active: boolean;
   showFullAddress: boolean;
-  address: Partial<Record<(typeof addressFields)[number], string>> | null;
+  address: Record<string, unknown> | null;
+}
+// Single-line inputs strip line breaks. Legacy postal codes may be numbers.
+export function singleLineInput(value: unknown) {
+  if (typeof value === 'string') return value.replace(/[\r\n]/g, '');
+  return typeof value === 'number' ? String(value) : '';
 }
 export const addressNotice =
   'By default, only your city, province and country are public. Buyer invoices always include your full business address.';
@@ -75,6 +80,11 @@ export function readStoreForm(data: FormData, mode: 'details' | 'create' | 'sett
   };
   return { payload, fields };
 }
+// Multipart form submissions can turn textarea line feeds into CRLF.
+function comparable(value: string | boolean | null, multiline: boolean) {
+  if (typeof value !== 'string') return value;
+  return (multiline ? value.replace(/\r\n?/g, '\n') : singleLineInput(value)).trim();
+}
 // Compare against what this tab rendered, retaining the raw originals for the
 // database check. Empty optional inputs have always meant "keep the saved value".
 export function storePatch(store: Store, payload: ReturnType<typeof readStoreForm>['payload']) {
@@ -92,20 +102,28 @@ export function storePatch(store: Store, payload: ReturnType<typeof readStoreFor
   for (const key of Object.keys(original) as (keyof typeof original)[]) {
     const value = submitted[key];
     const saved = original[key];
-    if (value !== undefined && value !== (typeof saved === 'string' ? saved.trim() : saved)) {
+    const multiline = key === 'description';
+    if (value !== undefined && comparable(value, multiline) !== comparable(saved, multiline)) {
       changes[key] = value;
       expected[key] = saved;
     }
   }
   const address = payload.address;
-  if (address && addressFields.some((key) => address[key] !== store.address?.[key]?.trim())) {
-    changes.address = { ...store.address, ...address };
-    expected.address = store.address ?? {};
+  if (
+    address &&
+    addressFields.some((key) => address[key] !== singleLineInput(store.address?.[key]).trim())
+  ) {
+    const street2 = store.address?.street2;
+    changes.address =
+      typeof street2 === 'string' && street2.trim() ? { ...address, street2 } : address;
   }
-  if (payload.metadata && payload.metadata.showFullAddress !== store.showFullAddress) {
-    changes.metadata = payload.metadata;
-    expected.showFullAddress = store.showFullAddress;
-  }
+  const visibility = payload.metadata?.showFullAddress;
+  const visibilityChanged = visibility !== undefined && visibility !== store.showFullAddress;
+  if (visibilityChanged) changes.metadata = payload.metadata;
+  // Publishing and editing must agree on which address becomes public.
+  // A vendor can still hide the address after another tab changes it.
+  if (changes.address || visibilityChanged) expected.showFullAddress = store.showFullAddress;
+  if (changes.address || (visibilityChanged && visibility)) expected.address = store.address ?? {};
   return { ...changes, expected };
 }
 export function fieldFailure(fields: FieldErrors): StoreResult {

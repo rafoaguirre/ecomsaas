@@ -26,7 +26,8 @@ Local verification used [buyer](../clients/storefront/src/app/orders/progress.te
 ## Check store edits and list navigation
 
 1. Open **Store Settings** in two tabs. Hide the shop in one, then edit only the phone number in the other. Reload and confirm the shop stays hidden with the new phone number. Repeat with competing phone edits. The second save should show a conflict and preserve the draft.
-2. Use a test shop with at least 21 visible products and 101 orders for one buyer in a single status. Use **Next** and **Previous** in both catalogs and both order histories. Open the extra item on the second page. Use the return link or **Cancel** and check that the second page and the vendor order filter are preserved. Check the vendor dashboard revenue and open an invoice as the buyer.
+2. Start with the full address hidden in both tabs. Change the street in one tab and enable sharing in the other. Try both save orders from a fresh starting state. The second save should report a conflict. Confirm that the new street remains private until the vendor reviews it and opts in.
+3. Use a test shop with at least 21 visible products and 101 orders for one buyer in a single status. Use **Next** and **Previous** in both catalogs and both order histories. Open the extra item on the second page. Use the return link or **Cancel** and check that the second page and the vendor order filter are preserved. Check the vendor dashboard revenue and open an invoice as the buyer.
 
 ## Check vendor onboarding
 

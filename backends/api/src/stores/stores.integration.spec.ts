@@ -39,6 +39,31 @@ describe('Stores integration', () => {
     slugExists: vi.fn(),
   };
 
+  async function rejectedEdit(original: StoreModel, input: unknown) {
+    const request = vi
+      .fn()
+      .mockResolvedValue(
+        Response.json({ code: 'PT409', message: 'Store changed' }, { status: 409 })
+      );
+    vi.stubGlobal('fetch', request);
+    try {
+      const repo = new SupabaseStoreRepository(
+        createSupabaseClient({ url: 'https://store.example.test', key: 'fixture' })
+      );
+      vi.spyOn(repo, 'findById').mockResolvedValue(ok(original));
+      const body = UpdateStoreRequestSchema.parse(input);
+      const result = await new UpdateStore(repo).execute({ id: original.id, ...body });
+      expect(result.isErr() && result.error).toBeInstanceOf(ConcurrencyError);
+      expect(request).toHaveBeenCalledTimes(1);
+      const [url, options] = request.mock.calls[0] ?? [];
+      expect(options.method).toBe('POST');
+      expect(new URL(url).pathname).toBe('/rest/v1/rpc/edit_store_settings');
+      return JSON.parse(options.body);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+
   it.each([true, false])(
     'rejects a save racing a visibility change from %s',
     async (showFullAddress) => {
@@ -47,38 +72,40 @@ describe('Stores integration', () => {
         metadata: { ...storeData.metadata, showFullAddress },
         phoneNumber: '1111111',
       });
-      const request = vi
-        .fn()
-        .mockResolvedValue(
-          Response.json({ code: 'PT409', message: 'Store changed' }, { status: 409 })
-        );
-      vi.stubGlobal('fetch', request);
-      try {
-        const repo = new SupabaseStoreRepository(
-          createSupabaseClient({ url: 'https://store.example.test', key: 'fixture' })
-        );
-        vi.spyOn(repo, 'findById').mockResolvedValue(ok(original));
-        const body = UpdateStoreRequestSchema.parse({
-          phoneNumber: '2222222',
-          expected: { phoneNumber: null },
-          metadata: { ...original.metadata, showFullAddress: !showFullAddress },
-        });
-        const result = await new UpdateStore(repo).execute({ id: original.id, ...body });
-        const [url, options] = request.mock.calls[0] ?? [];
-        expect(options.method).toBe('POST');
-        expect(new URL(url).pathname).toBe('/rest/v1/rpc/edit_store_settings');
-        expect(JSON.parse(options.body)).toEqual({
-          p_id: original.id,
-          p_vendor_profile_id: original.vendorProfileId,
-          p_expected: { phone_number: null, metadata: { showFullAddress } },
-          p_changes: { phone_number: '2222222', metadata: { showFullAddress: !showFullAddress } },
-        });
-        expect(result.isErr() && result.error).toBeInstanceOf(ConcurrencyError);
-      } finally {
-        vi.unstubAllGlobals();
-      }
+      const rpc = await rejectedEdit(original, {
+        phoneNumber: '2222222',
+        expected: { phoneNumber: null },
+        metadata: { ...original.metadata, showFullAddress: !showFullAddress },
+      });
+      expect(rpc).toEqual({
+        p_id: original.id,
+        p_vendor_profile_id: original.vendorProfileId,
+        p_expected: {
+          phone_number: null,
+          metadata: { showFullAddress },
+          ...(!showFullAddress && { address: original.address }),
+        },
+        p_changes: { phone_number: '2222222', metadata: { showFullAddress: !showFullAddress } },
+      });
     }
   );
+
+  it.each([
+    { address: { ...storeData.address, city: 'Montreal' } },
+    { metadata: { showFullAddress: true } },
+  ])('compares the address and its visibility together for %j', async (changes) => {
+    const original = StoreModel.fromData({
+      ...storeData,
+      metadata: { showFullAddress: true },
+    });
+    const address = { ...storeData.address, city: 'Ottawa' };
+    const rpc = await rejectedEdit(original, {
+      ...changes,
+      expected: { address, showFullAddress: false },
+    });
+    expect(rpc.p_expected).toEqual({ address, metadata: { showFullAddress: false } });
+    expect(rpc.p_changes).toEqual(changes);
+  });
 
   it('does not write the joined vendor name when a client returns store metadata', async () => {
     const original = StoreModel.fromData(storeData);

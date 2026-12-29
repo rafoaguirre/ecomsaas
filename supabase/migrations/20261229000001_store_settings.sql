@@ -1,4 +1,4 @@
--- Compare only edited fields, under the same row lock as the write. An older
+-- Compare edited fields and their dependencies under the write lock. An older
 -- settings tab can still save its phone number after a deactivation.
 -- PT409 returns a conflict directly. PostgREST retries serialization failures
 -- (40001), but retrying a stale field comparison cannot resolve the conflict.
@@ -18,14 +18,24 @@ begin
     raise exception 'Store changed' using errcode = 'PT409';
   end if;
 
-  for field in select jsonb_object_keys(p_changes) loop
+  -- Never publish an address from a different tab without reviewing it.
+  if jsonb_typeof(p_expected) is distinct from 'object'
+    or (p_changes ? 'address' and p_expected #> '{metadata,showFullAddress}' is null)
+    or (p_changes #> '{metadata,showFullAddress}' = 'true'::jsonb and not p_expected ? 'address')
+  then
+    raise exception 'Missing store edit baseline' using errcode = '22023';
+  end if;
+
+  for field in select jsonb_object_keys(p_expected || p_changes) loop
     if field not in ('name','description','email','phone_number','phone_country_code',
         'address','store_type','is_active','operating_hours','metadata')
        or (p_expected ? field) is not true then
       raise exception 'Invalid store edit' using errcode = '22023';
     end if;
     if field = 'metadata' then
-      for setting in select jsonb_object_keys(p_changes->field) loop
+      for setting in select jsonb_object_keys(
+        (p_expected->field) || coalesce(p_changes->field, '{}'::jsonb)
+      ) loop
         actual := coalesce(current_store.metadata->setting, 'null'::jsonb);
         -- Only an explicit boolean true makes the address public.
         if setting = 'showFullAddress' then

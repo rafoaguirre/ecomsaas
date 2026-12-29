@@ -4,7 +4,7 @@ import { json } from 'node:stream/consumers';
 import test from 'node:test';
 import { openAccount } from './web-fixture.mjs';
 
-test('a phone edit in a stale tab cannot reactivate a store', async (t) => {
+async function openSettings(t, overrides = {}) {
   const store = {
     id: randomUUID(),
     name: 'Sample shop',
@@ -22,6 +22,7 @@ test('a phone edit in a stale tab cannot reactivate a store', async (t) => {
       postalCode: 'A1A1A1',
       country: 'CA',
     },
+    ...overrides,
   };
   const updates = [];
   async function handle(req, { pathname }, send) {
@@ -31,15 +32,22 @@ test('a phone edit in a stale tab cannot reactivate a store', async (t) => {
     if (body.phoneNumber && body.expected?.phoneNumber !== store.phone_number) return send({}, 409);
     store.is_active = body.isActive ?? store.is_active;
     store.phone_number = body.phoneNumber ?? store.phone_number;
+    store.address = body.address ?? store.address;
     send(store);
   }
   const { origin, page } = await openAccount(t, 'vendor', handle, { store });
+  return { origin, page, store, updates };
+}
+
+async function save(tab) {
+  await tab.getByRole('button', { name: 'Save changes' }).click();
+  await tab.locator('form [role=status]').waitFor();
+}
+
+test('a phone edit in a stale tab cannot reactivate a store', async (t) => {
+  const { origin, page, store, updates } = await openSettings(t);
   const stale = await page.context().newPage();
   const active = (tab) => tab.getByRole('checkbox', { name: 'Store is active' });
-  async function save(tab) {
-    await tab.getByRole('button', { name: 'Save changes' }).click();
-    await tab.locator('form [role=status]').waitFor();
-  }
   for (const tab of [page, stale]) {
     await tab.goto(origin + '/dashboard/settings');
     assert.equal(await active(tab).isChecked(), true);
@@ -73,4 +81,36 @@ test('a phone edit in a stale tab cannot reactivate a store', async (t) => {
   assert.equal(await draft.inputValue(), '9025550999');
   assert.equal(store.phone_number, number);
   assert.equal(updates.length, 3);
+});
+
+test('a vendor can save a phone first and complete a legacy address later', async (t) => {
+  const address = {
+    street: '1 Main',
+    street2: null,
+    province: 'NY',
+    postalCode: 10001,
+    country: 'US',
+  };
+  const { origin, page, updates } = await openSettings(t, {
+    description: 'First line\nSecond line',
+    address,
+  });
+  await page.goto(origin + '/dashboard/settings');
+  assert.equal(await page.getByLabel('Postal code').inputValue(), '10001');
+  await page.getByLabel('Phone number').fill('2125550123');
+  await save(page);
+  assert.deepEqual(updates, [{ phoneNumber: '2125550123', expected: { phoneNumber: null } }]);
+
+  await page.getByLabel('City').fill('New York');
+  await save(page);
+  assert.deepEqual(updates[1], {
+    address: {
+      street: '1 Main',
+      city: 'New York',
+      province: 'NY',
+      postalCode: '10001',
+      country: 'US',
+    },
+    expected: { address, showFullAddress: false },
+  });
 });

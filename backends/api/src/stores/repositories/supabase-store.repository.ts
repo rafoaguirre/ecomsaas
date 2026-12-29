@@ -77,12 +77,16 @@ function settingsPatch(store: StoreModel, { previous, changes, expected }: Store
   const metadata = { ...changes.metadata };
   delete metadata.vendorName;
   const keys = Object.keys(metadata);
+  if (keys.length) patch.metadata = metadata;
+  // Publishing an address and changing it depend on the same reviewed pair.
+  // Hiding it remains possible even if the address has changed.
+  if (metadata.showFullAddress === true) baseline.address = expected?.address ?? previous.address;
+  if (changes.address && !keys.includes('showFullAddress')) keys.push('showFullAddress');
   if (keys.length) {
     const saved: Record<string, unknown> = {
       ...previous.metadata,
       showFullAddress: expected?.showFullAddress ?? previous.metadata.showFullAddress === true,
     };
-    patch.metadata = metadata;
     baseline.metadata = Object.fromEntries(keys.map((key) => [key, saved[key] ?? null]));
   }
   return { p_changes: patch, p_expected: baseline };
