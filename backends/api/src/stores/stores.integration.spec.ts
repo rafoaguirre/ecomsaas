@@ -50,7 +50,7 @@ describe('Stores integration', () => {
       const request = vi
         .fn()
         .mockResolvedValue(
-          Response.json({ code: '40001', message: 'Store changed' }, { status: 409 })
+          Response.json({ code: 'PT409', message: 'Store changed' }, { status: 409 })
         );
       vi.stubGlobal('fetch', request);
       try {

@@ -14,7 +14,7 @@ The deployment branch includes fixes for Terraform secret identities, GitHub
 OIDC trust and CI promotion, domain/TLS routing, runtime dependency packaging,
 Portainer Redis wiring, payment-recovery transactions, and notification lease
 recovery. Regression coverage includes application failure paths, PostgreSQL
-recovery/RPC-permission checks, Terraform wiring, and image-publication ordering.
+recovery and permissions, [store conflicts over PostgREST](../test/db/cli-install.sh), Terraform wiring, and image-publication ordering.
 Actual API and worker images have been started and exercised, including HTTP
 startup, Redis-backed consumption, restart, and duplicate-delivery paths using
 synthetic external-service credentials. Terraform validation and PostgreSQL

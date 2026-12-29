@@ -250,9 +250,11 @@ binary even if a different version is installed globally. The backend image
 checks reject the CLI and its native packages. Older CLI versions can
 [misread SQL identifiers containing `atomic`](https://github.com/supabase/cli/issues/5020)
 and fail with SQLSTATE 42601. Run `pnpm test:db-cli` from the root to rehearse a
-clean installation, TLS verification, upgrade and repeat push using a disposable
-local PostgreSQL 17 container. This test requires Bash, Python 3.10+, OpenSSL
-with `-addext` support and local Docker.
+clean installation, TLS verification, upgrade and repeat push using disposable
+local PostgreSQL 17 and PostgREST 14.3 containers. The test also submits two
+competing store edits over HTTP and checks that the second returns a conflict
+without overwriting the first. Use a clean checkout of the migration files,
+Bash, Python 3.10+, OpenSSL with `-addext` support and local Docker.
 
 #### Upgrade an existing project
 
@@ -335,7 +337,7 @@ pnpm run supabase db push --linked --skip-vault
 
 Apply all pending migrations through [commerce readiness](supabase/migrations/20261229000002_commerce_readiness.sql). Start the matching API and worker before the clients, then reload any open settings tabs. The [store edit migration](supabase/migrations/20261229000001_store_settings.sql) lets two tabs save different fields and rejects conflicting edits to the same field.
 
-The API and worker check `backend_ready_20261229()` on startup. The probe checks the previous backend contract, store edits and the authenticated functions used for product visibility, buyer invoices and vendor revenue. Keep earlier probes for image rollback. [Portainer deployment](docs/PORTAINER_DEPLOYMENT.md#verify-and-update) checks the new probe before updating the stack.
+The API and worker check `backend_ready_20261229()` on startup. The probe checks the previous backend contract and the function, table and column permissions needed for store edits, product visibility, buyer invoices and vendor revenue. Keep earlier probes for image rollback. [Portainer deployment](docs/PORTAINER_DEPLOYMENT.md#verify-and-update) checks the new probe before updating the stack.
 
 Earlier storefronts rely on direct store reads for invoices, and earlier APIs always return the full address. [Check seller address visibility](docs/PORTFOLIO_DEMO.md#check-seller-address-visibility) before accepting orders.
 

@@ -1,5 +1,7 @@
 -- Compare only edited fields, under the same row lock as the write. An older
 -- settings tab can still save its phone number after a deactivation.
+-- PT409 returns a conflict directly. PostgREST retries serialization failures
+-- (40001), but retrying a stale field comparison cannot resolve the conflict.
 create function public.edit_store_settings(
   p_id uuid, p_vendor_profile_id uuid, p_expected jsonb, p_changes jsonb
 ) returns public.stores language plpgsql security invoker set search_path = pg_catalog as $$
@@ -13,7 +15,7 @@ begin
   select * into current_store from public.stores
     where id = p_id and vendor_profile_id = p_vendor_profile_id for update;
   if not found then
-    raise exception 'Store changed' using errcode = '40001';
+    raise exception 'Store changed' using errcode = 'PT409';
   end if;
 
   for field in select jsonb_object_keys(p_changes) loop
@@ -30,11 +32,11 @@ begin
           actual := to_jsonb(actual = 'true'::jsonb);
         end if;
         if actual is distinct from p_expected->field->setting then
-          raise exception 'Store changed' using errcode = '40001';
+          raise exception 'Store changed' using errcode = 'PT409';
         end if;
       end loop;
     elsif to_jsonb(current_store)->field is distinct from p_expected->field then
-      raise exception 'Store changed' using errcode = '40001';
+      raise exception 'Store changed' using errcode = 'PT409';
     end if;
   end loop;
 

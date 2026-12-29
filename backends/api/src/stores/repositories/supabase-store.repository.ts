@@ -253,7 +253,7 @@ export class SupabaseStoreRepository implements StoreRepository, InitialStoreRep
       .select('*, vendor_profiles!inner(business_name)')
       .single<StoreRow>();
 
-    if (error?.code === '40001')
+    if (error?.code === 'PT409')
       return err(new ConcurrencyError('Store changed. Reload before saving.'));
     if (error?.code === '23505') return err(new ConcurrencyError('Record already exists'));
     if (error || !data)

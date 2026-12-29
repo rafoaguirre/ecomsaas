@@ -32,7 +32,7 @@ test('store settings compare and write only edited fields under the same lock', 
       await db.exec('reset role');
     }
     await db.exec('set role service_role');
-    await assert.rejects(edit({}, {}, randomUUID()), { code: '40001' });
+    await assert.rejects(edit({}, {}, randomUUID()), { code: 'PT409' });
     await assert.rejects(edit({}, { is_active: true }), { code: '22023' });
     await assert.rejects(edit({ slug: 'tea' }, { slug: 'new' }), { code: '22023' });
 
@@ -47,11 +47,11 @@ test('store settings compare and write only edited fields under the same lock', 
     // A conflict in any field must reject the entire edit.
     await assert.rejects(
       edit({ name: 'Tea', phone_number: null }, { name: 'Stale', phone_number: '9999999' }),
-      { code: '40001' }
+      { code: 'PT409' }
     );
     await assert.rejects(
       edit({ metadata: { showFullAddress: true } }, { metadata: { showFullAddress: true } }),
-      { code: '40001' }
+      { code: 'PT409' }
     );
     const restored = await edit({ is_active: false }, { is_active: true });
     assert.equal(restored.is_active, true);

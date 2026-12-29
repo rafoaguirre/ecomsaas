@@ -3,6 +3,38 @@
 create function public.backend_ready_20261229() returns boolean
 language sql stable security invoker set search_path = pg_catalog as $$
   select public.backend_ready_20261226()
+    and has_schema_privilege('authenticated', 'public', 'USAGE')
+    -- RLS calls auth.uid(). Look up its OID without requiring the service
+    -- role to access the managed auth schema.
+    and exists (
+      select from pg_proc
+      where pronamespace = to_regnamespace('auth') and proname = 'uid' and pronargs = 0
+        and has_function_privilege('authenticated', oid, 'EXECUTE')
+    )
+    -- Order detail embeds all line items. API repositories read complete rows.
+    and has_table_privilege('authenticated', 'public.orders', 'SELECT')
+    and has_table_privilege('authenticated', 'public.order_items', 'SELECT')
+    and has_table_privilege(current_user, 'public.vendor_profiles', 'SELECT')
+    and has_table_privilege(current_user, 'public.stores', 'SELECT')
+    and has_table_privilege(current_user, 'public.products', 'SELECT')
+    -- Accept column grants for dashboard projections and the invoker's update.
+    and not exists (
+      select from (values
+        ('authenticated', 'public.vendor_profiles', 'SELECT', array[
+          'id', 'user_id', 'verification_status', 'onboarding_completed']),
+        ('authenticated', 'public.stores', 'SELECT', array[
+          'id', 'vendor_profile_id', 'name', 'slug', 'description', 'email', 'phone_number',
+          'store_type', 'is_active', 'address', 'metadata', 'created_at']),
+        ('authenticated', 'public.products', 'SELECT', array[
+          'id', 'store_id', 'name', 'slug', 'description', 'images', 'price_amount', 'price_currency',
+          'availability', 'is_active', 'tags', 'inventory', 'created_at', 'updated_at']),
+        (current_user, 'public.stores', 'UPDATE', array[
+          'name', 'description', 'email', 'phone_number', 'phone_country_code', 'address',
+          'store_type', 'is_active', 'operating_hours', 'metadata'])
+      ) as required(role_name, table_name, action, columns)
+      cross join lateral unnest(required.columns) as field(column_name)
+      where has_column_privilege(role_name, table_name, column_name, action) is not true
+    )
     and has_function_privilege('authenticated',
       to_regprocedure('public.buyer_store(public.orders)'), 'EXECUTE') is true
     and has_function_privilege('authenticated',
