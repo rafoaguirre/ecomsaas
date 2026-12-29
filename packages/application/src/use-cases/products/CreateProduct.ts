@@ -2,6 +2,14 @@ import { ProductModel, NotFoundError, ValidationError, err } from '@ecomsaas/dom
 import type { CreateProductInput, Result } from '@ecomsaas/domain';
 import type { ProductRepository, StoreRepository } from '../../ports';
 
+/** A prerequisite lookup failed before any product write was attempted. */
+export class ProductCreationCheckError extends Error {
+  constructor() {
+    super('Could not verify product details');
+    this.name = 'ProductCreationCheckError';
+  }
+}
+
 /**
  * CreateProduct Use Case
  *
@@ -42,30 +50,32 @@ export class CreateProduct {
    * @returns Result with ProductModel if successful, Error if validation fails
    */
   async execute(input: CreateProductInput): Promise<Result<ProductModel, Error>> {
-    // 1. Verify store exists
-    const storeResult = await this.storeRepository.findById(input.storeId);
-    if (storeResult.isErr()) {
-      return err(new NotFoundError('Store', input.storeId));
-    }
-
-    // 2. Check slug uniqueness within the store
-    const slugExists = await this.productRepository.slugExists(input.storeId, input.slug);
-    if (slugExists) {
-      return err(
-        new ValidationError(`Product slug '${input.slug}' is already taken in this store`, {
-          field: 'slug',
-        })
-      );
-    }
-
-    // 3. Create the product model (domain validation happens here)
     try {
-      const product = ProductModel.create(input);
+      const storeResult = await this.storeRepository.findById(input.storeId);
+      if (storeResult.isErr()) {
+        return err(new NotFoundError('Store', input.storeId));
+      }
 
-      // 4. Persist the product
-      return this.productRepository.save(product);
+      const slugExists = await this.productRepository.slugExists(input.storeId, input.slug);
+      if (slugExists) {
+        return err(
+          new ValidationError(`Product slug '${input.slug}' is already taken in this store`, {
+            field: 'slug',
+          })
+        );
+      }
+    } catch {
+      return err(new ProductCreationCheckError());
+    }
+
+    let product: ProductModel;
+    try {
+      product = ProductModel.create(input);
     } catch (error) {
       return err(error as Error);
     }
+
+    // A save can throw after the insert committed. Keep it outside the pre-insert checks.
+    return this.productRepository.save(product);
   }
 }

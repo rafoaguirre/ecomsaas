@@ -48,6 +48,10 @@ describe('Product images (HTTP)', () => {
     return request(test.app.getHttpServer()).post(path).set('Authorization', authHeader());
   }
 
+  function createWithImage() {
+    return create().field('product', JSON.stringify(product)).attach('image', png, 'photo.png');
+  }
+
   beforeAll(async () => {
     png = await sharp({ create: { width: 3, height: 2, channels: 3, background: 'green' } })
       .png()
@@ -58,6 +62,7 @@ describe('Product images (HTTP)', () => {
     test = await start(true);
     vi.clearAllMocks();
     findById.mockResolvedValue(ok(store));
+    objects.delete.mockResolvedValue(undefined);
   });
 
   afterEach(async () => test?.close());
@@ -105,18 +110,56 @@ describe('Product images (HTTP)', () => {
     expect(catalog.body.images).toEqual([{ src: publicBase + '/' + key, main: true }]);
   });
 
-  it('cleans up a duplicate slug race and never deletes an object on an uncertain commit', async () => {
+  it.each(['store', 'slug'])(
+    'discards the new upload when the %s lookup throws before insert',
+    async (lookup) => {
+      const db = test.supabaseClient.__queryBuilder;
+      if (lookup === 'store') {
+        // Ownership succeeds before upload. The create use case checks the store again.
+        findById
+          .mockResolvedValueOnce(ok(store))
+          .mockRejectedValueOnce(new Error('private lookup'));
+      } else {
+        db.returns.mockResolvedValueOnce({ data: null, error: { message: 'private lookup' } });
+      }
+
+      const res = await createWithImage().expect(500);
+
+      expect(res.body.message).toBe('Internal server error');
+      expect(res.text).not.toContain('private lookup');
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(objects.put).toHaveBeenCalledTimes(1);
+      expect(objects.delete).toHaveBeenCalledExactlyOnceWith(objects.put.mock.calls[0]![0]);
+    }
+  );
+
+  it.each(['throws', 'returns'])(
+    'keeps the upload when the insert %s a transport error',
+    async (outcome) => {
+      const db = test.supabaseClient.__queryBuilder;
+      if (outcome === 'throws') {
+        db.single.mockRejectedValueOnce(new Error('lost insert response'));
+      } else {
+        db.single.mockResolvedValueOnce({ data: null, error: { code: 'transport' } });
+      }
+      await createWithImage().expect(500);
+      expect(db.insert).toHaveBeenCalledTimes(1);
+      expect(objects.put).toHaveBeenCalledTimes(1);
+      expect(objects.delete).not.toHaveBeenCalled();
+    }
+  );
+
+  it('preserves the duplicate slug error if deleting the rejected upload fails', async () => {
     const db = test.supabaseClient.__queryBuilder;
-    const save = () =>
-      create().field('product', JSON.stringify(product)).attach('image', png, 'photo.png');
-    objects.delete.mockResolvedValue(undefined);
+    objects.delete.mockRejectedValueOnce(new Error('cleanup failed'));
     db.single.mockResolvedValueOnce({ data: null, error: { code: '23505' } });
-    await save().expect(400);
+    const res = await createWithImage().expect(400);
+    expect(res.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'Product already exists.',
+    });
+    expect(res.text).not.toContain('cleanup failed');
     expect(objects.delete).toHaveBeenCalledExactlyOnceWith(objects.put.mock.calls[0]![0]);
-    db.single.mockResolvedValueOnce({ data: null, error: { code: 'transport' } });
-    await save().expect(500);
-    expect(objects.put).toHaveBeenCalledTimes(2);
-    expect(objects.delete).toHaveBeenCalledTimes(1);
   });
 
   it('replaces the main image under the catalog lock and preserves the rest of the gallery', async () => {
