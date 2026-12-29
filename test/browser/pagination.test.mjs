@@ -12,8 +12,10 @@ function slicePage(rows, params) {
 async function roundTrip(page, prefix, size, { open, back }) {
   const second = new URL(page.url());
   second.searchParams.set('offset', String(size));
-  const last = page.getByText(prefix + size, { exact: true });
-  const extra = page.getByText(prefix + (size + 1), { exact: true });
+  // A streamed route can briefly contain a hidden copy during hydration.
+  const row = (index) => page.getByText(prefix + index, { exact: true }).filter({ visible: true });
+  const last = row(size);
+  const extra = row(size + 1);
   const next = page.getByRole('link', { name: /Next/ });
   await last.waitFor();
   assert.equal(await extra.count(), 0);
