@@ -1,167 +1,35 @@
-# Agent Guide (Shared for Copilot and Codex)
+# Shared engineering guide
 
-This document is the shared instruction source for AI coding agents working in this repository.
+Use the [root workspace map](../AGENTS.md#find-the-owner) to select the relevant guides. The user’s task and explicit constraints come first. These rules apply across the repository. Local guides add detail for their subtree, with the closest guide taking precedence among local guides. Copilot files point to the same instructions. Flag contradictions and verify behavior against the checked-out source, tests and manifests.
 
-## Scope and Precedence
+## Clean Architecture and SOLID
 
-1. User request and explicit task constraints
-2. This guide (`docs/AGENT_GUIDE.md`)
-3. Tool-specific wrappers:
-   - `.github/copilot-instructions.md`
-   - `AGENTS.md`
-4. Package-level overrides in `packages/*/.github/copilot-instructions.md`
+EcomSaaS has a modular API, an optional worker and two Next.js apps. See the [architecture](ARCHITECTURE.md#system-architecture) for runtime paths and [decisions](DECISIONS.md) for rationale. Use the [active milestones](IMPLEMENTATION_PLAN.md#active-delivery-milestones) for sequencing. Historical schedules and parked features are not implementation evidence. Check [workspace membership](../pnpm-workspace.yaml) and manifests. Do not import planned packages unless the task creates them. Keep refactoring focused on the requested workflow.
 
-## Repository Reality
+- Keep business rules in domain models, orchestration behind narrow application ports, and I/O in adapters. Wire concrete dependencies in Nest modules and worker startup. Keep DTOs free of business behavior.
+- In production TypeScript, use declared `@ecomsaas/*` exports across workspaces and keep relative imports inside `src`. Production `domain` has no runtime dependencies. `contracts` and `application` can each import only `domain` outside their own sources. Check the [dependency rules](../scripts/ops/tests/architecture.test.mjs) and [ESLint restrictions](../eslint.config.js) before adding imports.
+- Follow existing focused use cases and extension points. Check that every adapter still fulfills the port, including failure, retry and concurrency semantics. Test the behavior in addition to checking import direction. Extend boundary checks when introducing a workspace.
+- For a wire change, compare the DTO, parser, API mapper and consumers. For a database change, check direct client queries, roles, RPC callers and deployment readiness. For a job, check both producers and consumers. Change only the affected pieces.
 
-Implemented workspaces:
+## Validate from the repository root
 
-- `packages/domain`
-- `packages/contracts`
-- `packages/application`
-- `packages/validation`
-- `packages/infrastructure`
-- `packages/api-client`
-- `packages/ui`
-- `backends/api`
-- `clients/storefront`
-- `clients/vendor`
-- `backends/worker` (standalone Node.js background worker)
-- `tools/db` (operator and CI migration tooling, excluded from runtime images)
-- `blockchain/contracts` (Foundry scaffold)
-- `infra/terraform` (GCP demo + scale reference deployments and shared modules)
-- `infra/docker`
-- `infra/scripts`
+Use the Node version in [`.nvmrc`](../.nvmrc) and the pnpm version in [`package.json`](../package.json). Install with `pnpm install --frozen-lockfile`. Paths in local guides are relative to the guide. Run commands from the repository root.
 
-Planned but not yet created:
+1. Run the focused checks in the relevant guides. A direct `pnpm --filter` script does not build upstream packages automatically. Build dependencies first on a clean checkout, for example `pnpm --filter @ecomsaas/api... build`. Rebuild changed packages before testing consumers of `dist`.
+2. For non-trivial code changes, run `pnpm build`, `pnpm type-check`, `pnpm test` and `pnpm lint`. The full workspace includes [Foundry](../blockchain/contracts/AGENTS.md). Run `node --test scripts/ops/tests/architecture.test.mjs` for architecture and dependency checks.
+3. Check [CI](../.github/workflows/ci.yml) for additional suites. API e2e, browser, SQL, Docker and delivery checks run separately from `pnpm test`. For browser changes, build both clients first and run `node --test test/browser/*.test.mjs` with Chrome and the local fixtures. Treat [commerce benchmarks](COMMERCE_BENCHMARKS.md) as opt-in local tests with simulated payments. Separate in-memory results from HTTP results and hosted capacity.
+4. For documentation-only work, verify paths, anchors, commands and claims against source. Check the changed Markdown with Prettier and run `git diff --check`.
 
-- `packages/utils`
-- `packages/config`
-- `backends/mcp`
+For every change, report what ran, what failed or was skipped, and why.
 
-Do not add imports from planned packages unless the task explicitly creates them.
+## Operational boundaries
 
-## Architecture Guardrails
+- Use placeholders in examples. Keep real credentials, tokens, personal data and key material out of source, logs, fixtures, build contexts and reports. Load only explicitly allowed settings. Preserve [Gitleaks scanning](../.github/workflows/ci.yml) and narrowly justify any [allowlist](../.gitleaks.toml) exception. Treat exposed credentials as compromised, arrange immediate rotation and follow [security reporting](../SECURITY.md).
+- For checkout, order access, throttling and logging changes, follow [commerce verification](M3_SECURITY_VERIFICATION.md) and [restricted diagnostics](CHECKOUT_DIAGNOSTICS.md). Use server-issued request IDs and opaque links. Never log raw URLs, requests, payment data or provider exceptions.
+- Use isolated fixtures for validation. Keep real migrations, publishing, deployment, email delivery and alert routing separate from local checks. Follow the relevant runbook for an authorized operation.
 
-- Follow Clean Architecture dependency direction:
-  - `domain` (innermost, no runtime deps)
-  - `contracts` depends on `domain`
-  - outer layers depend inward only
-- Domain code must not import framework/runtime concerns (NestJS, Next.js, DB clients, HTTP, UI).
-- Keep business logic out of DTO packages.
-- Use workspace package imports across package boundaries (no deep relative cross-package imports).
+## Keep guidance accurate
 
-## SOLID Application (Practical)
-
-Use SOLID as decision guidance, especially in shared packages (`domain`, `contracts`, `application`):
-
-- **Single Responsibility (S):**
-  - Keep classes/modules focused (one reason to change).
-  - Avoid mixing business rules, transport concerns, and infra concerns in one unit.
-- **Open/Closed (O):**
-  - Prefer extension via new use cases, adapters, and composition over editing core stable logic.
-  - Add behavior with new modules instead of branching core domain paths repeatedly.
-- **Liskov Substitution (L):**
-  - Implementations of shared interfaces must preserve expected behavior and invariants.
-  - Do not create adapters/models that silently weaken contracts.
-- **Interface Segregation (I):**
-  - Prefer small, focused ports/interfaces.
-  - Avoid “god interfaces” that force consumers to depend on methods they do not use.
-- **Dependency Inversion (D):**
-  - Inner layers depend on abstractions (ports), not concrete frameworks/services.
-  - Infrastructure implements ports; application/domain define behavior contracts.
-
-### SOLID Review Checklist
-
-When reviewing PRs touching shared packages, validate:
-
-- Does each new class/module have a single clear purpose?
-- Are interfaces minimal and consumer-focused?
-- Are dependencies pointing inward per Clean Architecture?
-- Is new behavior added via extension/composition rather than invasive core edits?
-- Are invariants/contracts preserved across implementations?
-
-### Forbidden Import Rules
-
-- `packages/domain/**`:
-  - MUST NOT import from:
-    - `@nestjs/*`
-    - `next/*`
-    - `react`
-    - `react-dom`
-    - `express`
-    - `@supabase/*`
-    - `@ecomsaas/contracts`
-    - any future outer-layer `@ecomsaas/*` package
-  - MUST keep runtime dependencies empty (dev tooling only).
-- `packages/contracts/**`:
-  - MAY import only from:
-    - `@ecomsaas/domain`
-    - `@ecomsaas/domain/*`
-  - MUST NOT import from framework/runtime layers or app workspaces.
-
-### Boundary Enforcement
-
-- Root `eslint.config.js` uses `no-restricted-imports` for production source in `domain`, `contracts`, `application`, and `infrastructure`. Workspace lint runs these checks in CI.
-- Preserve inward dependencies when adding packages, adapters, or import paths. Extend the rules when a new workspace introduces another boundary.
-- Run `node --test scripts/ops/tests/architecture.test.mjs` for production TypeScript import direction, declared package dependencies, public exports and cycles. Review behavioral coupling separately.
-- Nest modules and worker startup are composition roots and may construct concrete adapters. Keep reusable business workflows behind application ports.
-
-### Current Delivery Priorities
-
-Use [the active roadmap](IMPLEMENTATION_PLAN.md#active-delivery-milestones) for delivery order. Complete release proof, durable checkout, essential observability, and a polished commerce journey before expanding the read-only copilot. Keep Supabase Auth, the modular API, and the optional worker. Extract focused application use cases while improving real workflows, and avoid speculative packages or infrastructure tracks.
-
-## Change Workflow (Definition of Done)
-
-For non-trivial code changes, complete all of these before finishing:
-
-1. Implement code changes.
-2. Update docs affected by behavior or project-state changes.
-3. Run validation commands:
-   - `pnpm build`
-   - `pnpm type-check`
-   - `pnpm test`
-   - `pnpm lint`
-4. Report what passed/failed and why.
-
-If any step cannot run, state that explicitly.
-
-## Files and Paths to Treat as Generated
-
-Avoid manual edits to generated outputs unless the task explicitly requests it:
-
-- `**/dist/**`
-- `**/.next/**`
-- `**/out/**`
-- `**/.turbo/**`
-- `**/*.tsbuildinfo`
-- `blockchain/contracts/out/**`
-- `blockchain/contracts/cache/**`
-
-Prefer editing source files under `src/` and config files at workspace roots.
-
-## Documentation Hygiene
-
-- Keep implementation status current in:
-  - `docs/IMPLEMENTATION_PLAN.md`
-  - `.github/copilot-instructions.md`
-  - `README.md` (when user-facing scope changes)
-- Avoid hard-coded test counts in multiple files unless updated together.
-- When status changes, include concrete workspace/file evidence in updates.
-
-## Secrets and Security Hygiene
-
-- Never commit real secrets, credentials, private keys, or live tokens.
-- Use placeholders in examples (`<your-key>`, `env(VAR_NAME)`) and `.env.example` files.
-- Do not paste secret values into docs, tests, seed files, comments, or commit messages.
-- Keep secret loading explicit and allow-listed (no bulk export of all provider secrets).
-- CI secret scanning is enforced with Gitleaks:
-  - Workflow: `.github/workflows/ci.yml` (`secret-scan` job)
-  - Config: `.gitleaks.toml`
-- If a false positive is discovered, prefer narrow regex allowlist entries with an explanation in PR notes.
-- If a real secret is exposed, treat it as compromised: rotate it and remove it from history/process immediately.
-
-## Commit and PR Conventions
-
-- Follow Conventional Commits with required scope.
-- Use `docs/COMMIT_GUIDE.md` as authoritative reference.
-- Keep commits logically scoped; avoid mixing unrelated refactors.
+- Edit sources and configuration. Leave `dist`, `.next`, `out`, `.turbo`, `*.tsbuildinfo` and Foundry cache outputs to the build tools.
+- Update behavior docs with the change, [the implementation plan](IMPLEMENTATION_PLAN.md) when project status changes, and the [README](../README.md) when user-facing scope changes. Link evidence instead of copying milestone status or test counts into instructions.
+- Keep shared rules here and workspace rules with their source. Add a deeper guide only when the subtree has distinct decisions or checks that would be easy to miss. Link it from its parent. Keep [commits](COMMIT_GUIDE.md) logically scoped and use Conventional Commits with a scope.

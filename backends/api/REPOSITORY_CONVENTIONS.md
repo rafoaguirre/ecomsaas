@@ -11,26 +11,24 @@ StoreRepository (interface) ←── SupabaseStoreRepository (concrete)
 ProductRepository           ←── SupabaseProductRepository
 UserRepository              ←── SupabaseUserRepository
 VendorProfileRepository     ←── SupabaseVendorProfileRepository
-OrderRepository             ←── (future)
+OrderRepository             ←── SupabaseOrderRepository
 ```
 
 - **Ports** live in `packages/application/src/ports/` and define persistence contracts.
-- **Adapters** live in `backends/api/src/<module>/repositories/` and implement the ports using Supabase.
+- Feature repositories live in `src/<module>/repositories/`. Checkout also has [payment](src/checkout/supabase-payment.repository.ts) and [webhook](src/checkout/supabase-webhook-event-log.ts) adapters directly under `src/checkout/`.
 - Application use cases depend on port interfaces, never on concrete adapters.
 
 ## Return Type Conventions
 
-| Operation            | Return Type                    | Rationale                                   |
-| -------------------- | ------------------------------ | ------------------------------------------- |
-| Find by ID/slug      | `Result<Model, NotFoundError>` | "Not found" is an expected business outcome |
-| List/query           | `Model[]`                      | Empty array is the natural zero-value       |
-| Save (create/update) | `Result<Model, Error>`         | Persistence failures are recoverable        |
-| Delete               | `Result<void, Error>`          | Persistence failures are recoverable        |
-| Existence check      | `boolean`                      | Simple predicate                            |
+| Operation            | Return Type                                     | Rationale                                    |
+| -------------------- | ----------------------------------------------- | -------------------------------------------- |
+| Find by ID/slug      | `Result<Model, NotFoundError>`                  | "Not found" is an expected business outcome  |
+| List/query           | `Model[]` or `{ data: Model[], total: number }` | Follow the port and preserve filtered counts |
+| Save (create/update) | `Result<Model, Error>`                          | Distinguish rejection from uncertainty       |
+| Delete               | `Result<void, Error>`                           | Distinguish rejection from uncertainty       |
+| Existence check      | `boolean`                                       | Simple predicate                             |
 
-**Infrastructure errors** (Supabase down, network issues) are thrown as plain `Error` instances. These propagate to the `GlobalExceptionFilter`, which returns HTTP 500.
-
-**Business errors** (not found, validation) are returned as `Result` values. The service or controller layer decides how to handle them.
+Check the [port signature](../../packages/application/src/ports/index.ts) and its caller. A missing row can be a typed `Result` error. A failed read can throw, and a failed write can return an error result. Preserve these distinctions so callers can tell a definitive rejection from an unknown write outcome.
 
 ## Naming Conventions
 
@@ -44,52 +42,15 @@ OrderRepository             ←── (future)
 
 ## Pagination
 
-Use the shared helpers from `src/common/database/`:
-
-```typescript
-import { applyPagination, type PaginationOptions } from '../../common/database';
-
-async findByStoreId(storeId: string, options?: PaginationOptions): Promise<Model[]> {
-  let query = this.supabase.from('products').select('*').eq('store_id', storeId);
-
-  if (options) {
-    ({ query } = applyPagination(query, options));
-  }
-
-  const { data, error } = await query.returns<ProductRow[]>();
-  // ...
-}
-```
-
-- Default page size: 20
-- Maximum page size: 100
-- Offset-based (matches Supabase `.range()`)
+Apply ownership or catalog visibility filters and ordering before [offset pagination](src/common/database/supabase-query.helpers.ts). See `findByStoreId` in the [product repository](src/products/repositories/supabase-product.repository.ts) for a stable tie-breaker and filtered count recovery when a page is out of range.
 
 ## Module Wiring
 
-Each module registers its repository adapter and wires use cases via factory providers:
-
-```typescript
-@Module({
-  providers: [
-    SupabaseStoreRepository,
-    {
-      provide: STORE_REPOSITORY,
-      useExisting: SupabaseStoreRepository,
-    },
-    {
-      provide: GetStore,
-      useFactory: (repo: SupabaseStoreRepository) => new GetStore(repo),
-      inject: [SupabaseStoreRepository],
-    },
-  ],
-})
-export class StoresModule {}
-```
+[StorePersistenceModule](src/stores/persistence.module.ts) binds the symbol to the existing repository. [StoresModule](src/stores/stores.module.ts) imports it and constructs the use cases. [OrdersModule](src/orders/orders.module.ts) keeps both steps together and exports the placement use case for checkout.
 
 ## Error Mapping
 
-The `GlobalExceptionFilter` automatically maps `DomainError` subclasses to HTTP statuses:
+The [global exception filter](src/common/filters/global-exception.filter.ts) maps domain errors to HTTP statuses.
 
 | Domain Error         | HTTP Status              |
 | -------------------- | ------------------------ |
@@ -100,11 +61,11 @@ The `GlobalExceptionFilter` automatically maps `DomainError` subclasses to HTTP 
 | `ConcurrencyError`   | 409 Conflict             |
 | `QuotaExceededError` | 429 Too Many Requests    |
 
-Services should **not** catch domain errors and re-throw HTTP exceptions. Let them propagate to the filter.
+Let domain errors propagate to the filter. Keep internal failure details out of public responses.
 
 ## Row Mapping
 
-Each repository has a private `to<Entity>Model(row)` method that converts a Supabase row to a domain model:
+Keep feature-specific conversions in the repository. Reuse [order serialization](../../packages/infrastructure/src/database/orders.ts) and [payment serialization](../../packages/infrastructure/src/database/payments.ts) across the API and worker.
 
 - Use `<Entity>Model.fromData()` for reconstitution
 - Convert `null` → `undefined` for optional domain fields
