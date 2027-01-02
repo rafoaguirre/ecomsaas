@@ -1,35 +1,19 @@
-# Shared engineering guide
+# Shared engineering rules
 
-Use the [root workspace map](../AGENTS.md#find-the-owner) to select the relevant guides. The user’s task and explicit constraints come first. These rules apply across the repository. Local guides add detail for their subtree, with the closest guide taking precedence among local guides. Copilot files point to the same instructions. Flag contradictions and verify behavior against the checked-out source, tests and manifests.
+Trace a real caller. Verify assumptions against code and tests. Leave generated files to build tools.
 
-## Clean Architecture and SOLID
+- Keep domain free of runtime dependencies. In production, application and contracts import only local code and domain. Use declared workspace exports. Wire adapters to narrow ports in Nest modules or worker startup.
+- Check wire changes across DTOs, parsers, mappers and consumers. Both clients read Supabase directly. Test row policies separately from privileged API and worker access.
+- Use isolated fixtures and placeholders. Allowlist settings. Keep secrets and personal data out of commits, builds and logs. Preserve Gitleaks. Exclude raw requests and provider errors from [traces](CHECKOUT_DIAGNOSTICS.md#boundaries). Live migrations, publishing, deployment and external delivery require explicit authorization.
 
-EcomSaaS has a modular API, an optional worker and two Next.js apps. See the [architecture](ARCHITECTURE.md#system-architecture) for runtime paths and [decisions](DECISIONS.md) for rationale. Use the [active milestones](IMPLEMENTATION_PLAN.md#active-delivery-milestones) for sequencing. Historical schedules and parked features are not implementation evidence. Check [workspace membership](../pnpm-workspace.yaml) and manifests. Do not import planned packages unless the task creates them. Keep refactoring focused on the requested workflow.
+## Verify from the root
 
-- Keep business rules in domain models, orchestration behind narrow application ports, and I/O in adapters. Wire concrete dependencies in Nest modules and worker startup. Keep DTOs free of business behavior.
-- In production TypeScript, use declared `@ecomsaas/*` exports across workspaces and keep relative imports inside `src`. Production `domain` has no runtime dependencies. `contracts` and `application` can each import only `domain` outside their own sources. Check the [dependency rules](../scripts/ops/tests/architecture.test.mjs) and [ESLint restrictions](../eslint.config.js) before adding imports.
-- Follow existing focused use cases and extension points. Check that every adapter still fulfills the port, including failure, retry and concurrency semantics. Test the behavior in addition to checking import direction. Extend boundary checks when introducing a workspace.
-- For a wire change, compare the DTO, parser, API mapper and consumers. For a database change, check direct client queries, roles, RPC callers and deployment readiness. For a job, check both producers and consumers. Change only the affected pieces.
+Use `.nvmrc` and pinned pnpm. Install with `pnpm install --frozen-lockfile` when needed.
 
-## Validate from the repository root
+- For docs alone, verify claims, links and commands. Check changed Markdown with Prettier and run `git diff --check`.
+- For focused code changes, run available test, lint and type-check scripts in affected workspaces and consumers. Build missing or changed dependencies first with `pnpm --filter '<consumer>^...' build`.
+- For broad changes or releases, run `pnpm build`, `pnpm type-check`, `pnpm test` and `pnpm lint`. Skip duplicate workspace checks.
 
-Use the Node version in [`.nvmrc`](../.nvmrc) and the pnpm version in [`package.json`](../package.json). Install with `pnpm install --frozen-lockfile`. Paths in local guides are relative to the guide. Run commands from the repository root.
+Run affected [integration suites](../.github/workflows/ci.yml) separately. For `test/browser`, build the clients each selected spec exercises and use `node --test` with Chrome. For payments or authorization, select relevant [commerce checks](M3_SECURITY_VERIFICATION.md#what-the-checks-establish). For dependency or boundary changes run `node --test scripts/ops/tests/architecture.test.mjs`.
 
-1. Run the focused checks in the relevant guides. A direct `pnpm --filter` script does not build upstream packages automatically. Build dependencies first on a clean checkout, for example `pnpm --filter @ecomsaas/api... build`. Rebuild changed packages before testing consumers of `dist`.
-2. For non-trivial code changes, run `pnpm build`, `pnpm type-check`, `pnpm test` and `pnpm lint`. The full workspace includes [Foundry](../blockchain/contracts/AGENTS.md). Run `node --test scripts/ops/tests/architecture.test.mjs` for architecture and dependency checks.
-3. Check [CI](../.github/workflows/ci.yml) for additional suites. API e2e, browser, SQL, Docker and delivery checks run separately from `pnpm test`. For browser changes, build both clients first and run `node --test test/browser/*.test.mjs` with Chrome and the local fixtures. Treat [commerce benchmarks](COMMERCE_BENCHMARKS.md) as opt-in local tests with simulated payments. Separate in-memory results from HTTP results and hosted capacity.
-4. For documentation-only work, verify paths, anchors, commands and claims against source. Check the changed Markdown with Prettier and run `git diff --check`.
-
-For every change, report what ran, what failed or was skipped, and why.
-
-## Operational boundaries
-
-- Use placeholders in examples. Keep real credentials, tokens, personal data and key material out of source, logs, fixtures, build contexts and reports. Load only explicitly allowed settings. Preserve [Gitleaks scanning](../.github/workflows/ci.yml) and narrowly justify any [allowlist](../.gitleaks.toml) exception. Treat exposed credentials as compromised, arrange immediate rotation and follow [security reporting](../SECURITY.md).
-- For checkout, order access, throttling and logging changes, follow [commerce verification](M3_SECURITY_VERIFICATION.md) and [restricted diagnostics](CHECKOUT_DIAGNOSTICS.md). Use server-issued request IDs and opaque links. Never log raw URLs, requests, payment data or provider exceptions.
-- Use isolated fixtures for validation. Keep real migrations, publishing, deployment, email delivery and alert routing separate from local checks. Follow the relevant runbook for an authorized operation.
-
-## Keep guidance accurate
-
-- Edit sources and configuration. Leave `dist`, `.next`, `out`, `.turbo`, `*.tsbuildinfo` and Foundry cache outputs to the build tools.
-- Update behavior docs with the change, [the implementation plan](IMPLEMENTATION_PLAN.md) when project status changes, and the [README](../README.md) when user-facing scope changes. Link evidence instead of copying milestone status or test counts into instructions.
-- Keep shared rules here and workspace rules with their source. Add a deeper guide only when the subtree has distinct decisions or checks that would be easy to miss. Link it from its parent. Keep [commits](COMMIT_GUIDE.md) logically scoped and use Conventional Commits with a scope.
+Update affected docs and [milestones](IMPLEMENTATION_PLAN.md#active-delivery-milestones) when status changes. Use [scoped commits](COMMIT_GUIDE.md). Report results and explain skips or failures.
